@@ -7,6 +7,7 @@ import 'package:country_picker/country_picker.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../providers/auth_provider.dart';
+import '../widgets/email_auth_section.dart';
 
 class SignupScreen extends ConsumerStatefulWidget {
   const SignupScreen({super.key});
@@ -22,6 +23,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   final _phoneController = TextEditingController();
   final _whatsappController = TextEditingController();
 
+  bool _useEmailSignup = false;
   bool _agreedToTerms = false;
   bool _agreedToWhatsAppAds = false;
   bool _hasWhatsAppOnSameNumber = true;
@@ -309,149 +311,242 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 20),
 
-                    // == Phone Signup ==
-                    _buildTextField(
-                      _firstNameController,
-                      s.dualName,
-                      hint: s.enterDualName,
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Phone Input
-                    _buildInputLabel(s.phoneNumberMandatory),
-                    const SizedBox(height: 8),
-                    _buildPhoneInputField(
-                      _phoneController,
-                      s,
-                      _selectedCountry,
-                      (c) => setState(() => _selectedCountry = c),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // WhatsApp Section
+                    // == Signup Method Switcher (Phone / Email) ==
                     Container(
-                      margin: const EdgeInsets.symmetric(vertical: 8),
-                      padding: const EdgeInsets.all(20),
+                      padding: const EdgeInsets.all(4),
                       decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.03),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: const Color(0xFFE1F0F5)),
+                        color: isDark
+                            ? AppColors.surfaceDark
+                            : AppColors.primary.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(30),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      child: Row(
                         children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(8),
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () =>
+                                  setState(() => _useEmailSignup = false),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 220),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  shape: BoxShape.circle,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.05,
-                                      ),
-                                      blurRadius: 4,
-                                      offset: const Offset(0, 2),
-                                    ),
-                                  ],
+                                  color: !_useEmailSignup
+                                      ? AppColors.primary
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(26),
                                 ),
-                                child: SvgPicture.asset(
-                                  'assets/icons/whatsapp.svg',
-                                  width: 20,
-                                  height: 20,
-                                  placeholderBuilder: (_) => const Icon(
-                                    Icons.message,
-                                    color: Colors.green,
-                                    size: 20,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
                                 child: Text(
-                                  s.hasWhatsAppOnSameNumber,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 15,
-                                    color: AppColors.primary,
+                                  s.phoneNumber,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: !_useEmailSignup
+                                        ? Colors.white
+                                        : AppColors.primary,
                                   ),
                                 ),
                               ),
-                            ],
+                            ),
                           ),
-                          const SizedBox(height: 16),
-
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _buildRadioOption(
-                                  title: s.sameNumber,
-                                  value: true,
-                                  groupValue: _hasWhatsAppOnSameNumber,
-                                  onChanged: (val) => setState(
-                                    () => _hasWhatsAppOnSameNumber = val!,
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () =>
+                                  setState(() => _useEmailSignup = true),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 220),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _useEmailSignup
+                                      ? AppColors.primary
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(26),
+                                ),
+                                child: Text(
+                                  s.email,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: _useEmailSignup
+                                        ? Colors.white
+                                        : AppColors.primary,
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: _buildRadioOption(
-                                  title: s.differentNumber,
-                                  value: false,
-                                  groupValue: _hasWhatsAppOnSameNumber,
-                                  onChanged: (val) => setState(
-                                    () => _hasWhatsAppOnSameNumber = val!,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-
-                          if (!_hasWhatsAppOnSameNumber) ...[
-                            const SizedBox(height: 16),
-                            _buildInputLabel(s.enterWhatsAppNumber),
-                            const SizedBox(height: 8),
-                            _buildPhoneInputField(
-                              _whatsappController,
-                              s,
-                              _whatsappSelectedCountry,
-                              (c) =>
-                                  setState(() => _whatsappSelectedCountry = c),
-                            ),
-                          ],
-
-                          const SizedBox(height: 16),
-                          const Divider(height: 1, color: Color(0xFFE1F0F5)),
-                          const SizedBox(height: 8),
-
-                          CheckboxListTile(
-                            value: _agreedToWhatsAppAds,
-                            onChanged: (val) => setState(
-                              () => _agreedToWhatsAppAds = val ?? false,
-                            ),
-                            title: Text(
-                              s.agreeToWhatsApp,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                color: Colors.black54,
-                                height: 1.3,
-                              ),
-                            ),
-                            controlAffinity: ListTileControlAffinity.leading,
-                            contentPadding: EdgeInsets.zero,
-                            activeColor: Colors.green,
-                            checkboxShape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(4),
                             ),
                           ),
                         ],
                       ),
                     ),
+                    const SizedBox(height: 20),
+
+                    if (_useEmailSignup) ...[
+                      EmailAuthSection(
+                        strings: s,
+                        isSignUp: true,
+                        isLoading: isLoading,
+                        onValidationError: _showErrorSnackbar,
+                        onSubmit: (email, password) {
+                          if (!_agreedToTerms) {
+                            _showErrorSnackbar(s.agreeToTerms);
+                            return;
+                          }
+                          ref
+                              .read(authProvider.notifier)
+                              .signUpWithEmail(email, password);
+                        },
+                      ),
+                    ] else ...[
+                      // == Phone Signup ==
+                      _buildTextField(
+                        _firstNameController,
+                        s.dualName,
+                        hint: s.enterDualName,
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Phone Input
+                      _buildInputLabel(s.phoneNumberMandatory),
+                      const SizedBox(height: 8),
+                      _buildPhoneInputField(
+                        _phoneController,
+                        s,
+                        _selectedCountry,
+                        (c) => setState(() => _selectedCountry = c),
+                      ),
+
+                      const SizedBox(height: 16),
+
+                      // WhatsApp Section
+                      Container(
+                        margin: const EdgeInsets.symmetric(vertical: 8),
+                        padding: const EdgeInsets.all(20),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.03),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: const Color(0xFFE1F0F5)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    shape: BoxShape.circle,
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.05,
+                                        ),
+                                        blurRadius: 4,
+                                        offset: const Offset(0, 2),
+                                      ),
+                                    ],
+                                  ),
+                                  child: SvgPicture.asset(
+                                    'assets/icons/whatsapp.svg',
+                                    width: 20,
+                                    height: 20,
+                                    placeholderBuilder: (_) => const Icon(
+                                      Icons.message,
+                                      color: Colors.green,
+                                      size: 20,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    s.hasWhatsAppOnSameNumber,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 15,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _buildRadioOption(
+                                    title: s.sameNumber,
+                                    value: true,
+                                    groupValue: _hasWhatsAppOnSameNumber,
+                                    onChanged: (val) => setState(
+                                      () => _hasWhatsAppOnSameNumber = val!,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: _buildRadioOption(
+                                    title: s.differentNumber,
+                                    value: false,
+                                    groupValue: _hasWhatsAppOnSameNumber,
+                                    onChanged: (val) => setState(
+                                      () => _hasWhatsAppOnSameNumber = val!,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+
+                            if (!_hasWhatsAppOnSameNumber) ...[
+                              const SizedBox(height: 16),
+                              _buildInputLabel(s.enterWhatsAppNumber),
+                              const SizedBox(height: 8),
+                              _buildPhoneInputField(
+                                _whatsappController,
+                                s,
+                                _whatsappSelectedCountry,
+                                (c) => setState(
+                                  () => _whatsappSelectedCountry = c,
+                                ),
+                              ),
+                            ],
+
+                            const SizedBox(height: 16),
+                            const Divider(height: 1, color: Color(0xFFE1F0F5)),
+                            const SizedBox(height: 8),
+
+                            CheckboxListTile(
+                              value: _agreedToWhatsAppAds,
+                              onChanged: (val) => setState(
+                                () => _agreedToWhatsAppAds = val ?? false,
+                              ),
+                              title: Text(
+                                s.agreeToWhatsApp,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: Colors.black54,
+                                  height: 1.3,
+                                ),
+                              ),
+                              controlAffinity: ListTileControlAffinity.leading,
+                              contentPadding: EdgeInsets.zero,
+                              activeColor: Colors.green,
+                              checkboxShape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
 
                     const SizedBox(height: 16),
 
@@ -475,35 +570,37 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       ],
                     ),
 
-                    const SizedBox(height: 24),
+                    if (!_useEmailSignup) ...[
+                      const SizedBox(height: 24),
 
-                    // Register Button
-                    SizedBox(
-                      width: double.infinity,
-                      height: 56,
-                      child: ElevatedButton(
-                        onPressed: isLoading ? null : _handleSignUp,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(30),
+                      // Register Button
+                      SizedBox(
+                        width: double.infinity,
+                        height: 56,
+                        child: ElevatedButton(
+                          onPressed: isLoading ? null : _handleSignUp,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(30),
+                            ),
                           ),
-                        ),
-                        child: authState.isLoading
-                            ? const CircularProgressIndicator(
-                                color: Colors.white,
-                              )
-                            : Text(
-                                s.createAccount,
-                                style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
+                          child: authState.isLoading
+                              ? const CircularProgressIndicator(
+                                  color: Colors.white,
+                                )
+                              : Text(
+                                  s.createAccount,
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
-                              ),
+                        ),
                       ),
-                    ),
+                    ],
 
                     const SizedBox(height: 24),
 
@@ -736,8 +833,13 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   }
 
   void _handleSignUp() {
+    final s = ref.read(stringsProvider);
+    if (!_agreedToTerms) {
+      _showErrorSnackbar(s.agreeToTerms);
+      return;
+    }
+
     if (_formKey.currentState!.validate()) {
-      final s = ref.read(stringsProvider);
       final fullName = _firstNameController.text.trim();
       final phoneDigits = _phoneController.text.replaceAll(RegExp(r'\D'), '');
 
@@ -752,10 +854,6 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
 
       if (phoneDigits.length < 8) {
         _showErrorSnackbar(s.invalidPhone);
-        return;
-      }
-      if (!_agreedToTerms) {
-        _showErrorSnackbar(s.agreeToTerms);
         return;
       }
 

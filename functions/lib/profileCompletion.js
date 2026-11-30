@@ -26,6 +26,7 @@ function isMandatoryProfileComplete(d) {
   return (
     hasName &&
     hasPhone &&
+    !!str(d.email) &&
     !!str(d.gender) &&
     !!d.date_of_birth &&
     !!str(d.avatar_url) &&

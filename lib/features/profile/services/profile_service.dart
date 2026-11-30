@@ -9,12 +9,31 @@ class ProfileService {
   ProfileService({FirebaseFirestore? firestore})
     : _firestore = firestore ?? FirebaseFirestore.instance;
 
-  /// Get user profile from Firestore
-  Future<UserProfile?> getUserProfile(String userId) async {
-    final doc = await _firestore
-        .collection('users')
-        .doc(userId)
-        .getCacheFirst();
+  /// Get user profile from Firestore (preferring server when online so edits
+  /// never render stale cached names/avatars).
+  Future<UserProfile?> getUserProfile(
+    String userId, {
+    bool preferServer = false,
+  }) async {
+    DocumentSnapshot<Map<String, dynamic>> doc;
+    if (preferServer) {
+      try {
+        doc = await _firestore
+            .collection('users')
+            .doc(userId)
+            .get(const GetOptions(source: Source.serverAndCache));
+      } catch (_) {
+        doc = await _firestore
+            .collection('users')
+            .doc(userId)
+            .getCacheFirst();
+      }
+    } else {
+      doc = await _firestore
+          .collection('users')
+          .doc(userId)
+          .getCacheFirst();
+    }
     if (!doc.exists) return null;
     return _userProfileFromFirestore(doc);
   }
@@ -29,11 +48,19 @@ class ProfileService {
   }
 
   /// Save or update user profile
-  Future<void> saveUserProfile(UserProfile profile) async {
+  Future<void> saveUserProfile(
+    UserProfile profile, {
+    bool markCustomized = false,
+  }) async {
+    final payload = _userProfileToFirestore(profile);
+    if (markCustomized) {
+      payload['profile_customized'] = true;
+      payload['display_name'] = profile.name;
+    }
     await _firestore
         .collection('users')
         .doc(profile.id)
-        .set(_userProfileToFirestore(profile), SetOptions(merge: true));
+        .set(payload, SetOptions(merge: true));
   }
 
   /// Update profile settings only

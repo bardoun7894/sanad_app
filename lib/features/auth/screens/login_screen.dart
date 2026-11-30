@@ -8,6 +8,7 @@ import '../../../core/l10n/language_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../routes/app_routes.dart';
 import '../providers/auth_provider.dart';
+import '../widgets/email_auth_section.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -20,6 +21,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _phoneController = TextEditingController();
   Country _selectedCountry = Country.parse('SA');
   bool _showPhoneLogin = false;
+  bool _showEmailLogin = false;
 
   @override
   void dispose() {
@@ -451,6 +453,61 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                     ),
                   ],
+
+                  const SizedBox(height: 12),
+
+                  // == Email Sign-In (Secondary) ==
+                  if (!_showEmailLogin)
+                    SizedBox(
+                      width: double.infinity,
+                      height: 56,
+                      child: OutlinedButton(
+                        onPressed: isLoading
+                            ? null
+                            : () => setState(() {
+                                _showEmailLogin = true;
+                                _showPhoneLogin = false;
+                              }),
+                        style: OutlinedButton.styleFrom(
+                          side: BorderSide(color: Colors.grey.shade300),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(30),
+                          ),
+                          backgroundColor: Colors.white,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(
+                              Icons.email_outlined,
+                              color: AppColors.primary,
+                              size: 22,
+                            ),
+                            const SizedBox(width: 12),
+                            Text(
+                              s.email,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.black87,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                  if (_showEmailLogin)
+                    EmailAuthSection(
+                      strings: s,
+                      isSignUp: false,
+                      isLoading: isLoading,
+                      onForgotPassword: () =>
+                          context.push(AppRoutes.forgotPassword),
+                      onSubmit: (email, password) => ref
+                          .read(authProvider.notifier)
+                          .signInWithEmail(email, password),
+                    ),
 
                   const SizedBox(height: 20),
 

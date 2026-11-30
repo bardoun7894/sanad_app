@@ -409,53 +409,145 @@ class AuthRepository {
     }
   }
 
-  /// Map Firebase auth exception to user-friendly message
-  static String mapFirebaseException(dynamic exception) {
+  /// Map Firebase auth exception to a user-friendly localized message (AR/EN/FR).
+  static String mapFirebaseException(
+    dynamic exception, {
+    String locale = 'ar',
+  }) {
+    final lang = locale.toLowerCase().startsWith('en')
+        ? 'en'
+        : locale.toLowerCase().startsWith('fr')
+            ? 'fr'
+            : 'ar';
+
+    String pick(String ar, String en, String fr) {
+      switch (lang) {
+        case 'en':
+          return en;
+        case 'fr':
+          return fr;
+        default:
+          return ar;
+      }
+    }
+
     if (exception is firebase_auth.FirebaseAuthException) {
       switch (exception.code) {
         case 'user-not-found':
-          return 'No user found with this email';
+          return pick(
+            'لا يوجد حساب مسجل بهذا البريد الإلكتروني.',
+            'No account found with this email address.',
+            'Aucun compte trouvé avec cette adresse e-mail.',
+          );
         case 'wrong-password':
-          return 'Incorrect password';
+        case 'invalid-credential':
+          return pick(
+            'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
+            'Incorrect email or password.',
+            'Adresse e-mail ou mot de passe incorrect.',
+          );
         case 'email-already-in-use':
-          return 'Email is already registered';
+          return pick(
+            'هذا البريد الإلكتروني مسجل مسبقاً. يمكنك تسجيل الدخول أو استعادة كلمة المرور.',
+            'This email is already registered. Try signing in or resetting your password.',
+            'Cet e-mail est déjà enregistré. Connectez-vous ou réinitialisez le mot de passe.',
+          );
         case 'account-exists-with-different-credential':
-          return 'An account already exists with a different sign-in method';
+          return pick(
+            'يوجد حساب مرتبط بهذا البريد بطريقة دخول أخرى (مثل جوجل أو آبل).',
+            'An account already exists with a different sign-in method.',
+            'Un compte existe déjà avec une autre méthode de connexion.',
+          );
         case 'weak-password':
-          return 'Password is too weak (at least 6 characters)';
+          return pick(
+            'كلمة المرور ضعيفة جداً (يجب أن تتكون من 6 أحرف على الأقل).',
+            'Password is too weak (at least 6 characters).',
+            'Mot de passe trop faible (au moins 6 caractères).',
+          );
         case 'invalid-email':
-          return 'Invalid email address';
+          return pick(
+            'صيغة البريد الإلكتروني غير صحيحة.',
+            'Invalid email address.',
+            'Adresse e-mail invalide.',
+          );
         case 'user-disabled':
-          return 'User account has been disabled';
+          return pick(
+            'تم تعطيل هذا الحساب. يرجى التواصل مع الدعم الفني.',
+            'This account has been disabled. Please contact support.',
+            'Ce compte a été désactivé. Veuillez contacter le support.',
+          );
         case 'too-many-requests':
-          return 'Too many login attempts. Please try again later';
+          return pick(
+            'تم إرسال طلبات كثيرة مؤخراً. يرجى الانتظار دقيقة ثم المحاولة مجدداً.',
+            'Too many attempts. Please wait a minute and try again.',
+            'Trop de tentatives. Veuillez patienter une minute avant de réessayer.',
+          );
         case 'operation-not-allowed':
-          return 'This operation is not allowed';
+          return pick(
+            'طريقة التسجيل هذه غير مفعلة حالياً.',
+            'This sign-in method is currently unavailable.',
+            'Cette méthode de connexion est actuellement indisponible.',
+          );
         case 'network-request-failed':
-          return 'Network error. Please check your connection';
+          return pick(
+            'تعذر الاتصال بالإنترنت. تحقق من اتصالك وحاول مجدداً.',
+            'Network error. Please check your connection and try again.',
+            'Erreur réseau. Vérifiez votre connexion et réessayez.',
+          );
         case 'invalid-verification-code':
-          return 'Invalid SMS code. Please check and try again';
+          return pick(
+            'رمز التحقق غير صحيح. يرجى التأكد والمحاولة مجدداً.',
+            'Invalid verification code. Please check and try again.',
+            'Code de vérification invalide. Veuillez réessayer.',
+          );
         case 'invalid-verification-id':
-          return 'Invalid verification session. Please try again';
+          return pick(
+            'انتهت صلاحية جلسة التحقق. يرجى طلب رمز جديد.',
+            'Verification session expired. Please request a new code.',
+            'Session de vérification expirée. Veuillez demander un nouveau code.',
+          );
         case 'captcha-check-failed':
-          return 'Safety check failed. Please try again';
+          return pick(
+            'تعذر إتمام التحقق الأمني. يرجى المحاولة مرة أخرى.',
+            'Security check failed. Please try again.',
+            'Échec de la vérification de sécurité. Veuillez réessayer.',
+          );
         case 'invalid-phone-number':
-          return 'The phone number entered is invalid';
+          return pick(
+            'رقم الهاتف المدخل غير صحيح.',
+            'The phone number entered is invalid.',
+            'Le numéro de téléphone saisi est invalide.',
+          );
         case 'quota-exceeded':
-          return 'Sms quota exceeded. Please try again later';
+          return pick(
+            'تم تجاوز حد رسائل التحقق مؤقتاً. يرجى المحاولة لاحقاً.',
+            'SMS quota exceeded temporarily. Please try again later.',
+            'Quota SMS dépassé temporairement. Réessayez plus tard.',
+          );
         default:
-          // Handle BILLING_NOT_ENABLED and other internal errors
           final msg = exception.message ?? '';
           if (msg.contains('BILLING_NOT_ENABLED')) {
-            return 'خدمة التحقق عبر الهاتف غير متاحة حالياً. يرجى التواصل مع الدعم الفني.';
+            return pick(
+              'خدمة التحقق عبر الهاتف غير متاحة حالياً. يرجى استخدام البريد الإلكتروني أو جوجل.',
+              'Phone verification is temporarily unavailable. Please use Email or Google.',
+              'La vérification par téléphone est temporairement indisponible.',
+            );
           }
-          return exception.message ?? 'Authentication error occurred';
+          return exception.message ??
+              pick(
+                'حدث خطأ أثناء المصادقة. يرجى المحاولة مرة أخرى.',
+                'Authentication error occurred. Please try again.',
+                'Une erreur d\'authentification est survenue.',
+              );
       }
     }
-    // Handle non-FirebaseAuthException errors (e.g. FirebaseException)
     final errorStr = exception.toString();
     if (errorStr.contains('BILLING_NOT_ENABLED')) {
-      return 'خدمة التحقق عبر الهاتف غير متاحة حالياً. يرجى التواصل مع الدعم الفني.';
+      return pick(
+        'خدمة التحقق عبر الهاتف غير متاحة حالياً. يرجى استخدام البريد الإلكتروني أو جوجل.',
+        'Phone verification is temporarily unavailable. Please use Email or Google.',
+        'La vérification par téléphone est temporairement indisponible.',
+      );
     }
     return errorStr;
   }

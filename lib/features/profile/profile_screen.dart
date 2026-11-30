@@ -44,7 +44,7 @@ class ProfileScreen extends ConsumerWidget {
       builder: (context) => _EditProfileSheet(
         user: state.user!,
         onSave: (name, email, phone, avatarUrl) {
-          ref
+          return ref
               .read(profileProvider.notifier)
               .updateProfile(
                 name: name,
@@ -330,9 +330,9 @@ class ProfileScreen extends ConsumerWidget {
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) {
+        bool isLoggingOut = false;
         return StatefulBuilder(
           builder: (ctx, setState) {
-            bool isLoggingOut = false;
 
             return AlertDialog(
               backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
@@ -991,7 +991,12 @@ String _localizedStatus(SubscriptionState state, S s) {
 
 class _EditProfileSheet extends StatefulWidget {
   final dynamic user;
-  final Function(String name, String email, String? phone, String? avatarUrl)
+  final Future<bool> Function(
+    String name,
+    String email,
+    String? phone,
+    String? avatarUrl,
+  )
   onSave;
 
   const _EditProfileSheet({required this.user, required this.onSave});
@@ -1005,6 +1010,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
   late TextEditingController _emailController;
   late TextEditingController _phoneController;
   String? _selectedAvatarUrl;
+  bool _isSaving = false;
 
   static final List<String> _avatarPaths = List.generate(
     64,
@@ -1103,7 +1109,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
                                     ? AppColors.surfaceDark
                                     : AppColors.surfaceLight,
                                 border: Border.all(
-                                  color: AppColors.primary.withOpacity(0.5),
+                                  color: AppColors.primary.withValues(alpha: 0.5),
                                   width: 2,
                                 ),
                                 boxShadow: AppShadows.soft,
@@ -1188,7 +1194,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
                                       ? [
                                           BoxShadow(
                                             color: AppColors.primary
-                                                .withOpacity(0.3),
+                                                .withValues(alpha: 0.3),
                                             blurRadius: 8,
                                             offset: const Offset(0, 4),
                                           ),
@@ -1254,17 +1260,32 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
                 SanadButton(
                   text: s.saveChanges,
                   icon: Icons.check_rounded,
-                  onPressed: () {
-                    widget.onSave(
-                      _nameController.text,
-                      _emailController.text,
-                      _phoneController.text.isNotEmpty
-                          ? _phoneController.text
-                          : null,
-                      _selectedAvatarUrl,
-                    );
-                    Navigator.pop(context);
-                  },
+                  isLoading: _isSaving,
+                  onPressed: _isSaving
+                      ? null
+                      : () async {
+                          setState(() => _isSaving = true);
+                          final ok = await widget.onSave(
+                            _nameController.text.trim(),
+                            _emailController.text.trim(),
+                            _phoneController.text.trim().isNotEmpty
+                                ? _phoneController.text.trim()
+                                : null,
+                            _selectedAvatarUrl,
+                          );
+                          if (!mounted) return;
+                          setState(() => _isSaving = false);
+                          if (ok) {
+                            Navigator.pop(context);
+                          } else {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(s.errorOccurred),
+                                backgroundColor: AppColors.error,
+                              ),
+                            );
+                          }
+                        },
                   isFullWidth: true,
                   size: SanadButtonSize.large,
                 ),

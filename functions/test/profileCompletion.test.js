@@ -3,13 +3,14 @@ const assert = require('node:assert');
 const { isMandatoryProfileComplete } = require('../lib/profileCompletion');
 
 const full = {
-  first_name: 'Sara', phone: '+249912345678', gender: 'female',
+  first_name: 'Sara', phone: '+249912345678', email: 'sara@example.com', gender: 'female',
   date_of_birth: new Date('1990-01-01'), avatar_url: 'assets/a.png',
   matching_preferences: { goals: ['anxiety'], relationship_status: 'single', preferred_therapist_gender: 'any' },
 };
 
-test('android/legacy profile needs the full mandatory set', () => {
+test('android/legacy profile needs the full mandatory set including email', () => {
   assert.equal(isMandatoryProfileComplete(full), true);
+  assert.equal(isMandatoryProfileComplete({ ...full, email: '' }), false);
   assert.equal(isMandatoryProfileComplete({ ...full, gender: '' }), false);
   assert.equal(isMandatoryProfileComplete({ first_name: 'Sara', phone: '+249912345678', email: 'a@b.co' }), false);
 });
