@@ -92,17 +92,27 @@ class DailyChallengeNotifier extends StateNotifier<DailyChallengeState> {
         // Use demo challenge if none in Firestore
         challenge = DemoChallenges.getToday();
       } else {
-        // Admin-pinned model: show the active challenge with the lowest
-        // `order`. Docs missing `order` sort to the end (so a deliberately
-        // ordered challenge always wins); ties break by id for stability.
-        final docs = [...challengeQuery.docs]..sort((a, b) {
+        // Monthly calendar model (Spec 008): prefer an active challenge pinned
+        // to today's `scheduled_date` (YYYY-MM-DD). Fall back to the lowest
+        // `order` challenge so admin-pinned order still works when unscheduled.
+        final todayKey =
+            '${today.year.toString().padLeft(4, '0')}-'
+            '${today.month.toString().padLeft(2, '0')}-'
+            '${today.day.toString().padLeft(2, '0')}';
+        final scheduledMatches = challengeQuery.docs
+            .where((d) => (d.data()['scheduled_date'] as String?) == todayKey)
+            .toList();
+        final pool = scheduledMatches.isNotEmpty
+            ? scheduledMatches
+            : [...challengeQuery.docs];
+        pool.sort((a, b) {
           final ao = (a.data()['order'] as num?)?.toInt() ?? 1 << 30;
           final bo = (b.data()['order'] as num?)?.toInt() ?? 1 << 30;
           if (ao != bo) return ao.compareTo(bo);
           return a.id.compareTo(b.id);
         });
-        final data = docs.first.data();
-        data['id'] = docs.first.id;
+        final data = Map<String, dynamic>.from(pool.first.data());
+        data['id'] = pool.first.id;
         challenge = DailyChallenge.fromJson(data);
       }
 

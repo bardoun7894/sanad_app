@@ -73,6 +73,13 @@ async function run() {
   const db = admin.firestore();
   const batch = db.batch();
 
+  const arcToType = {
+    grounding: 'breathing',
+    clarity: 'mindfulness',
+    boundaries: 'selfCare',
+    gratitude: 'gratitude',
+  };
+
   for (const item of CHALLENGES_31) {
     const dayStr = String(item.day).padStart(2, '0');
     const scheduledDate = `${yearMonth}-${dayStr}`;
@@ -82,11 +89,11 @@ async function run() {
     batch.set(
       ref,
       {
-        title: item.titleEn,
-        title_ar: item.titleAr,
-        description: item.descEn,
-        description_ar: item.descAr,
-        type: 'reflection',
+        title: item.titleAr,
+        title_en: item.titleEn,
+        description: item.descAr,
+        description_en: item.descEn,
+        type: arcToType[item.weekArc] || 'mindfulness',
         duration_minutes: item.duration,
         week_arc: item.weekArc,
         scheduled_date: scheduledDate,

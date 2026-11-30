@@ -355,9 +355,11 @@ class DailyChallenge {
       'order': order,
       'publish_date':
           publishDate != null ? Timestamp.fromDate(publishDate!) : null,
-      if (scheduledDate != null && scheduledDate!.isNotEmpty)
-        'scheduled_date': scheduledDate,
-      if (weekArc != null && weekArc!.isNotEmpty) 'week_arc': weekArc,
+      'scheduled_date':
+          (scheduledDate != null && scheduledDate!.isNotEmpty)
+              ? scheduledDate
+              : null,
+      'week_arc': (weekArc != null && weekArc!.isNotEmpty) ? weekArc : null,
       'is_active': isActive,
     };
   }

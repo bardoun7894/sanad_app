@@ -87,7 +87,7 @@ class _ChallengesManagementScreenState
           : ReorderableListView.builder(
               padding: const EdgeInsets.all(24),
               itemCount: state.challenges.length,
-              onReorder: _onReorder,
+              onReorderItem: _onReorder,
               itemBuilder: (context, index) {
                 final challenge = state.challenges[index];
                 return Padding(
@@ -158,7 +158,10 @@ class _ChallengesManagementScreenState
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Row(
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -180,21 +183,75 @@ class _ChallengesManagementScreenState
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Icon(
-                          Icons.timer_outlined,
-                          size: 12,
-                          color: textColor.withValues(alpha: 0.5),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.timer_outlined,
+                              size: 12,
+                              color: textColor.withValues(alpha: 0.5),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${challenge.durationMinutes} min',
+                              style: TextStyle(
+                                color: textColor.withValues(alpha: 0.5),
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${challenge.durationMinutes} min',
-                          style: TextStyle(
-                            color: textColor.withValues(alpha: 0.5),
-                            fontSize: 12,
+                        if (challenge.scheduledDate != null &&
+                            challenge.scheduledDate!.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.blue.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.calendar_today_outlined,
+                                  size: 10,
+                                  color: Colors.blue,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  challenge.scheduledDate!,
+                                  style: const TextStyle(
+                                    color: Colors.blue,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
+                        if (challenge.weekArc != null &&
+                            challenge.weekArc!.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.teal.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              _weekArcLabel(challenge.weekArc!),
+                              style: const TextStyle(
+                                color: Colors.teal,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
@@ -315,10 +372,6 @@ class _ChallengesManagementScreenState
   }
 
   void _onReorder(int oldIndex, int newIndex) async {
-    if (oldIndex < newIndex) {
-      newIndex -= 1;
-    }
-
     final challenges = List<DailyChallenge>.from(
       ref.read(adminContentProvider).challenges,
     );
@@ -331,6 +384,15 @@ class _ChallengesManagementScreenState
       await ref.read(adminContentProvider.notifier).updateChallenge(updated);
     }
   }
+
+  static const Map<String, String> _weekArcLabels = {
+    'grounding': 'Week 1 · Grounding',
+    'clarity': 'Week 2 · Clarity',
+    'boundaries': 'Week 3 · Boundaries',
+    'gratitude': 'Week 4 · Gratitude',
+  };
+
+  String _weekArcLabel(String arc) => _weekArcLabels[arc] ?? arc;
 
   void _showChallengeDialog([DailyChallenge? challenge]) {
     final isEditing = challenge != null;
@@ -347,7 +409,14 @@ class _ChallengesManagementScreenState
     final durationController = TextEditingController(
       text: (challenge?.durationMinutes ?? 5).toString(),
     );
+    final scheduledDateController = TextEditingController(
+      text: challenge?.scheduledDate ?? '',
+    );
     ChallengeType type = challenge?.type ?? ChallengeType.general;
+    String? weekArc =
+        (challenge?.weekArc != null && challenge!.weekArc!.isNotEmpty)
+            ? challenge.weekArc
+            : null;
     bool isActive = challenge?.isActive ?? true;
     bool notifyUsers = true;
 
@@ -448,6 +517,96 @@ class _ChallengesManagementScreenState
                         borderSide: BorderSide(color: borderColor),
                       ),
                     ),
+                  ),
+                  const SizedBox(height: 16),
+                  // Scheduled Date (YYYY-MM-DD, optional)
+                  TextField(
+                    controller: scheduledDateController,
+                    style: TextStyle(color: primaryText),
+                    decoration: InputDecoration(
+                      labelText: 'Scheduled Date (YYYY-MM-DD, optional)',
+                      labelStyle: TextStyle(color: secondaryText),
+                      hintText: '2026-12-01',
+                      hintStyle: TextStyle(color: hintColor),
+                      enabledBorder: UnderlineInputBorder(
+                        borderSide: BorderSide(color: borderColor),
+                      ),
+                      suffixIcon: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (scheduledDateController.text.isNotEmpty)
+                            IconButton(
+                              tooltip: 'Clear date',
+                              icon: Icon(
+                                Icons.close_rounded,
+                                size: 18,
+                                color: secondaryText,
+                              ),
+                              onPressed: () => setDialogState(
+                                () => scheduledDateController.clear(),
+                              ),
+                            ),
+                          IconButton(
+                            tooltip: 'Pick date',
+                            icon: const Icon(
+                              Icons.calendar_today_outlined,
+                              size: 18,
+                              color: AppColors.primary,
+                            ),
+                            onPressed: () async {
+                              final initial = DateTime.tryParse(
+                                    scheduledDateController.text.trim(),
+                                  ) ??
+                                  DateTime.now();
+                              final picked = await showDatePicker(
+                                context: context,
+                                initialDate: initial,
+                                firstDate: DateTime(2025),
+                                lastDate: DateTime(2030),
+                              );
+                              if (picked != null) {
+                                final formatted =
+                                    '${picked.year.toString().padLeft(4, '0')}-'
+                                    '${picked.month.toString().padLeft(2, '0')}-'
+                                    '${picked.day.toString().padLeft(2, '0')}';
+                                setDialogState(
+                                  () => scheduledDateController.text = formatted,
+                                );
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  // Monthly Week Arc (optional)
+                  DropdownButtonFormField<String?>(
+                    initialValue: _weekArcLabels.containsKey(weekArc)
+                        ? weekArc
+                        : null,
+                    dropdownColor: dialogBg,
+                    style: TextStyle(color: primaryText),
+                    decoration: InputDecoration(
+                      labelText: 'Monthly Week Arc (optional)',
+                      labelStyle: TextStyle(color: secondaryText),
+                      enabledBorder: UnderlineInputBorder(
+                        borderSide: BorderSide(color: borderColor),
+                      ),
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('None'),
+                      ),
+                      ..._weekArcLabels.entries.map(
+                        (entry) => DropdownMenuItem<String?>(
+                          value: entry.key,
+                          child: Text(entry.value),
+                        ),
+                      ),
+                    ],
+                    onChanged: (v) => setDialogState(() => weekArc = v),
                   ),
                   const SizedBox(height: 16),
                   // Arabic description
@@ -554,6 +713,18 @@ class _ChallengesManagementScreenState
                   return;
                 }
 
+                final rawScheduledDate = scheduledDateController.text.trim();
+                if (rawScheduledDate.isNotEmpty &&
+                    !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(rawScheduledDate)) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Scheduled Date must use YYYY-MM-DD format'),
+                      backgroundColor: AppColors.error,
+                    ),
+                  );
+                  return;
+                }
+
                 final duration =
                     int.tryParse(durationController.text.trim()) ?? 5;
                 final currentChallenges = ref
@@ -572,6 +743,9 @@ class _ChallengesManagementScreenState
                   type: type,
                   durationMinutes: duration,
                   order: newOrder,
+                  scheduledDate:
+                      rawScheduledDate.isEmpty ? null : rawScheduledDate,
+                  weekArc: weekArc,
                   isActive: isActive,
                   publishDate: challenge?.publishDate ?? DateTime.now(),
                 );

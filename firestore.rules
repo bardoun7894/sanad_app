@@ -399,7 +399,14 @@ service cloud.firestore {
           (!('is_official_reply' in request.resource.data) ||
             request.resource.data.is_official_reply == false)
         );
-        allow update, delete: if isAuthenticated() && (
+        allow update: if isAuthenticated() && (
+          isAdmin() || (
+            resource.data.author_id == request.auth.uid &&
+            (!('is_official_reply' in request.resource.data) ||
+              request.resource.data.is_official_reply == false)
+          )
+        );
+        allow delete: if isAuthenticated() && (
           resource.data.author_id == request.auth.uid || isAdmin()
         );
       }
