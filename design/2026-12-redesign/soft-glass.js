@@ -123,7 +123,7 @@
       const count = document.getElementById('sgProgCount');
       const note = document.getElementById('sgProgNote');
       if (fill) fill.style.width = '83.3%';
-      if (count) count.textContent = '25/30 يوماً';
+      if (count) count.innerHTML = '<bdi>25/30</bdi> يوماً';
       if (note) note.textContent = 'تبقّت 5 أيام لشارة بطل الشهر الذهبية';
     }
   }
@@ -152,12 +152,62 @@
     });
   }
 
+  const MONTH_DAYS = [
+    [1,'أ1 · الرسو','تنفّس هادئ لثلاث دقائق'],[2,'أ1 · الرسو','لحظة حضور بلا شاشات'],
+    [3,'أ1 · الرسو','تسمية الشعور السائد'],[4,'أ1 · الرسو','إرخاء الكتفين والفك'],
+    [5,'أ1 · الرسو','كوب ماء بوعي تام'],[6,'أ1 · الرسو','المشي الهادئ لعشر دقائق'],
+    [7,'أ1 · الرسو','تدوين إنجاز صغير (أسبوع مكتمل)'],[8,'أ2 · الهدوء','إيقاف فكرة مقلقة'],
+    [9,'أ2 · الهدوء','تقليل ضجيج الإشعارات'],[10,'أ2 · الهدوء','رسالة لطف للنفس'],
+    [11,'أ2 · الهدوء','تفريغ الذهن على ورق'],[12,'أ2 · الهدوء','طقس تهدئة قبل النوم'],
+    [13,'أ2 · الهدوء','قبول ما خارج السيطرة'],[14,'أ2 · الهدوء','استراحة منتصف اليوم'],
+    [15,'أ3 · الحدود · 50% برونزية','حدّ لطيف وواضح'],[16,'أ3 · الحدود','رسالة اطمئنان لصديق'],
+    [17,'أ3 · الحدود','الإنصات دون مقاطعة'],[18,'أ3 · الحدود','التخفّف من المقارنة'],
+    [19,'أ3 · الحدود','طلب مساعدة صغيرة'],[20,'أ3 · الحدود · 66% فضية','تقدير شخص في حياتك'],
+    [21,'أ3 · الحدود','مساحة هدوء شخصية'],[22,'أ4 · الامتنان','إعادة صياغة تحدٍ'],
+    [23,'أ4 · الامتنان','ترتيب ركن واحد'],[24,'أ4 · الامتنان','ثلاث نعم يومية'],
+    [25,'أ4 · اليوم','التأمّل في رحلة الشهر'],[26,'أ4 · الامتنان','فعل لطف صامت'],
+    [27,'أ4 · الامتنان','وجبة بلا تشتّت'],[28,'أ4 · الامتنان','التسامح مع التقصير'],
+    [29,'أ4 · الامتنان','رسالة لذاتك القادمة'],[30,'أ4 · الختام · 100% ذهبية','احتفاء بالاستمرارية']
+  ];
+
+  function playCue(cue) {
+    if (window.SanadAudio) window.SanadAudio.play(cue);
+  }
+
+  function initMonthGrid() {
+    const grid = document.getElementById('sgMonthGrid');
+    const detail = document.getElementById('sgDayDetail');
+    if (!grid || !detail) return;
+    MONTH_DAYS.forEach(([day, arc, title]) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'sg-day-cell';
+      if (day <= 24) b.classList.add('is-done');
+      if (day === 25) b.classList.add('is-today', 'is-selected');
+      if (day === 15) b.classList.add('is-bronze');
+      if (day === 20) b.classList.add('is-silver');
+      if (day === 30) b.classList.add('is-gold');
+      b.textContent = String(day);
+      b.addEventListener('click', () => {
+        playCue('tap');
+        grid.querySelectorAll('.sg-day-cell').forEach((c) => c.classList.remove('is-selected'));
+        b.classList.add('is-selected');
+        detail.innerHTML = `<strong>اليوم ${day} (${arc}):</strong> ${title}`;
+      });
+      grid.appendChild(b);
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('.sg-sw-btn, .sg-dock-btn').forEach((btn) => {
-      btn.addEventListener('click', () => setScreen(btn.dataset.target));
+      btn.addEventListener('click', () => {
+        playCue('glide');
+        setScreen(btn.dataset.target);
+      });
     });
 
     initSegmented('sgTherapySeg', (pos) => {
+      playCue('glide');
       const f = document.getElementById('sgTherapyFind');
       const b = document.getElementById('sgTherapyBookings');
       if (f) f.style.display = pos === 0 ? 'block' : 'none';
@@ -165,6 +215,7 @@
     });
 
     initSegmented('sgCommSeg', (pos) => {
+      playCue('glide');
       const p = document.getElementById('sgFeedPeople');
       const o = document.getElementById('sgFeedOfficial');
       if (p) p.style.display = pos === 0 ? 'block' : 'none';
@@ -173,12 +224,12 @@
 
     document.querySelectorAll('.sg-therapy-card').forEach((card) => {
       card.addEventListener('click', () => {
+        playCue('tap');
         document.querySelectorAll('.sg-therapy-card').forEach((c) => c.classList.remove('is-selected'));
         card.classList.add('is-selected');
       });
     });
 
-    // Reaction tray & optimistic selection
     const reactTrigger = document.getElementById('sgReactTrigger');
     const tray = document.getElementById('sgReactTray');
     const reactLabel = document.getElementById('sgReactLabel');
@@ -187,6 +238,7 @@
     if (reactTrigger && tray) {
       reactTrigger.addEventListener('click', (e) => {
         e.stopPropagation();
+        playCue('tap');
         tray.classList.toggle('is-open');
       });
       document.addEventListener('click', () => tray.classList.remove('is-open'));
@@ -194,6 +246,7 @@
       tray.querySelectorAll('.sg-tray-item').forEach((item) => {
         item.addEventListener('click', (e) => {
           e.stopPropagation();
+          playCue('reaction');
           const key = item.dataset.react;
           const meta = REACTIONS[key];
           if (!meta) return;
@@ -216,7 +269,6 @@
       });
     }
 
-    // Optimistic Comment Insertion (<50ms)
     const form = document.getElementById('sgCommentForm');
     const input = document.getElementById('sgCommentInput');
     const list = document.getElementById('sgCommentList');
@@ -228,6 +280,7 @@
         e.preventDefault();
         const text = input.value.trim();
         if (!text) return;
+        playCue('comment');
         const item = document.createElement('div');
         item.className = 'sg-comment';
         const author = document.createElement('div');
@@ -243,37 +296,63 @@
       });
     }
 
-    // Tier manual equip
     document.querySelectorAll('.sg-tier-card').forEach((c) => {
-      c.addEventListener('click', () => equipTier(c.dataset.tier));
+      c.addEventListener('click', () => {
+        playCue('tap');
+        equipTier(c.dataset.tier);
+      });
     });
 
-    // Complete button & sandbox triggers
     const completeBtn = document.getElementById('sgCompleteBtn');
     if (completeBtn) {
       completeBtn.addEventListener('click', () => {
         if (challengeState === 'ready') {
+          playCue('complete');
           challengeState = 'done';
+          const card = document.getElementById('sgTimerCard');
+          if (card) card.classList.add('is-done');
+          const count = document.getElementById('sgProgCount');
+          if (count) {
+            count.classList.remove('is-bumped');
+            void count.offsetWidth;
+            count.classList.add('is-bumped');
+          }
           renderTimer();
         }
       });
     }
 
     const simBtn = document.getElementById('sgSimUnlock');
-    if (simBtn) simBtn.addEventListener('click', simulate10hUnlock);
+    if (simBtn) simBtn.addEventListener('click', () => { playCue('unlock'); simulate10hUnlock(); });
 
     const openModalBtn = document.getElementById('sgOpenModal');
-    if (openModalBtn) openModalBtn.addEventListener('click', () => { setScreen('badges'); toggleModal(true); });
+    if (openModalBtn) openModalBtn.addEventListener('click', () => { setScreen('badges', false); playCue('celebrate'); toggleModal(true); });
 
     const replayBtn = document.getElementById('sgReplayMotion');
-    if (replayBtn) replayBtn.addEventListener('click', replayEntrance);
+    if (replayBtn) replayBtn.addEventListener('click', () => { playCue('glide'); replayEntrance(); });
 
     const equipClose = document.getElementById('sgModalEquip');
-    if (equipClose) equipClose.addEventListener('click', () => { equipTier('gold'); toggleModal(false); });
+    if (equipClose) equipClose.addEventListener('click', () => { playCue('complete'); equipTier('gold'); toggleModal(false); });
 
     const shareClose = document.getElementById('sgModalClose');
-    if (shareClose) shareClose.addEventListener('click', () => toggleModal(false));
+    if (shareClose) shareClose.addEventListener('click', () => { playCue('tap'); toggleModal(false); });
 
+    const soundToggle = document.getElementById('sgSoundToggle');
+    if (soundToggle) {
+      soundToggle.addEventListener('click', () => {
+        const next = !(window.SanadAudio && window.SanadAudio.isEnabled());
+        if (window.SanadAudio) window.SanadAudio.setEnabled(next);
+        soundToggle.classList.toggle('is-muted', !next);
+        soundToggle.querySelector('span:last-child').textContent = next ? 'الصوت: مفعّل' : 'الصوت: صامت';
+        if (next) playCue('tap');
+      });
+    }
+
+    document.querySelectorAll('.sg-cue-btn').forEach((b) => {
+      b.addEventListener('click', () => playCue(b.dataset.cue));
+    });
+
+    initMonthGrid();
     setScreen('badges', false);
     renderTimer();
     setInterval(() => {

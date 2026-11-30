@@ -1,0 +1,228 @@
+/* Sanad Soft Glass — Enhanced Calm Motion, Acoustics Wave & 30-Day Arc Styles */
+
+/* M1: Breathing Ambient Aura inside Phone Canvas */
+@keyframes sgAuraDriftA {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(-12px, 14px) scale(1.08); }
+}
+@keyframes sgAuraDriftB {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(14px, -10px) scale(1.06); }
+}
+
+.sg-aura {
+  position: absolute;
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 0;
+  filter: blur(26px);
+}
+.sg-aura-a {
+  top: -36px;
+  right: -30px;
+  width: 190px;
+  height: 190px;
+  background: rgba(21, 148, 172, 0.14);
+  animation: sgAuraDriftA 12s ease-in-out infinite;
+}
+.sg-aura-b {
+  top: 42%;
+  left: -46px;
+  width: 170px;
+  height: 170px;
+  background: rgba(232, 184, 162, 0.13);
+  animation: sgAuraDriftB 15s ease-in-out infinite;
+}
+.sg-viewport, .sg-status { position: relative; z-index: 2; }
+
+/* M6: 3D Metallic Crest Lift & Specular Gleam */
+.sg-tier-card {
+  transform-style: preserve-3d;
+  transition: transform 220ms var(--ease-spring), border-color 220ms ease, box-shadow 220ms ease;
+}
+.sg-tier-card:hover {
+  transform: translateY(-3px) rotateX(6deg);
+  box-shadow: 0 12px 22px -10px rgba(15, 23, 42, 0.16);
+}
+.sg-tier-card.is-equipped .sg-crest {
+  filter: drop-shadow(0 4px 8px rgba(200, 138, 22, 0.24));
+}
+
+/* M8: Progress Bar Liquid Shimmer & Completion Checkmark Draw-In */
+@keyframes sgBarShimmer {
+  0% { transform: translateX(120%); }
+  100% { transform: translateX(-160%); }
+}
+.sg-prog-fill { position: relative; overflow: hidden; }
+.sg-prog-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  animation: sgBarShimmer 3.2s ease-in-out infinite;
+}
+
+@keyframes sgCheckDraw {
+  from { stroke-dashoffset: 36; }
+  to { stroke-dashoffset: 0; }
+}
+.sg-ring-check {
+  width: 22px;
+  height: 22px;
+  color: #167A5E;
+  display: none;
+}
+.sg-ring-check path {
+  stroke-dasharray: 36;
+  stroke-dashoffset: 36;
+}
+.sg-timer-card.is-done .sg-ring-check { display: block; }
+.sg-timer-card.is-done .sg-ring-check path {
+  animation: sgCheckDraw 460ms var(--ease-calm) forwards;
+}
+.sg-timer-card.is-done #sgRingText { display: none; }
+
+@keyframes sgCountBump {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.16); color: #1594AC; }
+  100% { transform: scale(1); }
+}
+.is-bumped { animation: sgCountBump 420ms var(--ease-spring); }
+
+/* M10: Rotating Subtle Golden Halo in Day-1 Celebration Modal */
+@keyframes sgHaloSpin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+.sg-modal-halo {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  width: 146px;
+  height: 146px;
+  border-radius: 999px;
+  background: conic-gradient(from 0deg, rgba(247, 220, 136, 0.24), transparent 22%, rgba(21, 148, 172, 0.14) 50%, transparent 72%, rgba(247, 220, 136, 0.24));
+  filter: blur(8px);
+  animation: sgHaloSpin 18s linear infinite;
+  pointer-events: none;
+}
+.sg-modal-crest { position: relative; z-index: 1; }
+
+/* Interactive 30-Day Monthly Arc Grid (Workbench) */
+.sg-month-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.sg-month-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.sg-day-cell {
+  height: 23px;
+  border-radius: 7px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  background: var(--secondary, rgba(255, 255, 255, 0.04));
+  color: inherit;
+  font-family: inherit;
+  font-size: 9.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  position: relative;
+  transition: transform 140ms var(--ease-spring), border-color 160ms ease, background 160ms ease;
+}
+.sg-day-cell:hover { transform: scale(1.12); border-color: #38B2C8; }
+.sg-day-cell.is-done { background: rgba(21, 148, 172, 0.24); border-color: rgba(21, 148, 172, 0.45); color: #8DE1EE; }
+.sg-day-cell.is-today { background: #1594AC; border-color: #38B2C8; color: #FFFFFF; box-shadow: 0 0 0 2px rgba(21, 148, 172, 0.3); }
+.sg-day-cell.is-bronze { border-color: #D78B59; }
+.sg-day-cell.is-silver { border-color: #93C5FD; }
+.sg-day-cell.is-gold { border-color: #E6B84C; }
+.sg-day-cell.is-selected { outline: 2px solid #FFFFFF; outline-offset: 1px; }
+
+.sg-day-detail {
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--secondary, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.07));
+  opacity: 0.92;
+}
+
+/* Live Sound Studio Bar */
+.sg-sound-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.sg-sound-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid rgba(21, 148, 172, 0.4);
+  background: rgba(21, 148, 172, 0.14);
+  color: #7AD9E8;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 99px;
+  cursor: pointer;
+}
+.sg-sound-toggle.is-muted {
+  border-color: var(--border, rgba(255, 255, 255, 0.12));
+  background: transparent;
+  color: inherit;
+  opacity: 0.6;
+}
+
+@keyframes sgWaveBar {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+.sg-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 12px;
+}
+.sg-wave i {
+  display: block;
+  width: 2.5px;
+  height: 11px;
+  border-radius: 99px;
+  background: #38B2C8;
+  transform: scaleY(0.35);
+}
+.sg-wave.is-playing i { animation: sgWaveBar 320ms ease-in-out 2; }
+.sg-wave.is-playing i:nth-child(2) { animation-delay: 70ms; }
+.sg-wave.is-playing i:nth-child(3) { animation-delay: 140ms; }
+.sg-wave.is-playing i:nth-child(4) { animation-delay: 210ms; }
+
+.sg-cue-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+.sg-cue-btn {
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.09));
+  background: var(--secondary, rgba(255, 255, 255, 0.04));
+  color: inherit;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 5px 4px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, transform 120ms ease;
+}
+.sg-cue-btn:hover { border-color: rgba(21, 148, 172, 0.55); background: rgba(21, 148, 172, 0.12); }
+.sg-cue-btn:active { transform: scale(0.95); }

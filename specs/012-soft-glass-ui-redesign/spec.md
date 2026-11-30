@@ -66,14 +66,15 @@ Apply the unified `SanadGlassCard` component & ambient background across:
 
 ---
 
-## Reusable Theme Architecture (`lib/core/theme/sanad_glass_theme.dart` & `sanad_motion.dart`)
+## Reusable Theme, Motion & Sound Architecture (`lib/core/theme/` & `lib/core/services/`)
 
-Create centralized design & motion tokens (detailed in [`DESIGN-SOFT-GLASS.md`](./DESIGN-SOFT-GLASS.md)) so every feature (`008`, `009`, `010`, `012`) consumes ONE system:
-- `SanadGlassBackground` (ambient mesh/wash scaffold wrapper — Light & Dark mode)
+Create centralized design, motion, and quiet-acoustics tokens (detailed in [`DESIGN-SOFT-GLASS.md`](./DESIGN-SOFT-GLASS.md) and [`SOUND-AND-MOTION.md`](./SOUND-AND-MOTION.md)) so every feature (`008`, `009`, `010`, `012`) consumes ONE system:
+- `SanadGlassBackground` (ambient breathing aura scaffold wrapper — Light & Dark mode, `RepaintBoundary` isolated)
 - `SanadGlassCard` (translucent surface + 1px hairline border + soft diffused shadow; optional `enableBlur` flag defaulting to `false` inside lists for 60fps)
 - `SanadGlassIconTile` (pastel tinted squircle + **2px rounded-cap duotone SVG icons** — strict zero-emoji rule per `DESIGN-SOFT-GLASS.md §4`)
-- `SanadGlassModal` (for Badge Celebration Modal & bottom sheets with decelerated scale-fade entrance)
-- `SanadMotion` (`DESIGN-SOFT-GLASS.md §5`): shared calm curves (`Cubic(0.22, 1, 0.36, 1)`), spring segmented-pill glide, staggered entrance helper (max 4 items), specular sheen shader helper, and automatic `MediaQuery.disableAnimations` fallback.
+- `SanadGlassModal` (for Badge Celebration Modal & bottom sheets with decelerated scale-fade entrance, slow golden halo rays, and rising light motes)
+- `SanadMotion` (`SOUND-AND-MOTION.md §4`): shared calm curves (`Cubic(0.22, 1, 0.36, 1)`), spring segmented-pill glide, staggered entrance helper, 3D metallic crest tilt + specular sheen, SVG checkmark draw-in, and automatic `MediaQuery.disableAnimations` fallback.
+- `SanadSoundService` (`SOUND-AND-MOTION.md §2–3`): low-latency `-16 LUFS` calm acoustic feedback (`audioplayers` ambient/mixWithOthers mode, respects Silent Switch + auto-mutes during active Zego therapy calls, user-toggleable in Profile).
 - Strictly preserves `AppColors.primary (#1594AC)` and `AppColors.primaryDark (#0C5A67)`.
 
 ---

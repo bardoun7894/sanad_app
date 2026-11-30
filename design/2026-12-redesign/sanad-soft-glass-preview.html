@@ -6,12 +6,15 @@
 <title>سند — معاينة التصميم الزجاجي الهادئ بدون إيموجي</title>
 <link rel="stylesheet" href="soft-glass.css" />
 <link rel="stylesheet" href="soft-glass-views.css" />
+<link rel="stylesheet" href="soft-glass-motion.css" />
 </head>
 <body>
 <main class="sg-stage">
 <!-- Interactive Mobile Phone Prototype -->
 <section class="sg-phone" aria-label="معاينة تطبيق سند">
 <div class="sg-screen">
+<div class="sg-aura sg-aura-a" aria-hidden="true"></div>
+<div class="sg-aura sg-aura-b" aria-hidden="true"></div>
 <div class="sg-notch" aria-hidden="true"></div>
 <header class="sg-status">
 <span dir="ltr">9:41</span>
@@ -216,7 +219,10 @@
 <circle class="sg-ring-bg" cx="30" cy="30" r="26"/>
 <circle class="sg-ring-fg" id="sgRingArc" cx="30" cy="30" r="26"/>
 </svg>
-<div class="sg-ring-center" id="sgRingText">03:42</div>
+<div class="sg-ring-center">
+<span id="sgRingText">03:42</span>
+<svg class="sg-ring-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4.5 4.5L19 7.5"/></svg>
+</div>
 </div>
 <div style="flex:1;min-width:0;">
 <div class="sg-timer-title">تحدي اليوم — التحقّق الموثوق</div>
@@ -307,6 +313,7 @@
 <!-- Day-1 Glassmorphic Celebration Modal -->
 <div class="sg-modal-backdrop" id="sgCelebrationModal" role="dialog" aria-modal="true" aria-label="احتفاء اليوم الأول">
 <div class="sg-modal">
+<div class="sg-modal-halo" aria-hidden="true"></div>
 <span class="sg-mote"></span><span class="sg-mote"></span><span class="sg-mote"></span><span class="sg-mote"></span>
 <span class="sg-ic" data-ic="i44"></span>
 <div class="sg-modal-title">مبارك لك شارة بطل الشهر</div>
@@ -317,12 +324,12 @@
 </div>
 </div>
 </section>
-<!-- Executive Control & Motion Workbench -->
+<!-- Executive Control, Sound & 30-Day Arc Workbench -->
 <aside class="sg-panel">
 <div class="sg-box">
-<div class="sg-eyebrow"><span class="sg-eyebrow-dot"></span>SANAD SOFT GLASS · SPEC 012</div>
-<h1 class="sg-title">واجهة احترافية بلا إيموجي مع حركة هادئة</h1>
-<p class="sg-desc">نسخة مطوّرة بهوية زجاجية مصقولة منخفضة التوهّج، أيقونات SVG ثنائية اللون، وحركات فيزيائية مدروسة تحترم هدوء تطبيقات الصحة النفسية.</p>
+<div class="sg-eyebrow"><span class="sg-eyebrow-dot"></span>SANAD SOFT GLASS · ACOUSTICS &amp; MOTION</div>
+<h1 class="sg-title">صوت هادئ، حركة ناعمة، وخطة شهرية كاملة</h1>
+<p class="sg-desc">اضغط أي عنصر داخل الهاتف أو جرّب أزرار الصوت والحركة وخريطة الثلاثين يوماً أدناه — كل الأصوات مصمّمة بهدوء (-16 LUFS) وبلا إيموجي.</p>
 </div>
 <div class="sg-box">
 <div class="sg-section-label">التبديل بين الشاشات الأربع</div>
@@ -335,48 +342,37 @@
 </div>
 </div>
 <div class="sg-box">
-<div class="sg-section-label">تجربة الحركات التفاعلية مباشرة</div>
+<div class="sg-sound-bar">
+<div class="sg-section-label" style="margin:0;">أستوديو الصوت والحركة (Web Audio)</div>
+<button class="sg-sound-toggle" id="sgSoundToggle" type="button">
+<span class="sg-wave" id="sgSoundWave"><i></i><i></i><i></i><i></i></span>
+<span>الصوت: مفعّل</span>
+</button>
+</div>
+<div class="sg-cue-row" style="margin-bottom:8px;">
+<button class="sg-cue-btn" data-cue="tap" type="button">نقرة زجاج</button>
+<button class="sg-cue-btn" data-cue="reaction" type="button">تفاعل</button>
+<button class="sg-cue-btn" data-cue="complete" type="button">إنجاز يومي</button>
+<button class="sg-cue-btn" data-cue="celebrate" type="button">وسام ذهبي</button>
+</div>
 <div class="sg-actions">
-<button class="sg-act-btn" id="sgSimUnlock" type="button">
-<span class="sg-ic" data-ic="i45"></span>
-<span>محاكاة مرور 10 ساعات</span>
-</button>
-<button class="sg-act-btn" id="sgOpenModal" type="button">
-<span class="sg-ic" data-ic="i46"></span>
-<span>احتفاء اليوم الأول</span>
-</button>
-<button class="sg-act-btn is-full" id="sgReplayMotion" type="button">
-<span class="sg-ic" data-ic="i47"></span>
-<span>إعادة تشغيل حركة الدخول المتدرّج للشاشة الحالية</span>
-</button>
+<button class="sg-act-btn" id="sgSimUnlock" type="button"><span class="sg-ic" data-ic="i45"></span><span>فتح مؤقت 10 ساعات</span></button>
+<button class="sg-act-btn" id="sgOpenModal" type="button"><span class="sg-ic" data-ic="i46"></span><span>احتفاء اليوم الأول</span></button>
+<button class="sg-act-btn is-full" id="sgReplayMotion" type="button"><span class="sg-ic" data-ic="i47"></span><span>إعادة تشغيل حركة الدخول المتدرّج</span></button>
 </div>
 </div>
 <div class="sg-box">
-<div class="sg-section-label">معايير الصنعة البصرية والحركة</div>
-<ul class="sg-spec-list">
-<li class="sg-spec-item">
-<span class="sg-spec-icon"><span class="sg-ic" data-ic="i48"></span></span>
-<div><strong>صفر إيموجي:</strong> جميع الأيقونات، شارات الذهب والفضة والبرونز، وتفاعلات المجتمع الستة مرسومة بمتجهات SVG متجانسة.</div>
-</li>
-<li class="sg-spec-item">
-<span class="sg-spec-icon"><span class="sg-ic" data-ic="i49"></span></span>
-<div><strong>فيزياء هادئة 60fps:</strong> منحنيات تباطؤ ناعمة، لمعان معدني دوري على الإطار الذهبي، وقوس تحقّق حيّ بدون ضجيج بصري.</div>
-</li>
-<li class="sg-spec-item">
-<span class="sg-spec-icon"><span class="sg-ic" data-ic="i50"></span></span>
-<div><strong>انضباط الأداء:</strong> الضبابية الزجاجية محصورة في الشريط السفلي والنافذة الاحتفالية والمبدّلات فقط لحفظ سلاسة التمرير.</div>
-</li>
-</ul>
-<div class="sg-token-row">
-<span class="sg-token-chip"><span class="sg-swatch" style="background:#1594AC;"></span>#1594AC</span>
-<span class="sg-token-chip"><span class="sg-swatch" style="background:#E6B84C;"></span>Gold Crest</span>
-<span class="sg-token-chip"><span class="sg-swatch" style="background:#93C5FD;"></span>Silver Crest</span>
-<span class="sg-token-chip"><span class="sg-swatch" style="background:#D78B59;"></span>Bronze Crest</span>
+<div class="sg-month-head">
+<div class="sg-section-label" style="margin:0;">خريطة تحفيز الشهر الكامل (30 يوماً)</div>
+<span style="font-size:10px;opacity:.7;">15 برونز · 20 فضة · 30 ذهب</span>
 </div>
+<div class="sg-month-grid" id="sgMonthGrid"></div>
+<div class="sg-day-detail" id="sgDayDetail"><strong>اليوم 25 (أ4 · اليوم):</strong> التأمّل في رحلة الشهر — اضغط أي يوم لمعاينة تحدّيه</div>
 </div>
 </aside>
 </main>
 <script src="soft-glass-icons.js"></script>
+<script src="soft-glass-audio.js"></script>
 <script src="soft-glass.js"></script>
 </body>
 </html>

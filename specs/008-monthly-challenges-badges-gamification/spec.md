@@ -4,6 +4,7 @@
 **Created**: 2026-11-30
 **Status**: Draft — Planned (Priority P1 — Big Update #1, Weeks 1–2)
 **Input**: Client PDF Item 1 + Pages 1–4 (`نظام الأوسمة الشهرية وآلية التحقق`), Voice Note `105166`, plus Hooked & Uplevel Gamification Research ([`2026-11-30-sanad-streaks-badges-gamification.md`](../../ai-knowledge-base/raw/hooked/2026-11-30-sanad-streaks-badges-gamification.md)).
+**Companion Plans**: Full 31-Day Calendar & Weekly Arcs ([`monthly-gamification-plan.md`](./monthly-gamification-plan.md)) · Sound & Motion System ([`SOUND-AND-MOTION.md`](../012-soft-glass-ui-redesign/SOUND-AND-MOTION.md)).
 
 ---
 
