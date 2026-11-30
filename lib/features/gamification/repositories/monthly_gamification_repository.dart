@@ -4,14 +4,20 @@ import '../models/monthly_gamification_models.dart';
 
 /// Repository bridging Firestore streams and Cloud Functions callables for Spec 008.
 class MonthlyGamificationRepository {
-  final FirebaseFirestore _firestore;
-  final FirebaseFunctions _functions;
+  final FirebaseFirestore? _firestoreOverride;
+  final FirebaseFunctions? _functionsOverride;
 
   MonthlyGamificationRepository({
     FirebaseFirestore? firestore,
     FirebaseFunctions? functions,
-  }) : _firestore = firestore ?? FirebaseFirestore.instance,
-       _functions = functions ?? FirebaseFunctions.instance;
+  }) : _firestoreOverride = firestore,
+       _functionsOverride = functions;
+
+  FirebaseFirestore get _firestore =>
+      _firestoreOverride ?? FirebaseFirestore.instance;
+
+  FirebaseFunctions get _functions =>
+      _functionsOverride ?? FirebaseFunctions.instance;
 
   DocumentReference<Map<String, dynamic>> _summaryDoc(String uid) {
     return _firestore

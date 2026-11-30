@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../auth/providers/auth_provider.dart';
@@ -219,9 +220,12 @@ final monthlyGamificationProvider = StateNotifierProvider<
   MonthlyGamificationNotifier,
   MonthlyGamificationState
 >((ref) {
-  final auth = ref.watch(authProvider);
-  final uid = (auth.user != null && !auth.user!.isGuest) ? auth.user!.uid : null;
   final repo = ref.watch(monthlyGamificationRepositoryProvider);
+  if (Firebase.apps.isEmpty) {
+    return MonthlyGamificationNotifier(repository: repo, uid: null);
+  }
+  final user = ref.watch(currentUserProvider);
+  final uid = (user != null && !user.isGuest) ? user.uid : null;
   return MonthlyGamificationNotifier(repository: repo, uid: uid);
 });
 

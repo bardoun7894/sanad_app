@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/reel_item.dart';
@@ -8,16 +9,22 @@ final reelsRepositoryProvider = Provider<ReelsRepository>((ref) {
 });
 
 class ReelsRepository {
-  final FirebaseFirestore _firestore;
+  final FirebaseFirestore? _firestoreOverride;
 
   ReelsRepository({FirebaseFirestore? firestore})
-    : _firestore = firestore ?? FirebaseFirestore.instance;
+    : _firestoreOverride = firestore;
+
+  FirebaseFirestore get _firestore =>
+      _firestoreOverride ?? FirebaseFirestore.instance;
 
   CollectionReference<Map<String, dynamic>> get _collection =>
       _firestore.collection('reels');
 
   /// Streams published reels ordered by editorial `order ASC`, `created_at DESC`.
   Stream<List<ReelItem>> watchPublishedReels({int limit = 30}) {
+    if (_firestoreOverride == null && Firebase.apps.isEmpty) {
+      return Stream.value(const []);
+    }
     return _collection
         .where('is_published', isEqualTo: true)
         .orderBy('order', descending: false)
@@ -29,6 +36,9 @@ class ReelsRepository {
 
   /// Admin stream returning both published and draft reels.
   Stream<List<ReelItem>> watchAllReelsForAdmin({int limit = 100}) {
+    if (_firestoreOverride == null && Firebase.apps.isEmpty) {
+      return Stream.value(const []);
+    }
     return _collection
         .orderBy('order', descending: false)
         .limit(limit)

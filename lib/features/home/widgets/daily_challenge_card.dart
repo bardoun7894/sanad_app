@@ -63,7 +63,7 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
     final tokens = SoftGlassTokens.of(context);
     final isArabic = ref.watch(languageProvider).language == AppLanguage.arabic;
     final s = ref.watch(stringsProvider);
-    final auth = ref.watch(authProvider);
+    final user = ref.watch(currentUserProvider);
     final challengeState = ref.watch(dailyChallengeProvider);
     final gamification = ref.watch(monthlyGamificationProvider);
 
@@ -235,7 +235,7 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
                   child: _buildPrimaryButton(
                     context: context,
                     isArabic: isArabic,
-                    isGuest: auth.user == null || auth.user!.isGuest,
+                    isGuest: user == null || user.isGuest,
                     isStarted: isStarted && !isExpired,
                     isReady: isReady,
                     isBusy: gamification.isBusy || challengeState.isLoading,

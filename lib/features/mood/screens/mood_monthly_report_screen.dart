@@ -505,9 +505,10 @@ class _MoodMonthlyReportScreenState
                 ),
                 child: Center(
                   child: entry != null
-                      ? Text(
-                          MoodTypeExtension.emoji(entry.mood),
-                          style: const TextStyle(fontSize: 16),
+                      ? SvgPicture.asset(
+                          MoodTypeExtension.svgAsset(entry.mood),
+                          width: 20,
+                          height: 20,
                         )
                       : Text(
                           '$day',

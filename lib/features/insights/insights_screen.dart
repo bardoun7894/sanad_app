@@ -1,12 +1,14 @@
 import 'package:sanad_app/core/l10n/coaching_wording.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/l10n/language_provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../features/auth/providers/auth_provider.dart';
+import '../../features/mood/models/mood_enums.dart';
 import '../../routes/app_routes.dart';
 
 final insightsPatternsCallableProvider =
@@ -21,16 +23,60 @@ final insightsPatternsCallableProvider =
       };
     });
 
-// ── Mood helper constants ──────────────────────────────────────────────────
+// ── Mood helper constants (zero-emoji SVG icons) ──────────────────────────
 
-const _kMoodEmojis = {
-  0: '😊', // happy
-  1: '😌', // calm
-  2: '😰', // anxious
-  3: '😢', // sad
-  4: '😠', // angry
-  5: '😴', // tired
-};
+MoodType? _moodTypeFromInt(int? moodInt) {
+  switch (moodInt) {
+    case 0:
+      return MoodType.happy;
+    case 1:
+      return MoodType.calm;
+    case 2:
+      return MoodType.anxious;
+    case 3:
+      return MoodType.sad;
+    case 4:
+      return MoodType.angry;
+    case 5:
+      return MoodType.tired;
+    default:
+      return null;
+  }
+}
+
+MoodType? _moodTypeFromName(String mood) {
+  switch (mood.toLowerCase()) {
+    case 'happy':
+      return MoodType.happy;
+    case 'calm':
+      return MoodType.calm;
+    case 'anxious':
+      return MoodType.anxious;
+    case 'sad':
+      return MoodType.sad;
+    case 'angry':
+      return MoodType.angry;
+    case 'tired':
+      return MoodType.tired;
+    default:
+      return null;
+  }
+}
+
+Widget _moodSvgOrFallback(MoodType? type, {double size = 22}) {
+  if (type == null) {
+    return Icon(
+      Icons.sentiment_neutral_rounded,
+      size: size,
+      color: AppColors.textMuted,
+    );
+  }
+  return SvgPicture.asset(
+    MoodTypeExtension.svgAsset(type),
+    width: size,
+    height: size,
+  );
+}
 
 Color _moodColorFromInt(int? moodInt) {
   switch (moodInt) {
@@ -214,10 +260,7 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
               isDark: isDark,
               child: Row(
                 children: [
-                  Text(
-                    _moodEmoji(dominantMood),
-                    style: const TextStyle(fontSize: 40),
-                  ),
+                  _moodSvgOrFallback(_moodTypeFromName(dominantMood), size: 42),
                   const SizedBox(width: 16),
                   Expanded(
                     child: Column(
@@ -419,25 +462,6 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
     return null;
   }
 
-  String _moodEmoji(String mood) {
-    switch (mood.toLowerCase()) {
-      case 'happy':
-        return '😊';
-      case 'calm':
-        return '😌';
-      case 'anxious':
-        return '😰';
-      case 'sad':
-        return '😢';
-      case 'angry':
-        return '😠';
-      case 'tired':
-        return '😴';
-      default:
-        return '😐';
-    }
-  }
-
   String _moodLabel(String mood) {
     switch (mood.toLowerCase()) {
       case 'happy':
@@ -543,7 +567,7 @@ class _TimeOfDayBars extends StatelessWidget {
         final label = slot.$1;
         final val = (slot.$2 as num?)?.toInt();
         final frac = (maxVal > 0 && val != null) ? val / maxVal : 0.0;
-        final emoji = _kMoodEmojis[val] ?? '—';
+        final moodType = _moodTypeFromInt(val);
         final barColor = _moodColorFromInt(val);
 
         return Padding(
@@ -575,10 +599,9 @@ class _TimeOfDayBars extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Text(
-                val != null ? emoji : '—',
-                style: const TextStyle(fontSize: 16),
-              ),
+              val != null
+                  ? _moodSvgOrFallback(moodType, size: 18)
+                  : const Text('—', style: TextStyle(fontSize: 16)),
             ],
           ),
         );
@@ -613,15 +636,15 @@ class _DayOfWeekHeatmap extends StatelessWidget {
               height: 28,
               decoration: BoxDecoration(
                 color: val != null
-                    ? color.withValues(alpha: 0.85)
+                    ? color.withValues(alpha: 0.25)
                     : (isDark ? AppColors.borderDark : AppColors.borderLight),
                 shape: BoxShape.circle,
               ),
               child: val != null
                   ? Center(
-                      child: Text(
-                        _kMoodEmojis[val] ?? '',
-                        style: const TextStyle(fontSize: 13),
+                      child: _moodSvgOrFallback(
+                        _moodTypeFromInt(val),
+                        size: 16,
                       ),
                     )
                   : null,
@@ -725,7 +748,7 @@ class _NoteSentimentBars extends StatelessWidget {
     return Column(
       children: [
         _SentimentRow(
-          label: '😊',
+          moodType: MoodType.happy,
           fraction: posFrac.clamp(0.0, 1.0),
           color: AppColors.success,
           count: positive,
@@ -733,7 +756,7 @@ class _NoteSentimentBars extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         _SentimentRow(
-          label: '😢',
+          moodType: MoodType.sad,
           fraction: negFrac.clamp(0.0, 1.0),
           color: AppColors.error,
           count: negative,
@@ -746,14 +769,14 @@ class _NoteSentimentBars extends StatelessWidget {
 
 class _SentimentRow extends StatelessWidget {
   const _SentimentRow({
-    required this.label,
+    required this.moodType,
     required this.fraction,
     required this.color,
     required this.count,
     required this.isDark,
   });
 
-  final String label;
+  final MoodType moodType;
   final double fraction;
   final Color color;
   final int count;
@@ -763,7 +786,7 @@ class _SentimentRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Text(label, style: const TextStyle(fontSize: 18)),
+        _moodSvgOrFallback(moodType, size: 20),
         const SizedBox(width: 10),
         Expanded(
           child: ClipRRect(
