@@ -5,25 +5,33 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/post.dart';
 import '../repositories/community_repository.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../gamification/models/monthly_gamification_models.dart';
+import '../../gamification/providers/monthly_gamification_provider.dart';
 import '../../../core/l10n/language_provider.dart';
+
+enum CommunityFeedTab { people, official }
 
 class CommunityState {
   final List<Post> posts;
   final PostCategory? selectedCategory;
+  final CommunityFeedTab activeTab;
   final bool isLoading;
   final bool isLoadingMore;
   final bool hasMorePosts;
   final String? error;
   final DocumentSnapshot? lastDocument;
+  final Map<String, List<Comment>> pendingCommentsByPost;
 
   const CommunityState({
     this.posts = const [],
     this.selectedCategory,
+    this.activeTab = CommunityFeedTab.people,
     this.isLoading = false,
     this.isLoadingMore = false,
     this.hasMorePosts = true,
     this.error,
     this.lastDocument,
+    this.pendingCommentsByPost = const {},
   });
 
   List<Post> get filteredPosts {
@@ -31,14 +39,25 @@ class CommunityState {
     return posts.where((p) => p.category == selectedCategory).toList();
   }
 
+  List<Post> get peoplePosts =>
+      filteredPosts.where((p) => !p.isOfficial).toList(growable: false);
+
+  List<Post> get officialPosts =>
+      filteredPosts.where((p) => p.isOfficial).toList(growable: false);
+
+  List<Comment> pendingCommentsFor(String postId) =>
+      pendingCommentsByPost[postId] ?? const [];
+
   CommunityState copyWith({
     List<Post>? posts,
     PostCategory? selectedCategory,
+    CommunityFeedTab? activeTab,
     bool? isLoading,
     bool? isLoadingMore,
     bool? hasMorePosts,
     String? error,
     DocumentSnapshot? lastDocument,
+    Map<String, List<Comment>>? pendingCommentsByPost,
     bool clearCategory = false,
     bool clearError = false,
     bool clearLastDocument = false,
@@ -48,20 +67,44 @@ class CommunityState {
       selectedCategory: clearCategory
           ? null
           : (selectedCategory ?? this.selectedCategory),
+      activeTab: activeTab ?? this.activeTab,
       isLoading: isLoading ?? this.isLoading,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
       hasMorePosts: hasMorePosts ?? this.hasMorePosts,
       error: clearError ? null : (error ?? this.error),
-      lastDocument: clearLastDocument ? null : (lastDocument ?? this.lastDocument),
+      lastDocument: clearLastDocument
+          ? null
+          : (lastDocument ?? this.lastDocument),
+      pendingCommentsByPost:
+          pendingCommentsByPost ?? this.pendingCommentsByPost,
     );
   }
+}
+
+/// Pure merger that combines Firestore comments with optimistic pending comments
+/// while deduplicating by `clientTempId`.
+List<Comment> mergeServerAndPendingComments(
+  List<Comment> serverComments,
+  List<Comment> pendingComments,
+) {
+  if (pendingComments.isEmpty) return serverComments;
+  final confirmedTempIds = serverComments
+      .map((c) => c.clientTempId)
+      .whereType<String>()
+      .toSet();
+  final stillPending = pendingComments
+      .where((c) => !confirmedTempIds.contains(c.clientTempId))
+      .toList(growable: false);
+  final merged = [...serverComments, ...stillPending];
+  merged.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+  return merged;
 }
 
 class CommunityNotifier extends StateNotifier<CommunityState> {
   final CommunityRepository _repository;
   final Ref _ref;
   StreamSubscription? _subscription;
-  static const int _pageSize = 20;
+  static const int _pageSize = 30;
 
   CommunityNotifier(this._repository, this._ref)
     : super(const CommunityState()) {
@@ -75,12 +118,9 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
         final posts = result.posts;
         final lastDoc = result.lastDocument;
 
-        // Load user reactions and bookmarks for all posts
         final currentUser = _ref.read(currentUserProvider);
         if (currentUser != null && posts.isNotEmpty) {
           final postIds = posts.map((p) => p.id).toList();
-
-          // Load user reactions and bookmarks in parallel
           final results = await Future.wait([
             _repository.getUserReactionsForPosts(postIds, currentUser.uid),
             _repository.getUserBookmarks(currentUser.uid),
@@ -89,16 +129,14 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
           final userReactions = results[0] as Map<String, Set<ReactionType>>;
           final userBookmarks = results[1] as Set<String>;
 
-          // Update posts with user's reactions and bookmarks
           final updatedPosts = posts.map((post) {
-            final reactions = userReactions[post.id] ?? {};
-            final isBookmarked = userBookmarks.contains(post.id);
             return post.copyWith(
-              userReactions: reactions,
-              isBookmarked: isBookmarked,
+              userReactions: userReactions[post.id] ?? {},
+              isBookmarked: userBookmarks.contains(post.id),
             );
           }).toList();
 
+          if (!mounted) return;
           state = state.copyWith(
             posts: updatedPosts,
             isLoading: false,
@@ -106,6 +144,7 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
             hasMorePosts: posts.length >= _pageSize,
           );
         } else {
+          if (!mounted) return;
           state = state.copyWith(
             posts: posts,
             isLoading: false,
@@ -115,6 +154,7 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
         }
       },
       onError: (e) {
+        if (!mounted) return;
         final s = S(_ref.read(languageProvider).language);
         state = state.copyWith(
           isLoading: false,
@@ -130,7 +170,12 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
     super.dispose();
   }
 
-  /// Refresh posts by re-subscribing to the stream
+  void setActiveTab(CommunityFeedTab tab) {
+    if (state.activeTab != tab) {
+      state = state.copyWith(activeTab: tab);
+    }
+  }
+
   void refreshPosts() {
     _subscription?.cancel();
     state = state.copyWith(
@@ -142,12 +187,14 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
     _init();
   }
 
-  /// Load more posts for pagination
   Future<void> loadMorePosts() async {
-    if (state.isLoadingMore || !state.hasMorePosts || state.lastDocument == null) return;
+    if (state.isLoadingMore ||
+        !state.hasMorePosts ||
+        state.lastDocument == null) {
+      return;
+    }
 
     state = state.copyWith(isLoadingMore: true);
-
     try {
       final result = await _repository.getMorePosts(
         state.lastDocument!,
@@ -156,8 +203,6 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
 
       final newPosts = result.posts;
       final lastDoc = result.lastDocument;
-
-      // Load user reactions for new posts
       final currentUser = _ref.read(currentUserProvider);
       List<Post> updatedNewPosts = newPosts;
 
@@ -167,18 +212,18 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
           postIds,
           currentUser.uid,
         );
-        final userBookmarks = await _repository.getUserBookmarks(currentUser.uid);
-
+        final userBookmarks = await _repository.getUserBookmarks(
+          currentUser.uid,
+        );
         updatedNewPosts = newPosts.map((post) {
-          final reactions = userReactions[post.id] ?? {};
-          final isBookmarked = userBookmarks.contains(post.id);
           return post.copyWith(
-            userReactions: reactions,
-            isBookmarked: isBookmarked,
+            userReactions: userReactions[post.id] ?? {},
+            isBookmarked: userBookmarks.contains(post.id),
           );
         }).toList();
       }
 
+      if (!mounted) return;
       state = state.copyWith(
         posts: [...state.posts, ...updatedNewPosts],
         isLoadingMore: false,
@@ -186,6 +231,7 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
         hasMorePosts: newPosts.length >= _pageSize,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(isLoadingMore: false);
       debugPrint('Error loading more posts: $e');
     }
@@ -207,6 +253,10 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final currentUser = _ref.read(currentUserProvider);
+      final badgeTier = _ref
+          .read(monthlyGamificationProvider)
+          .summary
+          .equippedBadgeTier;
 
       await _repository.addPost(
         content,
@@ -214,12 +264,11 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
         isAnonymous: isAnonymous,
         authorId: currentUser?.uid,
         authorName: currentUser?.displayName ?? 'User',
+        authorAvatar: currentUser?.photoUrl,
+        authorBadgeTier: isAnonymous ? MonthlyBadgeTier.none : badgeTier,
       );
-
-      // CommunityRepository.addPost already logs post creation privacy-safely
-      // (skipping anonymous posts so author identity is never leaked).
-      // Posts will automatically refresh via stream subscription
     } catch (e) {
+      if (!mounted) return;
       final s = S(_ref.read(languageProvider).language);
       state = state.copyWith(isLoading: false, error: '${s.errorOccurred}: $e');
     }
@@ -228,7 +277,6 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
   Future<void> toggleReaction(String postId, ReactionType reactionType) async {
     final currentUser = _ref.read(currentUserProvider);
 
-    // Optimistic update
     final posts = state.posts.map((post) {
       if (post.id != postId) return post;
 
@@ -238,14 +286,17 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
 
       if (!isAdding) {
         userReactions.remove(reactionType);
-        reactions[reactionType] = (reactions[reactionType] ?? 1) - 1;
-        if (reactions[reactionType] == 0) reactions.remove(reactionType);
+        final next = (reactions[reactionType] ?? 1) - 1;
+        if (next <= 0) {
+          reactions.remove(reactionType);
+        } else {
+          reactions[reactionType] = next;
+        }
       } else {
         userReactions.add(reactionType);
         reactions[reactionType] = (reactions[reactionType] ?? 0) + 1;
       }
 
-      // Fire and forget repo call with user info for notifications
       _repository.toggleReaction(
         postId,
         reactionType,
@@ -264,56 +315,114 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
     final user = _ref.read(authProvider).user;
     if (user == null) {
       final s = S(_ref.read(languageProvider).language);
-      // Require authentication for bookmarks
       state = state.copyWith(error: s.loginRequired);
       return;
     }
 
     final posts = state.posts.map((post) {
       if (post.id != postId) return post;
-
       final isBookmarked = !post.isBookmarked;
-      // Fire and forget repo call
       _repository.toggleBookmark(postId, user.uid, isBookmarked);
-
       return post.copyWith(isBookmarked: isBookmarked);
     }).toList();
 
     state = state.copyWith(posts: posts);
   }
 
-  Future<void> addComment(String postId, String content) async {
+  /// Instant (<50ms) optimistic comment submission with deduplication and retry.
+  Future<bool> addComment(String postId, String content) async {
+    final trimmed = content.trim();
+    if (trimmed.isEmpty) return false;
+
     final user = _ref.read(authProvider).user;
     if (user == null) {
       final s = S(_ref.read(languageProvider).language);
-      // Require authentication for comments
       state = state.copyWith(error: s.loginToComment);
-      return;
+      return false;
     }
 
-    // Fire and forget repo call
-    await _repository.addComment(
-      postId,
-      content,
-      authorId: user.uid,
-      authorName: user.displayName ?? 'User',
+    final badgeTier = _ref
+        .read(monthlyGamificationProvider)
+        .summary
+        .equippedBadgeTier;
+    final tempId =
+        'tmp_${user.uid}_${DateTime.now().microsecondsSinceEpoch}';
+    final optimisticComment = Comment(
+      id: tempId,
+      author: Author(
+        id: user.uid,
+        name: user.displayName ?? 'User',
+        avatarUrl: user.photoUrl,
+        badgeTier: badgeTier,
+      ),
+      content: trimmed,
+      createdAt: DateTime.now(),
+      clientTempId: tempId,
+      isPending: true,
     );
 
-    // Optimistic update
-    final posts = state.posts.map((post) {
-      if (post.id != postId) return post;
+    // 1. Immediately append to pending queue and increment visible post count
+    final nextPending = Map<String, List<Comment>>.from(
+      state.pendingCommentsByPost,
+    );
+    nextPending[postId] = [...(nextPending[postId] ?? const []), optimisticComment];
 
-      final newComment = Comment(
-        id: DateTime.now().millisecondsSinceEpoch.toString(), // Temp ID
-        author: Author(id: user.uid, name: user.displayName ?? 'User'),
-        content: content,
-        createdAt: DateTime.now(),
-      );
-
-      return post.copyWith(comments: [...post.comments, newComment]);
+    final updatedPosts = state.posts.map((p) {
+      if (p.id != postId) return p;
+      return p.copyWith(commentsCount: p.commentsCount + 1);
     }).toList();
 
-    state = state.copyWith(posts: posts);
+    state = state.copyWith(
+      posts: updatedPosts,
+      pendingCommentsByPost: nextPending,
+    );
+
+    // 2. Persist to Firestore in background
+    try {
+      await _repository.addComment(
+        postId,
+        trimmed,
+        authorId: user.uid,
+        authorName: user.displayName ?? 'User',
+        authorAvatar: user.photoUrl,
+        authorBadgeTier: badgeTier,
+        clientTempId: tempId,
+      );
+      if (!mounted) return true;
+      // Remove pending entry once confirmed
+      final cleaned = Map<String, List<Comment>>.from(
+        state.pendingCommentsByPost,
+      );
+      cleaned[postId] = (cleaned[postId] ?? const [])
+          .where((c) => c.clientTempId != tempId)
+          .toList(growable: false);
+      state = state.copyWith(pendingCommentsByPost: cleaned);
+      return true;
+    } catch (e) {
+      debugPrint('Optimistic comment send failed: $e');
+      if (!mounted) return false;
+      final errored = Map<String, List<Comment>>.from(
+        state.pendingCommentsByPost,
+      );
+      errored[postId] = (errored[postId] ?? const []).map((c) {
+        if (c.clientTempId != tempId) return c;
+        return c.copyWith(isPending: false, failed: true);
+      }).toList(growable: false);
+      state = state.copyWith(pendingCommentsByPost: errored);
+      return false;
+    }
+  }
+
+  /// Retries a failed optimistic comment.
+  Future<void> retryFailedComment(String postId, Comment failedComment) async {
+    final removed = Map<String, List<Comment>>.from(
+      state.pendingCommentsByPost,
+    );
+    removed[postId] = (removed[postId] ?? const [])
+        .where((c) => c.clientTempId != failedComment.clientTempId)
+        .toList(growable: false);
+    state = state.copyWith(pendingCommentsByPost: removed);
+    await addComment(postId, failedComment.content);
   }
 }
 

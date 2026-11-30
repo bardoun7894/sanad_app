@@ -356,17 +356,31 @@ service cloud.firestore {
     match /posts/{postId} {
       allow read: if true; // Publicly visible
 
+      // Spec 009: Regular users may only create text-only 'people' posts
+      // (no image_url, no post_source == 'sanad_official').
+      // Admins may create official Sanad Therapy posts with image_url.
       allow create: if isAuthenticated() && (
-        request.resource.data.author_id == request.auth.uid ||
-        isAdmin()
+        isAdmin() || (
+          request.resource.data.author_id == request.auth.uid &&
+          (!('post_source' in request.resource.data) ||
+            request.resource.data.post_source == 'people') &&
+          (!('image_url' in request.resource.data) ||
+            request.resource.data.image_url == null ||
+            request.resource.data.image_url == '')
+        )
       );
 
-      // Author can update/delete their own posts
+      // Author can update/delete their own posts (cannot escalate to official/image)
       // Any authenticated user can update engagement fields (reactions, comments count, reports)
-      // Admin can update any field (moderation: report_count reset, moderated_by, etc.)
+      // Admin can update any field (moderation, official posts)
       allow update: if isAuthenticated() && (
-        resource.data.author_id == request.auth.uid ||
         isAdmin() ||
+        (resource.data.author_id == request.auth.uid &&
+          (!('post_source' in request.resource.data) ||
+            request.resource.data.post_source == 'people') &&
+          (!('image_url' in request.resource.data) ||
+            request.resource.data.image_url == null ||
+            request.resource.data.image_url == '')) ||
         // Allow updating only engagement counters and metadata
         (request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['reactions', 'comments_count', 'report_count', 'updated_at']))
@@ -379,7 +393,12 @@ service cloud.firestore {
       // Comments Subcollection
       match /comments/{commentId} {
         allow read: if true;
-        allow create: if isAuthenticated();
+        // Spec 009: Only admins may set is_official_reply == true.
+        allow create: if isAuthenticated() && (
+          isAdmin() ||
+          (!('is_official_reply' in request.resource.data) ||
+            request.resource.data.is_official_reply == false)
+        );
         allow update, delete: if isAuthenticated() && (
           resource.data.author_id == request.auth.uid || isAdmin()
         );

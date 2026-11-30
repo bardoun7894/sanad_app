@@ -226,6 +226,12 @@ class ClinicSidebar extends ConsumerWidget {
                 compact: compact,
               ),
               SidebarNavItem(
+                icon: Icons.verified_rounded,
+                label: isAr ? 'منشورات سند الرسمية' : 'Official Posts',
+                route: '/admin/cms/official-posts',
+                compact: compact,
+              ),
+              SidebarNavItem(
                 icon: Icons.format_quote_rounded,
                 label: s.dailyQuotes,
                 route: '/admin/cms/quotes',

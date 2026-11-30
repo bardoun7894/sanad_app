@@ -48,6 +48,7 @@ import '../features/admin/screens/users_list_screen.dart';
 import '../features/admin/screens/verification_list_screen.dart';
 import '../features/admin/screens/admin_dashboard_screen.dart';
 import '../features/admin/screens/cms/content_management_screen.dart';
+import '../features/admin/screens/cms/official_posts_management_screen.dart';
 import '../features/admin/screens/cms/quotes_management_screen.dart';
 import '../features/admin/screens/cms/challenges_management_screen.dart';
 import '../features/admin/screens/cms/faqs_management_screen.dart';
@@ -817,6 +818,12 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/admin/cms/content',
             name: 'adminContent',
             builder: (context, state) => const ContentManagementScreen(),
+          ),
+          GoRoute(
+            path: '/admin/cms/official-posts',
+            name: 'adminOfficialPosts',
+            builder: (context, state) =>
+                const OfficialPostsManagementScreen(),
           ),
           GoRoute(
             path: '/admin/cms/challenges',

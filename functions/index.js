@@ -3812,3 +3812,18 @@ exports.evaluateMonthlyBadges = monthlyGamificationHandlers.evaluateMonthlyBadge
 exports.sendChallengeReadyNotifications =
   monthlyGamificationHandlers.sendChallengeReadyNotifications;
 
+// ============================================================================
+// Spec 009 — Community Comment, Reaction Digest & Official Post Notifications
+// ============================================================================
+const {
+  createCommunityNotificationHandlers,
+} = require('./lib/communityNotificationHandlers');
+const communityNotificationHandlers = createCommunityNotificationHandlers(db);
+exports.onCommunityCommentCreated =
+  communityNotificationHandlers.onCommunityCommentCreated;
+exports.onCommunityReactionWritten =
+  communityNotificationHandlers.onCommunityReactionWritten;
+exports.onOfficialSanadPostCreated =
+  communityNotificationHandlers.onOfficialSanadPostCreated;
+
+

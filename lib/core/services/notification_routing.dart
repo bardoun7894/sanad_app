@@ -21,3 +21,27 @@ String? therapistNotificationRoute(Map<String, dynamic> data) {
   }
   return AppRoutes.therapistBookings;
 }
+
+const _communityNotificationTypes = {
+  'community_comment',
+  'community_official_reply',
+  'community_reaction',
+  'community_official_post',
+  'community',
+};
+
+/// Route for community notifications (comment, reaction, official post).
+String? communityNotificationRoute(Map<String, dynamic> data) {
+  final type = data['type']?.toString();
+  if (type == null || !_communityNotificationTypes.contains(type)) return null;
+  final actionRoute = (data['action_route'] ?? data['actionRoute'])?.toString();
+  if (actionRoute != null && actionRoute.startsWith(AppRoutes.community)) {
+    return actionRoute;
+  }
+  final postId = (data['postId'] ?? data['post_id'])?.toString();
+  if (postId != null && postId.isNotEmpty) {
+    return '${AppRoutes.community}?postId=$postId';
+  }
+  return AppRoutes.community;
+}
+

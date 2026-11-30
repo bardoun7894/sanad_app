@@ -6,7 +6,9 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/responsive.dart';
 import '../providers/admin_community_provider.dart';
 import '../widgets/admin_bento_ui.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../../community/models/post.dart';
+import '../../community/repositories/community_repository.dart';
 import 'package:intl/intl.dart';
 
 // Moderation filter state
@@ -968,6 +970,14 @@ class _PostCard extends ConsumerWidget {
 
                 // Actions
                 _ActionIconButton(
+                  icon: Icons.verified_rounded,
+                  tooltip: 'الرد كسند ثيرابي / Reply as Sanad',
+                  onPressed: () => _showOfficialReplyDialog(context, ref, post),
+                  isDark: isDark,
+                  color: AppColors.primary,
+                ),
+                const SizedBox(width: 4),
+                _ActionIconButton(
                   icon: Icons.visibility_rounded,
                   tooltip: 'View Details',
                   onPressed: () => _showPostDetails(context, post),
@@ -1003,6 +1013,93 @@ class _PostCard extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  void _showOfficialReplyDialog(
+    BuildContext context,
+    WidgetRef ref,
+    Post post,
+  ) {
+    final controller = TextEditingController();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        bool submitting = false;
+        return StatefulBuilder(
+          builder: (ctx, setModalState) => AlertDialog(
+            backgroundColor: isDark ? AppColors.adminSurface : Colors.white,
+            title: const Row(
+              children: [
+                Icon(Icons.verified_rounded, color: AppColors.primary, size: 22),
+                SizedBox(width: 8),
+                Text('الرد كسند ثيرابي'),
+              ],
+            ),
+            content: SizedBox(
+              width: 460,
+              child: TextField(
+                controller: controller,
+                maxLines: 4,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'اكتب رداً رسمياً باسم سند ثيرابي...',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: submitting ? null : () => Navigator.pop(ctx),
+                child: const Text('إلغاء'),
+              ),
+              ElevatedButton.icon(
+                onPressed: submitting
+                    ? null
+                    : () async {
+                        final text = controller.text.trim();
+                        if (text.isEmpty) return;
+                        setModalState(() => submitting = true);
+                        try {
+                          final adminUid =
+                              ref.read(authProvider).user?.uid ??
+                              'sanad_official';
+                          await ref
+                              .read(communityRepositoryProvider)
+                              .addOfficialReply(
+                                postId: post.id,
+                                content: text,
+                                adminUid: adminUid,
+                              );
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('تم نشر الرد الرسمي كسند ثيرابي'),
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          setModalState(() => submitting = false);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('تعذر إرسال الرد: $e')),
+                            );
+                          }
+                        }
+                      },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                ),
+                icon: const Icon(Icons.send_rounded, size: 16),
+                label: const Text('نشر الرد الرسمي'),
+              ),
+            ],
+          ),
+        );
+      },
+    ).whenComplete(controller.dispose);
   }
 
   void _showPostDetails(BuildContext context, Post post) {
