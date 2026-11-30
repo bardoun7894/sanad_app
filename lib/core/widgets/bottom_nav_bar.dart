@@ -1,6 +1,8 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
-import '../theme/app_theme.dart';
+import '../theme/sanad_motion.dart';
+import '../theme/soft_glass_tokens.dart';
 
 class BottomNavBar extends StatelessWidget {
   final int currentIndex;
@@ -14,65 +16,71 @@ class BottomNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = SoftGlassTokens.of(context);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDark : Colors.white,
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(AppTheme.radius2xl),
-          topRight: Radius.circular(AppTheme.radius2xl),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            offset: const Offset(0, -8),
-            blurRadius: 30,
-          ),
-        ],
-        border: Border(
-          top: BorderSide(
-            color: isDark
-                ? AppColors.borderDark.withValues(alpha: 0.5)
-                : AppColors.borderLight.withValues(alpha: 0.5),
-          ),
-        ),
+    return ClipRRect(
+      borderRadius: const BorderRadius.only(
+        topLeft: Radius.circular(30),
+        topRight: Radius.circular(30),
       ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _NavItem(
-                icon: Icons.home_rounded,
-                label: 'Home',
-                isActive: currentIndex == 0,
-                onTap: () => onTap(0),
-              ),
-              _NavItem(
-                icon: Icons.calendar_month_outlined,
-                label: 'Schedule',
-                isActive: currentIndex == 1,
-                onTap: () => onTap(1),
-              ),
-              _CenterAddButton(
-                onTap: () => onTap(2),
-              ),
-              _NavItem(
-                icon: Icons.article_outlined,
-                label: 'Content',
-                isActive: currentIndex == 3,
-                onTap: () => onTap(3),
-              ),
-              _NavItem(
-                icon: Icons.person_outline_rounded,
-                label: 'Profile',
-                isActive: currentIndex == 4,
-                onTap: () => onTap(4),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(
+          sigmaX: tokens.blurSigmaChrome,
+          sigmaY: tokens.blurSigmaChrome,
+        ),
+        child: Container(
+          decoration: BoxDecoration(
+            color: tokens.glassSurface,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(30),
+              topRight: Radius.circular(30),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: tokens.glassShadow,
+                offset: const Offset(0, -6),
+                blurRadius: 24,
               ),
             ],
+            border: Border(
+              top: BorderSide(color: tokens.glassBorder, width: 1.2),
+            ),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _NavItem(
+                    icon: Icons.home_rounded,
+                    label: 'Home',
+                    isActive: currentIndex == 0,
+                    onTap: () => onTap(0),
+                  ),
+                  _NavItem(
+                    icon: Icons.calendar_month_outlined,
+                    label: 'Schedule',
+                    isActive: currentIndex == 1,
+                    onTap: () => onTap(1),
+                  ),
+                  _CenterAddButton(onTap: () => onTap(2)),
+                  _NavItem(
+                    icon: Icons.article_outlined,
+                    label: 'Content',
+                    isActive: currentIndex == 3,
+                    onTap: () => onTap(3),
+                  ),
+                  _NavItem(
+                    icon: Icons.person_outline_rounded,
+                    label: 'Profile',
+                    isActive: currentIndex == 4,
+                    onTap: () => onTap(4),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -95,26 +103,44 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = SoftGlassTokens.of(context);
+    final activeColor = tokens.tealPrimary;
+
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: SizedBox(
-        width: 56,
+        width: 58,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              icon,
-              size: 26,
-              color: isActive ? AppColors.primary : AppColors.navInactive,
+            AnimatedContainer(
+              duration: SanadMotion.reduceMotion(context)
+                  ? Duration.zero
+                  : SanadMotion.micro,
+              curve: SanadMotion.calmOut,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: isActive
+                    ? activeColor.withValues(alpha: 0.14)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Icon(
+                icon,
+                size: 24,
+                color: isActive ? activeColor : AppColors.navInactive,
+              ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 10,
                 fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                color: isActive ? AppColors.primary : AppColors.navInactive,
+                color: isActive ? activeColor : AppColors.navInactive,
               ),
             ),
           ],
@@ -142,11 +168,11 @@ class _CenterAddButtonState extends State<_CenterAddButton>
   void initState() {
     super.initState();
     _controller = AnimationController(
-      duration: const Duration(milliseconds: 100),
+      duration: SanadMotion.micro,
       vsync: this,
     );
-    _scaleAnimation = Tween<double>(begin: 1.0, end: 0.95).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+    _scaleAnimation = Tween<double>(begin: 1.0, end: 0.94).animate(
+      CurvedAnimation(parent: _controller, curve: SanadMotion.calmOut),
     );
   }
 
@@ -158,7 +184,7 @@ class _CenterAddButtonState extends State<_CenterAddButton>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = SoftGlassTokens.of(context);
 
     return GestureDetector(
       onTapDown: (_) => _controller.forward(),
@@ -174,28 +200,32 @@ class _CenterAddButtonState extends State<_CenterAddButton>
           );
         },
         child: Transform.translate(
-          offset: const Offset(0, -24),
+          offset: const Offset(0, -16),
           child: Container(
             width: 56,
             height: 56,
             decoration: BoxDecoration(
-              color: AppColors.primary,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [tokens.tealPrimary, tokens.tealDeep],
+              ),
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
-                  color: AppColors.primary.withValues(alpha: 0.4),
-                  offset: const Offset(0, 4),
-                  blurRadius: 16,
+                  color: tokens.tealPrimary.withValues(alpha: 0.34),
+                  offset: const Offset(0, 6),
+                  blurRadius: 18,
                 ),
               ],
               border: Border.all(
-                color: isDark ? AppColors.surfaceDark : Colors.white,
-                width: 4,
+                color: tokens.glassHighlight,
+                width: 2.5,
               ),
             ),
             child: const Icon(
               Icons.add_rounded,
-              size: 30,
+              size: 28,
               color: Colors.white,
             ),
           ),

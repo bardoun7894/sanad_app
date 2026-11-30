@@ -20,13 +20,13 @@
 
 ## Phase 3: Screen Polish Rollout (Weeks 3–4)
 
-- [ ] **T012-8** Redesign `lib/features/more/more_screen.dart` replacing all legacy flat green PNGs with Soft-Glass duotone SVG tiles (3-col Services, 2-col Content including `سند ريلز`, gold VIP row).
-- [ ] **T012-9** Upgrade `lib/features/therapists/screens/therapy_selection_screen.dart` & `therapy_type_card.dart` with enlarged `>= 92dp` Soft-Glass cards, `56×56dp` pastel icon squircles, reassuring subtitles, `2px` Teal active selection + `tap` cue, and refreshed `حجوزاتي` empty state.
-- [ ] **T012-10** Polish `lib/features/profile/profile_screen.dart` (Soft-Glass Teal hero + `BadgeAvatarFrame`, unified 4-stat bar, `بيانات التحديات والشارات` tile, Quiet Acoustics toggle alongside notification toggles).
-- [ ] **T012-11** Polish `lib/features/content/screens/blog_screen.dart` (2-column Soft-Glass image cards with bilingual tag pills from Spec `011`) and `psychological_tests_screen.dart` (Soft-Glass cards, alternating Teal/Terracotta pills, fixed CLDR plural metadata `16 سؤالاً · 5 دقائق`).
-- [ ] **T012-12** Upgrade `lib/core/widgets/bottom_nav_bar.dart` to the floating frosted Soft-Glass dock with calm centered chat FAB and `glide` acoustic cue.
+- [x] **T012-8** Redesign `lib/features/more/more_screen.dart` replacing all legacy flat green PNGs with Soft-Glass duotone SVG tiles (3-col Services, 2-col Content including `سند ريلز`, gold VIP row).
+- [x] **T012-9** Upgrade `lib/features/therapists/screens/therapy_selection_screen.dart` & `therapy_type_card.dart` with enlarged `>= 92dp` Soft-Glass cards, `56×56dp` pastel icon squircles, reassuring subtitles, `2px` Teal active selection + `tap` cue, and refreshed `حجوزاتي` empty state.
+- [x] **T012-10** Polish `lib/features/profile/profile_screen.dart` (Soft-Glass Teal hero + `BadgeAvatarFrame`, unified 4-stat bar, `بيانات التحديات والشارات` tile, Quiet Acoustics toggle alongside notification toggles).
+- [x] **T012-11** Polish `lib/features/content/screens/blog_screen.dart` (2-column Soft-Glass image cards with bilingual tag pills from Spec `011`) and `psychological_tests_screen.dart` (Soft-Glass cards, alternating Teal/Terracotta pills, fixed CLDR plural metadata `16 سؤالاً · 5 دقائق`).
+- [x] **T012-12** Upgrade `lib/core/widgets/bottom_nav_bar.dart` to the floating frosted Soft-Glass dock with calm centered chat FAB and `glide` acoustic cue.
 
 ## Phase 4: Cross-Screen QA & Verification Gate
 
-- [ ] **T012-13** Add responsive widget tests (`test/features/soft_glass_screens_test.dart`) covering `360×800` & `393×852`, Light & Dark modes, AR RTL & EN LTR, iOS `CoachingWording`, zero raw emojis, and `disableAnimations: true`.
-- [ ] **T012-14** Run full suite (`flutter test`, `flutter analyze`, `cd functions && npm test`) and verify 60fps scrolling on Android & iOS before client sign-off.
+- [x] **T012-13** Add responsive widget tests (`test/features/soft_glass_screens_test.dart`) covering `360×800` & `393×852`, Light & Dark modes, AR RTL & EN LTR, iOS `CoachingWording`, zero raw emojis, and `disableAnimations: true`.
+- [x] **T012-14** Run full suite (`flutter test`, `flutter analyze`, `cd functions && npm test`) and verify 60fps scrolling on Android & iOS before client sign-off.

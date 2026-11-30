@@ -679,7 +679,7 @@ class ReelsEndCard extends StatelessWidget {
                   ),
                   padding: const EdgeInsets.all(14),
                   child: SvgPicture.asset(
-                    'assets/icons/soft_glass/ic_exercises.svg',
+                    'assets/icons/soft_glass/exercises.svg',
                     colorFilter: const ColorFilter.mode(
                       Colors.white,
                       BlendMode.srcIn,

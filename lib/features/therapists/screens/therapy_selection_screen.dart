@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soft_glass_tokens.dart';
+import '../../../core/widgets/sanad_glass_background.dart';
 import '../../../routes/app_routes.dart';
 import '../../booking/screens/user_bookings_screen.dart';
 import '../models/therapist.dart';
@@ -39,47 +41,70 @@ class _TherapySelectionScreenState extends ConsumerState<TherapySelectionScreen>
 
   @override
   Widget build(BuildContext context) {
-    // Listen for external tab switch requests (e.g. from booking completion)
     ref.listen(bookingsTabTriggerProvider, (previous, next) {
       if (next != null) {
         _tabController.animateTo(next);
-        // Reset the trigger
         ref.read(bookingsTabTriggerProvider.notifier).state = null;
       }
     });
 
     final s = ref.watch(stringsProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = SoftGlassTokens.of(context);
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.backgroundDark
-          : AppColors.backgroundLight,
-      appBar: AppBar(
-        title: Text(s.selectTherapyType),
-        centerTitle: true,
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        bottom: TabBar(
-          controller: _tabController,
-          labelColor: AppColors.primary,
-          unselectedLabelColor: AppColors.textSecondary,
-          indicatorColor: AppColors.primary,
-          indicatorWeight: 3,
-          labelStyle: AppTypography.labelLarge.copyWith(
-            fontWeight: FontWeight.bold,
+      backgroundColor: Colors.transparent,
+      body: SanadGlassBackground(
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+                child: Column(
+                  children: [
+                    Text(
+                      s.selectTherapyType,
+                      textAlign: TextAlign.center,
+                      style: AppTypography.headingMedium.copyWith(
+                        color: isDark ? Colors.white : const Color(0xFF0F2933),
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TabBar(
+                      controller: _tabController,
+                      labelColor: tokens.tealPrimary,
+                      unselectedLabelColor: isDark
+                          ? Colors.white60
+                          : const Color(0xFF536E77),
+                      indicatorColor: tokens.tealPrimary,
+                      indicatorWeight: 3,
+                      dividerColor: tokens.glassBorder,
+                      labelStyle: AppTypography.labelLarge.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                      tabs: [
+                        Tab(text: s.findTherapist),
+                        Tab(text: s.myBookings),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: TabBarView(
+                  controller: _tabController,
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: const [
+                    _SelectionContent(),
+                    UserBookingsScreen(embed: true),
+                  ],
+                ),
+              ),
+            ],
           ),
-          tabs: [
-            Tab(text: s.findTherapist),
-            Tab(text: s.myBookings),
-          ],
         ),
-      ),
-      body: TabBarView(
-        controller: _tabController,
-        physics:
-            const NeverScrollableScrollPhysics(), // Disable swipe to avoid accidental switch
-        children: const [_SelectionContent(), UserBookingsScreen(embed: true)],
       ),
     );
   }
@@ -103,21 +128,15 @@ class _SelectionContentState extends ConsumerState<_SelectionContent> {
       builder: (context) => TherapyIntakeSheet(
         selectedType: _selectedType!,
         onConfirm: (issues, note) {
-          // Set filters in provider
-          ref
-              .read(therapistProvider.notifier)
-              .clearFilters(); // Clear previous filters first
+          ref.read(therapistProvider.notifier).clearFilters();
           ref.read(therapistProvider.notifier).setTherapyType(_selectedType);
           ref.read(therapistProvider.notifier).setIntakeData(issues, note);
 
-          // Persist interests so the personalized subscription nudge can use
-          // them (fire-and-forget; only for signed-in users).
           final uid = ref.read(currentUserProvider)?.uid;
           if (uid != null && issues.isNotEmpty) {
             ref.read(profileServiceProvider).saveInterests(uid, issues);
           }
 
-          // Navigate to therapist list
           context.push(AppRoutes.therapists);
         },
       ),
@@ -128,76 +147,67 @@ class _SelectionContentState extends ConsumerState<_SelectionContent> {
   Widget build(BuildContext context) {
     final s = ref.watch(stringsProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = SoftGlassTokens.of(context);
 
     return Column(
       children: [
         Expanded(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   s.selectTherapyTypeSubtitle,
-                  style: AppTypography.bodyLarge.copyWith(
-                    color: isDark
-                        ? AppColors.textMuted
-                        : AppColors.textSecondary,
+                  style: AppTypography.bodyMedium.copyWith(
+                    color: isDark ? Colors.white70 : const Color(0xFF4F6B75),
                     height: 1.5,
                   ),
                 ),
                 const SizedBox(height: 16),
                 ...TherapyType.values.map(
-                  (type) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Hero(
-                      tag: 'therapy_card_${type.name}',
-                      child: TherapyTypeCard(
-                        type: type,
-                        isSelected: _selectedType == type,
-                        onTap: () {
-                          setState(() {
-                            _selectedType = type;
-                          });
-                        },
-                      ),
+                  (type) => Hero(
+                    tag: 'therapy_card_${type.name}',
+                    child: TherapyTypeCard(
+                      type: type,
+                      isSelected: _selectedType == type,
+                      onTap: () => setState(() => _selectedType = type),
                     ),
                   ),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 18),
               ],
             ),
           ),
         ),
 
-        // Fixed bottom button
+        // Soft-Glass bottom CTA bar
         Container(
-          padding: EdgeInsets.fromLTRB(20, 12, 20, MediaQuery.of(context).padding.bottom + 12),
+          padding: EdgeInsets.fromLTRB(
+            20,
+            12,
+            20,
+            MediaQuery.of(context).padding.bottom + 98,
+          ),
           decoration: BoxDecoration(
-            color: isDark ? AppColors.surfaceDark : Colors.white,
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.05),
-                blurRadius: 10,
-                offset: const Offset(0, -2),
-              ),
-            ],
+            color: tokens.glassSurface,
+            border: Border(top: BorderSide(color: tokens.glassBorder)),
           ),
           child: SizedBox(
             width: double.infinity,
-            height: 52,
+            height: 54,
             child: ElevatedButton(
               onPressed: _selectedType != null ? _showIntakeSheet : null,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 disabledBackgroundColor: isDark
-                    ? const Color(0xFF334155)
-                    : const Color(0xFFE2E8F0),
+                    ? const Color(0xFF283A42)
+                    : const Color(0xFFD5E4E8),
                 foregroundColor: Colors.white,
                 elevation: 0,
-                shadowColor: Colors.transparent,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(999),
                 ),
               ),
               child: Text(
@@ -205,7 +215,7 @@ class _SelectionContentState extends ConsumerState<_SelectionContent> {
                 style: AppTypography.labelLarge.copyWith(
                   color: Colors.white,
                   fontSize: 16,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),

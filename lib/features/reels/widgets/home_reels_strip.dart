@@ -66,7 +66,7 @@ class HomeReelsStrip extends ConsumerWidget {
                 ),
                 padding: const EdgeInsets.all(7),
                 child: SvgPicture.asset(
-                  'assets/icons/soft_glass/ic_reels.svg',
+                  'assets/icons/soft_glass/reels.svg',
                   width: 20,
                   height: 20,
                 ),

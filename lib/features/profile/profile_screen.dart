@@ -30,6 +30,7 @@ import '../home/widgets/profile_progress_card.dart';
 import '../gamification/providers/monthly_gamification_provider.dart';
 import '../gamification/widgets/profile_badges_entry_card.dart';
 import '../../core/services/app_version_gate.dart';
+import '../../core/services/sanad_sound_service.dart';
 import '../therapist_chat/providers/therapist_chat_access_provider.dart';
 
 class ProfileScreen extends ConsumerWidget {
@@ -751,6 +752,24 @@ class ProfileScreen extends ConsumerWidget {
                       ref
                           .read(profileProvider.notifier)
                           .toggleMoodReminders(value);
+                    },
+                  ),
+                  SettingsToggleItem(
+                    icon: Icons.graphic_eq_rounded,
+                    iconColor: AppColors.primary,
+                    title: ref.watch(languageProvider).language ==
+                            AppLanguage.arabic
+                        ? 'الأصوات الهادئة'
+                        : 'Quiet Acoustics',
+                    subtitle: ref.watch(languageProvider).language ==
+                            AppLanguage.arabic
+                        ? 'أصوات لمس ناعمة ومهدئة للتفاعل'
+                        : 'Gentle ambient audio cues on interactions',
+                    value: ref.watch(quietAcousticsEnabledProvider),
+                    onChanged: (value) {
+                      ref
+                          .read(quietAcousticsEnabledProvider.notifier)
+                          .toggle(value);
                     },
                     showDivider: false,
                   ),

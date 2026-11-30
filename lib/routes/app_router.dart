@@ -1,8 +1,12 @@
+import 'dart:ui';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/theme/soft_glass_tokens.dart';
+import '../core/theme/sanad_motion.dart';
+import '../core/services/sanad_sound_service.dart';
 import '../features/home/home_screen.dart';
 import '../features/chat/chat_screen.dart';
 import '../features/chat/screens/user_chat_list_screen.dart';
@@ -995,11 +999,12 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
     const MoreScreen(),
   ];
 
-  /// Handle tab selection with guest mode check
+  /// Handle tab selection with calm glide sound cue
   void _onTabSelected(int index) {
-    // Profile tab requires login - moved to More Screen items
-    // if (index == 4 && !_isAuthenticated) { ... }
-    setState(() => _currentIndex = index);
+    if (_currentIndex != index) {
+      ref.read(sanadSoundServiceProvider).play(SanadSoundCue.glide);
+      setState(() => _currentIndex = index);
+    }
   }
 
   @override
@@ -1013,52 +1018,67 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
   }
 
   Widget _buildBottomNavBar(dynamic s) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Theme.of(context).brightness == Brightness.dark
-            ? const Color(0xFF1F2937)
-            : Colors.white,
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(32),
-          topRight: Radius.circular(32),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            offset: const Offset(0, -8),
-            blurRadius: 30,
-          ),
-        ],
+    final tokens = SoftGlassTokens.of(context);
+
+    return ClipRRect(
+      borderRadius: const BorderRadius.only(
+        topLeft: Radius.circular(30),
+        topRight: Radius.circular(30),
       ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _buildNavItem(
-                icon: Icons.home_rounded,
-                label: s.navHome,
-                index: 0,
-              ),
-              _buildNavItem(
-                icon: Icons.medical_services_outlined,
-                label: s.navTherapists,
-                index: 1,
-              ),
-              _buildFloatingMessageButton(),
-              _buildNavItem(
-                icon: Icons.people_outline_rounded,
-                label: s.navCommunity,
-                index: 3,
-              ),
-              _buildNavItem(
-                icon: Icons.menu_rounded,
-                label: s.navMore,
-                index: 4,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(
+          sigmaX: tokens.blurSigmaChrome,
+          sigmaY: tokens.blurSigmaChrome,
+        ),
+        child: Container(
+          decoration: BoxDecoration(
+            color: tokens.glassSurface,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(30),
+              topRight: Radius.circular(30),
+            ),
+            border: Border(
+              top: BorderSide(color: tokens.glassBorder, width: 1.2),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: tokens.glassShadow,
+                offset: const Offset(0, -6),
+                blurRadius: 24,
               ),
             ],
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _buildNavItem(
+                    icon: Icons.home_rounded,
+                    label: s.navHome,
+                    index: 0,
+                  ),
+                  _buildNavItem(
+                    icon: Icons.medical_services_outlined,
+                    label: s.navTherapists,
+                    index: 1,
+                  ),
+                  _buildFloatingMessageButton(),
+                  _buildNavItem(
+                    icon: Icons.people_outline_rounded,
+                    label: s.navCommunity,
+                    index: 3,
+                  ),
+                  _buildNavItem(
+                    icon: Icons.menu_rounded,
+                    label: s.navMore,
+                    index: 4,
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -1070,22 +1090,42 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
     required String label,
     required int index,
   }) {
+    final tokens = SoftGlassTokens.of(context);
     final isActive = _currentIndex == index;
-    const activeColor = AppColors.primary;
+    final activeColor = tokens.tealPrimary;
     const inactiveColor = AppColors.navInactive;
 
     return GestureDetector(
       onTap: () => _onTabSelected(index),
       behavior: HitTestBehavior.opaque,
       child: SizedBox(
-        width: 56,
+        width: 58,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 26, color: isActive ? activeColor : inactiveColor),
-            const SizedBox(height: 4),
+            AnimatedContainer(
+              duration: SanadMotion.reduceMotion(context)
+                  ? Duration.zero
+                  : SanadMotion.micro,
+              curve: SanadMotion.calmOut,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: isActive
+                    ? activeColor.withValues(alpha: 0.14)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Icon(
+                icon,
+                size: 24,
+                color: isActive ? activeColor : inactiveColor,
+              ),
+            ),
+            const SizedBox(height: 3),
             Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 10,
                 fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
@@ -1113,39 +1153,50 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
 
   Widget _buildFloatingMessageButton() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = SoftGlassTokens.of(context);
     final isActive = _currentIndex == 2;
     final unreadCount = _unreadMessageCount();
 
     return GestureDetector(
       onTap: () => _onTabSelected(2),
       child: Transform.translate(
-        offset: const Offset(0, -24),
+        offset: const Offset(0, -16),
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            Container(
+            AnimatedContainer(
+              duration: SanadMotion.reduceMotion(context)
+                  ? Duration.zero
+                  : SanadMotion.micro,
+              curve: SanadMotion.calmOut,
               width: 56,
               height: 56,
               decoration: BoxDecoration(
-                color: AppColors.primary,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [tokens.tealPrimary, tokens.tealDeep],
+                ),
                 shape: BoxShape.circle,
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.primary.withValues(alpha: 0.4),
-                    offset: const Offset(0, 4),
-                    blurRadius: 16,
+                    color: tokens.tealPrimary.withValues(
+                      alpha: isActive ? 0.45 : 0.30,
+                    ),
+                    offset: const Offset(0, 6),
+                    blurRadius: isActive ? 20 : 14,
                   ),
                 ],
                 border: Border.all(
-                  color: isDark ? const Color(0xFF1F2937) : Colors.white,
-                  width: 4,
+                  color: tokens.glassHighlight,
+                  width: 2.5,
                 ),
               ),
               child: Icon(
                 isActive
                     ? Icons.chat_bubble_rounded
                     : Icons.chat_bubble_outline_rounded,
-                size: 28,
+                size: 26,
                 color: Colors.white,
               ),
             ),
@@ -1163,7 +1214,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
                     color: const Color(0xFFEF4444),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: isDark ? const Color(0xFF1F2937) : Colors.white,
+                      color: isDark ? const Color(0xFF14222B) : Colors.white,
                       width: 2,
                     ),
                   ),

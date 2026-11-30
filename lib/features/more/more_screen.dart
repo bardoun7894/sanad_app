@@ -2,12 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/l10n/language_provider.dart';
+import '../../core/services/app_version_gate.dart';
+import '../../core/services/sanad_sound_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
-import '../../routes/app_routes.dart';
-import '../../core/services/app_version_gate.dart';
+import '../../core/theme/soft_glass_tokens.dart';
+import '../../core/widgets/glass_card.dart';
+import '../../core/widgets/sanad_glass_background.dart';
+import '../../core/widgets/sanad_glass_icon_tile.dart';
 import '../../features/auth/providers/auth_provider.dart';
+import '../../routes/app_routes.dart';
 
+/// Soft-Glass More screen featuring bespoke zero-emoji duotone SVG tiles
+/// (3-col Services, 2-col Content incl. Sanad Reels, Gold VIP row) (Spec 012).
 class MoreScreen extends ConsumerWidget {
   const MoreScreen({super.key});
 
@@ -15,179 +22,353 @@ class MoreScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(stringsProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = SoftGlassTokens.of(context);
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
+
+    void openRoute(String route) {
+      ref.read(sanadSoundServiceProvider).play(SanadSoundCue.tap);
+      context.push(route);
+    }
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: Text(
-          s.navMore, // "More"
-          style: AppTypography.displayMedium.copyWith(
-            color: isDark ? Colors.white : AppColors.textPrimary,
-            fontSize: 20,
-          ),
-        ),
-        centerTitle: true,
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 24, 24, 100),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Services Section
-            _buildSectionHeader(context, s.services, isDark),
-            _buildIconGrid(
-              children: [
-                _MoreIconButton(
-                  assetPath: 'assets/icons/more/therapists.png',
-                  title: s.navTherapists,
-                  onTap: () => context.push(AppRoutes.therapists),
-                  isDark: isDark,
-                ),
-                _MoreIconButton(
-                  assetPath: 'assets/icons/more/psych_tests.png',
-                  title: s.psychTests,
-                  onTap: () => context.push(AppRoutes.psychologicalTests),
-                  isDark: isDark,
-                ),
-                _MoreIconButton(
-                  assetPath: 'assets/icons/more/call_history.png',
-                  title: s.callHistory,
-                  onTap: () => context.push(AppRoutes.callHistory),
-                  isDark: isDark,
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 24),
-
-            // Content Section
-            _buildSectionHeader(context, s.content, isDark),
-            _buildIconGrid(
-              children: [
-                _MoreIconButton(
-                  assetPath: 'assets/icons/more/blog.png',
-                  title: s.blog,
-                  onTap: () => context.push(AppRoutes.blog),
-                  isDark: isDark,
-                ),
-                _MoreIconButton(
-                  assetPath: 'assets/icons/more/podcast.png',
-                  title: s.podcast,
-                  onTap: () => context.push(AppRoutes.sanadPodcast),
-                  isDark: isDark,
-                ),
-                _MoreIconButton(
-                  assetPath: 'assets/icons/more/exercises.png',
-                  title: s.exercises,
-                  onTap: () => context.push(AppRoutes.exercises),
-                  isDark: isDark,
-                ),
-                _MoreIconButton(
-                  assetPath: 'assets/icons/more/sanad_tube.png',
-                  title: 'سند تيوب',
-                  onTap: () => context.push(AppRoutes.sanadTube),
-                  isDark: isDark,
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 24),
-
-            // Subscription Section
-            _buildSectionHeader(context, s.subscription, isDark),
-            _buildIconGrid(
-              children: [
-                _MoreIconButton(
-                  assetPath: 'assets/icons/more/subscription.png',
-                  title: s.subscriptionPackages,
-                  onTap: () => context.push(AppRoutes.subscription),
-                  isDark: isDark,
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 24),
-
-            // App Settings Section
-            _buildSectionHeader(context, s.appSettings, isDark),
-            _buildSettingsItem(
-              context,
-              icon: Icons.person_outline_rounded,
-              title: s.navProfile,
-              onTap: () => context.push(AppRoutes.profile),
-              isDark: isDark,
-            ),
-            _buildSettingsItem(
-              context,
-              icon: Icons.language_rounded,
-              title: s.languageLabel,
-              onTap: () => ref.read(languageProvider.notifier).toggleLanguage(),
-              isDark: isDark,
-            ),
-            _buildSettingsItem(
-              context,
-              icon: Icons.info_outline_rounded,
-              title: s.aboutSanad,
-              onTap: () => context.push(AppRoutes.aboutSanad),
-              isDark: isDark,
-            ),
-            _buildSettingsItem(
-              context,
-              icon: Icons.privacy_tip_outlined,
-              title: s.privacyPolicy,
-              onTap: () => context.push(AppRoutes.privacyPolicy),
-              isDark: isDark,
-            ),
-            _buildSettingsItem(
-              context,
-              icon: Icons.description_outlined,
-              title: s.termsOfService,
-              onTap: () => context.push(AppRoutes.termsOfService),
-              isDark: isDark,
-            ),
-            _buildSettingsItem(
-              context,
-              icon: Icons.gavel_outlined,
-              title: s.knowYourRights,
-              onTap: () => context.push(AppRoutes.knowYourRights),
-              isDark: isDark,
-            ),
-            _buildSettingsItem(
-              context,
-              icon: Icons.help_outline_rounded,
-              title: s.faqs,
-              onTap: () => context.push(AppRoutes.faqs),
-              isDark: isDark,
-            ),
-            _buildSettingsItem(
-              context,
-              icon: Icons.insights_rounded,
-              title: s.myInsights,
-              onTap: () => context.push(AppRoutes.insights),
-              isDark: isDark,
-            ),
-            _buildSettingsItem(
-              context,
-              icon: Icons.logout_rounded,
-              title: s.logOut,
-              onTap: () => _confirmLogout(context, ref),
-              isDark: isDark,
-              isDestructive: true,
-            ),
-            const SizedBox(height: 32),
-            Center(
-              child: Text(
-                '${s.appName} v${ref.watch(appVersionProvider).valueOrNull ?? ''}',
-                style: AppTypography.bodySmall.copyWith(
-                  color: AppColors.textSecondary,
+      backgroundColor: Colors.transparent,
+      body: SanadGlassBackground(
+        child: SafeArea(
+          bottom: false,
+          child: CustomScrollView(
+            physics: const BouncingScrollPhysics(),
+            slivers: [
+              SliverAppBar(
+                pinned: false,
+                floating: true,
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                centerTitle: true,
+                title: Text(
+                  s.navMore,
+                  style: AppTypography.displayMedium.copyWith(
+                    color: isDark ? Colors.white : const Color(0xFF0F2933),
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
-            ),
-          ],
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 120),
+                sliver: SliverList(
+                  delegate: SliverChildListDelegate([
+                    // Services Section (3-column Soft-Glass SVG tiles)
+                    _buildSectionHeader(s.services, isDark),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SanadGlassIconTile(
+                            svgAsset: 'assets/icons/soft_glass/therapists.svg',
+                            label: s.navTherapists,
+                            tintColor: tokens.tealPrimary,
+                            onTap: () => openRoute(AppRoutes.therapists),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: SanadGlassIconTile(
+                            svgAsset: 'assets/icons/soft_glass/tests.svg',
+                            label: s.psychTests,
+                            tintColor: const Color(0xFF3A8FB7),
+                            onTap: () =>
+                                openRoute(AppRoutes.psychologicalTests),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: SanadGlassIconTile(
+                            svgAsset: 'assets/icons/soft_glass/calls.svg',
+                            label: s.callHistory,
+                            tintColor: const Color(0xFF2D9C8F),
+                            onTap: () => openRoute(AppRoutes.callHistory),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 24),
+
+                    // Content Section (2-column Soft-Glass horizontal tiles + Sanad Reels)
+                    _buildSectionHeader(s.content, isDark),
+                    _buildTwoColumnGrid([
+                      SanadGlassIconTile(
+                        svgAsset: 'assets/icons/soft_glass/blog.svg',
+                        label: s.blog,
+                        tintColor: const Color(0xFFD97B66),
+                        horizontal: true,
+                        squircleSize: 44,
+                        iconSize: 24,
+                        onTap: () => openRoute(AppRoutes.blog),
+                      ),
+                      SanadGlassIconTile(
+                        svgAsset: 'assets/icons/soft_glass/podcast.svg',
+                        label: s.podcast,
+                        tintColor: const Color(0xFF4B84B4),
+                        horizontal: true,
+                        squircleSize: 44,
+                        iconSize: 24,
+                        onTap: () => openRoute(AppRoutes.sanadPodcast),
+                      ),
+                      SanadGlassIconTile(
+                        svgAsset: 'assets/icons/soft_glass/exercises.svg',
+                        label: s.exercises,
+                        tintColor: const Color(0xFF2B9A87),
+                        horizontal: true,
+                        squircleSize: 44,
+                        iconSize: 24,
+                        onTap: () => openRoute(AppRoutes.exercises),
+                      ),
+                      SanadGlassIconTile(
+                        svgAsset: 'assets/icons/soft_glass/youtube.svg',
+                        label: isAr ? 'سند تيوب' : 'Sanad Tube',
+                        tintColor: const Color(0xFFE06D53),
+                        horizontal: true,
+                        squircleSize: 44,
+                        iconSize: 24,
+                        onTap: () => openRoute(AppRoutes.sanadTube),
+                      ),
+                      SanadGlassIconTile(
+                        svgAsset: 'assets/icons/soft_glass/reels.svg',
+                        label: isAr ? 'سند ريلز' : 'Sanad Reels',
+                        tintColor: tokens.tealPrimary,
+                        horizontal: true,
+                        squircleSize: 44,
+                        iconSize: 24,
+                        onTap: () => openRoute(AppRoutes.reels),
+                      ),
+                    ]),
+
+                    const SizedBox(height: 24),
+
+                    // Subscription Section (Warm Gold VIP Soft-Glass Row)
+                    _buildSectionHeader(s.subscription, isDark),
+                    SanadGlassIconTile(
+                      svgAsset: 'assets/icons/soft_glass/vip_crown.svg',
+                      label: s.subscriptionPackages,
+                      subtitle: isAr
+                          ? 'وصول كامل للجلسات والاختبارات ومحتوى سند'
+                          : 'Full access to sessions, tests, and premium wellness',
+                      tintColor: const Color(0xFFD49A2A),
+                      horizontal: true,
+                      squircleSize: 52,
+                      iconSize: 28,
+                      trailing: Icon(
+                        Directionality.of(context) == TextDirection.rtl
+                            ? Icons.chevron_left_rounded
+                            : Icons.chevron_right_rounded,
+                        color: const Color(0xFFD49A2A),
+                      ),
+                      onTap: () => openRoute(AppRoutes.subscription),
+                    ),
+
+                    const SizedBox(height: 24),
+
+                    // App Settings Section
+                    _buildSectionHeader(s.appSettings, isDark),
+                    GlassCard(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      borderRadius: 22,
+                      child: Column(
+                        children: [
+                          _buildSettingsItem(
+                            context,
+                            icon: Icons.person_outline_rounded,
+                            title: s.navProfile,
+                            onTap: () => openRoute(AppRoutes.profile),
+                            isDark: isDark,
+                          ),
+                          _buildSettingsItem(
+                            context,
+                            icon: Icons.workspace_premium_outlined,
+                            title: isAr ? 'خزينة الأوسمة' : 'Badge Cabinet',
+                            onTap: () => openRoute(AppRoutes.badges),
+                            isDark: isDark,
+                          ),
+                          _buildSettingsItem(
+                            context,
+                            icon: Icons.language_rounded,
+                            title: s.languageLabel,
+                            onTap: () {
+                              ref
+                                  .read(sanadSoundServiceProvider)
+                                  .play(SanadSoundCue.tap);
+                              ref
+                                  .read(languageProvider.notifier)
+                                  .toggleLanguage();
+                            },
+                            isDark: isDark,
+                          ),
+                          _buildSettingsItem(
+                            context,
+                            icon: Icons.insights_rounded,
+                            title: s.myInsights,
+                            onTap: () => openRoute(AppRoutes.insights),
+                            isDark: isDark,
+                          ),
+                          _buildSettingsItem(
+                            context,
+                            icon: Icons.info_outline_rounded,
+                            title: s.aboutSanad,
+                            onTap: () => openRoute(AppRoutes.aboutSanad),
+                            isDark: isDark,
+                          ),
+                          _buildSettingsItem(
+                            context,
+                            icon: Icons.privacy_tip_outlined,
+                            title: s.privacyPolicy,
+                            onTap: () => openRoute(AppRoutes.privacyPolicy),
+                            isDark: isDark,
+                          ),
+                          _buildSettingsItem(
+                            context,
+                            icon: Icons.description_outlined,
+                            title: s.termsOfService,
+                            onTap: () => openRoute(AppRoutes.termsOfService),
+                            isDark: isDark,
+                          ),
+                          _buildSettingsItem(
+                            context,
+                            icon: Icons.gavel_outlined,
+                            title: s.knowYourRights,
+                            onTap: () => openRoute(AppRoutes.knowYourRights),
+                            isDark: isDark,
+                          ),
+                          _buildSettingsItem(
+                            context,
+                            icon: Icons.help_outline_rounded,
+                            title: s.faqs,
+                            onTap: () => openRoute(AppRoutes.faqs),
+                            isDark: isDark,
+                          ),
+                          _buildSettingsItem(
+                            context,
+                            icon: Icons.logout_rounded,
+                            title: s.logOut,
+                            onTap: () => _confirmLogout(context, ref),
+                            isDark: isDark,
+                            isDestructive: true,
+                            showDivider: false,
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 24),
+                    Center(
+                      child: Text(
+                        '${s.appName} v${ref.watch(appVersionProvider).valueOrNull ?? ''}',
+                        style: AppTypography.bodySmall.copyWith(
+                          color: isDark
+                              ? Colors.white54
+                              : const Color(0xFF536E77),
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
+    );
+  }
+
+  Widget _buildTwoColumnGrid(List<Widget> items) {
+    final rows = <Widget>[];
+    for (int i = 0; i < items.length; i += 2) {
+      final first = items[i];
+      final second = i + 1 < items.length ? items[i + 1] : null;
+      rows.add(
+        Padding(
+          padding: EdgeInsets.only(bottom: i + 2 < items.length ? 10 : 0),
+          child: Row(
+            children: [
+              Expanded(child: first),
+              const SizedBox(width: 10),
+              if (second != null)
+                Expanded(child: second)
+              else
+                const Expanded(child: SizedBox.shrink()),
+            ],
+          ),
+        ),
+      );
+    }
+    return Column(children: rows);
+  }
+
+  Widget _buildSectionHeader(String title, bool isDark) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Text(
+        title,
+        style: AppTypography.headingSmall.copyWith(
+          color: isDark ? Colors.white : const Color(0xFF0F2933),
+          fontSize: 17.5,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSettingsItem(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required VoidCallback onTap,
+    required bool isDark,
+    bool isDestructive = false,
+    bool showDivider = true,
+  }) {
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final tokens = SoftGlassTokens.of(context);
+    return Column(
+      children: [
+        ListTile(
+          onTap: onTap,
+          dense: true,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 2,
+          ),
+          leading: Icon(
+            icon,
+            size: 21,
+            color: isDestructive
+                ? AppColors.error
+                : (isDark ? Colors.white70 : tokens.tealPrimary),
+          ),
+          title: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.bodyMedium.copyWith(
+              fontWeight: FontWeight.w600,
+              color: isDestructive
+                  ? AppColors.error
+                  : (isDark ? Colors.white : const Color(0xFF0F2933)),
+            ),
+          ),
+          trailing: Icon(
+            isRtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+            size: 20,
+            color: isDark ? Colors.white54 : const Color(0xFF6B848D),
+          ),
+        ),
+        if (showDivider)
+          Divider(
+            height: 1,
+            indent: 52,
+            endIndent: 16,
+            color: tokens.glassBorder.withValues(alpha: 0.6),
+          ),
+      ],
     );
   }
 
@@ -195,7 +376,7 @@ class MoreScreen extends ConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final s = ref.read(stringsProvider);
 
-    showDialog(
+    showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) {
@@ -205,7 +386,7 @@ class MoreScreen extends ConsumerWidget {
             return AlertDialog(
               backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(20),
               ),
               title: Text(
                 s.logOut,
@@ -296,173 +477,6 @@ class MoreScreen extends ConsumerWidget {
           },
         );
       },
-    );
-  }
-
-  Widget _buildSectionHeader(BuildContext context, String title, bool isDark) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Text(
-        title,
-        style: AppTypography.headingSmall.copyWith(
-          color: isDark ? Colors.white : AppColors.textPrimary,
-          fontSize: 18,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildIconGrid({required List<Widget> children}) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const int columns = 3;
-        const double spacing = 12;
-        final double itemWidth =
-            (constraints.maxWidth - spacing * (columns - 1)) / columns;
-        return Wrap(
-          spacing: spacing,
-          runSpacing: spacing,
-          children: children
-              .map((child) => SizedBox(width: itemWidth, child: child))
-              .toList(),
-        );
-      },
-    );
-  }
-
-  Widget _buildSettingsItem(
-    BuildContext context, {
-    required IconData icon,
-    required String title,
-    required VoidCallback onTap,
-    required bool isDark,
-    Widget? trailing,
-    bool isDestructive = false,
-  }) {
-    final bool isRtl = Directionality.of(context) == TextDirection.rtl;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: ListTile(
-        onTap: onTap,
-        leading: Icon(
-          icon,
-          color: isDestructive ? AppColors.error : AppColors.textSecondary,
-        ),
-        title: Text(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTypography.bodyMedium.copyWith(
-            color: isDestructive
-                ? AppColors.error
-                : (isDark ? Colors.white : AppColors.textPrimary),
-          ),
-        ),
-        trailing:
-            trailing ??
-            Icon(
-              isRtl ? Icons.chevron_left : Icons.chevron_right,
-              size: 20,
-              color: AppColors.textSecondary,
-            ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// _MoreIconButton — minimal icon + label, no card chrome
-// ---------------------------------------------------------------------------
-
-class _MoreIconButton extends StatefulWidget {
-  const _MoreIconButton({
-    this.icon,
-    this.assetPath,
-    required this.title,
-    required this.onTap,
-    required this.isDark,
-  }) : assert(
-         icon != null || assetPath != null,
-         '_MoreIconButton requires either icon or assetPath',
-       );
-
-  final IconData? icon;
-  final String? assetPath;
-  final String title;
-  final VoidCallback onTap;
-  final bool isDark;
-
-  @override
-  State<_MoreIconButton> createState() => _MoreIconButtonState();
-}
-
-class _MoreIconButtonState extends State<_MoreIconButton> {
-  bool _pressed = false;
-
-  void _onTapDown(TapDownDetails _) => setState(() => _pressed = true);
-  void _onTapUp(TapUpDetails _) => setState(() => _pressed = false);
-  void _onTapCancel() => setState(() => _pressed = false);
-
-  @override
-  Widget build(BuildContext context) {
-    final bool reduceMotion = MediaQuery.of(context).disableAnimations;
-    final Color labelColor = widget.isDark
-        ? Colors.white
-        : AppColors.textPrimary;
-
-    return Semantics(
-      button: true,
-      label: widget.title,
-      child: AnimatedScale(
-        scale: (_pressed && !reduceMotion) ? 0.92 : 1.0,
-        duration: Duration(milliseconds: reduceMotion ? 0 : 120),
-        curve: Curves.easeOut,
-        child: GestureDetector(
-          onTapDown: _onTapDown,
-          onTapUp: _onTapUp,
-          onTapCancel: _onTapCancel,
-          onTap: widget.onTap,
-          behavior: HitTestBehavior.opaque,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: 120,
-                  height: 120,
-                  child: widget.assetPath != null
-                      ? ClipRRect(
-                          borderRadius: BorderRadius.circular(16),
-                          child: Image.asset(
-                            widget.assetPath!,
-                            fit: BoxFit.contain,
-                          ),
-                        )
-                      : Icon(widget.icon, color: AppColors.primary, size: 67),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  widget.title,
-                  maxLines: 2,
-                  textAlign: TextAlign.center,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.bodySmall.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: labelColor,
-                    height: 1.2,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
