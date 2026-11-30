@@ -82,6 +82,9 @@ dependencies:
   in_app_update: ^4.2.3
   pdf: 3.12.0
   printing: 5.14.2
+  audioplayers: ^6.1.0
+  shared_preferences: ^2.3.3
+  video_player: ^2.9.2
 
 dev_dependencies:
   flutter_test:
@@ -121,5 +124,7 @@ flutter:
     - assets/images/avatars/
     - assets/icons/
     - assets/icons/more/
+    - assets/icons/soft_glass/
+    - assets/audio/
     - assets/payment_profiles/
     - assets/fonts/report/

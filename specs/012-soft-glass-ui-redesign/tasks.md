@@ -7,16 +7,16 @@
 
 ## Phase 1: Core Soft-Glass Theme, Motion Helpers & Quiet Acoustics (Week 1)
 
-- [ ] **T012-1** Create `lib/core/theme/soft_glass_tokens.dart` (`ThemeExtension<SoftGlassTokens>` for Light & Dark modes preserving `#1594AC` / `#0C5A67`) and register in `lib/core/theme/app_theme.dart`.
-- [ ] **T012-2** Build core reusable widgets: `sanad_glass_background.dart` (`M1` breathing aura), upgraded `glass_card.dart` (`enableBlur: false` default for 60fps lists), `sanad_glass_icon_tile.dart`, and `sanad_segmented_pill.dart` (`M3` spring glide).
-- [ ] **T012-3** Create `lib/core/theme/sanad_motion.dart` with shared curves (`calmOut`, `calmSpring`), `SanadStaggeredEntrance` (`M2`), `SanadSpecularSheen` (`M6`), `SanadAnimatedCheckmark` (`M8`), and `SanadGlassModal` (`M10`), all honoring `MediaQuery.disableAnimations`.
-- [ ] **T012-4** Add `audioplayers: ^6.1.0` to `pubspec.yaml`, add `assets/audio/` and `assets/icons/soft_glass/` asset entries, and generate/master the 8 `-16 LUFS` quiet acoustic cue files (`sg_tap` .. `sg_celebrate`).
-- [ ] **T012-5** Implement `lib/core/services/sanad_sound_service.dart` (iOS `ambient` + `mixWithOthers`, Android `AudioFocus.none`, `vibration` haptics pairing, `zegoCallService.isInCall` mute guard, persisted Settings toggle) + unit tests in `test/core/services/sanad_sound_service_test.dart`.
-- [ ] **T012-6** Add `lib/core/l10n/arabic_plurals.dart` implementing authentic 6-category Arabic CLDR pluralization for `يوم`, `سؤال`, `دقيقة`, `تفاعل`, `تعليق` + unit tests.
+- [x] **T012-1** Create `lib/core/theme/soft_glass_tokens.dart` (`ThemeExtension<SoftGlassTokens>` for Light & Dark modes preserving `#1594AC` / `#0C5A67`) and register in `lib/core/theme/app_theme.dart`.
+- [x] **T012-2** Build core reusable widgets: `sanad_glass_background.dart` (`M1` breathing aura), upgraded `glass_card.dart` (`enableBlur: false` default for 60fps lists), `sanad_glass_icon_tile.dart`, and `sanad_segmented_pill.dart` (`M3` spring glide).
+- [x] **T012-3** Create `lib/core/theme/sanad_motion.dart` with shared curves (`calmOut`, `calmSpring`), `SanadStaggeredEntrance` (`M2`), `SanadSpecularSheen` (`M6`), `SanadAnimatedCheckmark` (`M8`), and `SanadGlassModal` (`M10`), all honoring `MediaQuery.disableAnimations`.
+- [x] **T012-4** Add `audioplayers: ^6.1.0` to `pubspec.yaml`, add `assets/audio/` and `assets/icons/soft_glass/` asset entries, and generate/master the 8 `-16 LUFS` quiet acoustic cue files (`sg_tap` .. `sg_celebrate`).
+- [x] **T012-5** Implement `lib/core/services/sanad_sound_service.dart` (iOS `ambient` + `mixWithOthers`, Android `AudioFocus.none`, `vibration` haptics pairing, `zegoCallService.isInCall` mute guard, persisted Settings toggle) + unit tests in `test/core/services/sanad_sound_service_test.dart`.
+- [x] **T012-6** Add `lib/core/l10n/arabic_plurals.dart` implementing authentic 6-category Arabic CLDR pluralization for `يوم`, `سؤال`, `دقيقة`, `تفاعل`, `تعليق` + unit tests.
 
 ## Phase 2: Bespoke Zero-Emoji SVG Icon Set
 
-- [ ] **T012-7** Create unified 2px rounded-cap duotone SVG icons under `assets/icons/soft_glass/` for: More Services (`therapists`, `tests`, `calls`), More Content (`blog`, `podcast`, `exercises`, `youtube`, `reels`, `vip_crown`), Therapist categories (`individual`, `couples`, `teens`, `calendar_empty`), and Bottom Nav dock icons.
+- [x] **T012-7** Create unified 2px rounded-cap duotone SVG icons under `assets/icons/soft_glass/` for: More Services (`therapists`, `tests`, `calls`), More Content (`blog`, `podcast`, `exercises`, `youtube`, `reels`, `vip_crown`), Therapist categories (`individual`, `couples`, `teens`, `calendar_empty`), and Bottom Nav dock icons.
 
 ## Phase 3: Screen Polish Rollout (Weeks 3–4)
 

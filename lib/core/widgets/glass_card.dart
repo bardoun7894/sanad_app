@@ -1,18 +1,15 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
-import 'package:sanad_app/core/theme/app_colors.dart';
+import '../theme/app_colors.dart';
+import '../theme/soft_glass_tokens.dart';
 
+/// Soft-Glass translucent surface card (Spec 012).
+///
+/// GPU budget rule: [enableBlur] defaults to `false` so scrolling list items
+/// stay locked at 60fps via translucent tint + hairline specular border +
+/// gentle ambient shadow. Set `enableBlur: true` ONLY on persistent chrome
+/// (floating bottom dock, modals, top pill headers).
 class GlassCard extends StatelessWidget {
-  final Widget child;
-  final double? width;
-  final double? height;
-  final EdgeInsetsGeometry? padding;
-  final EdgeInsetsGeometry? margin;
-  final VoidCallback? onTap;
-  final bool hasGlow;
-  final Gradient? gradient;
-  final bool useBorder;
-  final Color? color;
-
   const GlassCard({
     super.key,
     required this.child,
@@ -25,54 +22,92 @@ class GlassCard extends StatelessWidget {
     this.gradient,
     this.useBorder = true,
     this.color,
+    this.borderRadius,
+    this.borderColor,
+    this.borderWidth = 1.1,
+    this.enableBlur = false,
+    this.blurSigma,
   });
+
+  final Widget child;
+  final double? width;
+  final double? height;
+  final EdgeInsetsGeometry? padding;
+  final EdgeInsetsGeometry? margin;
+  final VoidCallback? onTap;
+  final bool hasGlow;
+  final Gradient? gradient;
+  final bool useBorder;
+  final Color? color;
+  final double? borderRadius;
+  final Color? borderColor;
+  final double borderWidth;
+  final bool enableBlur;
+  final double? blurSigma;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final fallbackColor = isDark ? AppColors.adminSurface : Colors.white;
-    final borderColor = isDark
-        ? AppColors.adminBorder
-        : const Color(0xFFE6ECF1);
+    final tokens = SoftGlassTokens.of(context);
+    final radius = borderRadius ?? tokens.cardRadius;
+    final effectiveSurface = color ?? tokens.glassSurface;
+    final effectiveBorder = borderColor ?? tokens.glassBorder;
 
-    final Widget content = Container(
+    Widget cardBody = Container(
       width: width,
       height: height,
-      margin: margin,
       padding: padding ?? const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: color ?? fallbackColor,
+        color: gradient == null ? effectiveSurface : null,
         gradient: gradient,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(radius),
         border: useBorder
-            ? Border.all(color: borderColor, width: 1.0)
+            ? Border.all(color: effectiveBorder, width: borderWidth)
             : null,
         boxShadow: [
-          if (!isDark)
-            BoxShadow(
-              color: const Color(0xFF0F172A).withValues(alpha: 0.035),
-              blurRadius: 14,
-              offset: const Offset(0, 4),
-            ),
+          BoxShadow(
+            color: tokens.glassShadow,
+            blurRadius: isDark ? 18 : 20,
+            offset: const Offset(0, 8),
+          ),
           if (hasGlow)
             BoxShadow(
-              color: AppColors.primary.withValues(alpha: isDark ? 0.22 : 0.12),
+              color: AppColors.primary.withValues(alpha: isDark ? 0.24 : 0.16),
               blurRadius: 24,
-              spreadRadius: -8,
-              offset: const Offset(0, 4),
+              spreadRadius: -6,
+              offset: const Offset(0, 6),
             ),
         ],
       ),
       child: child,
     );
 
-    if (onTap != null) {
-      return MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(onTap: onTap, child: content),
+    if (enableBlur) {
+      final sigma = blurSigma ?? tokens.blurSigmaChrome;
+      cardBody = ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+          child: cardBody,
+        ),
       );
     }
 
-    return content;
+    if (margin != null) {
+      cardBody = Padding(padding: margin!, child: cardBody);
+    }
+
+    if (onTap != null) {
+      return MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: cardBody,
+        ),
+      );
+    }
+
+    return cardBody;
   }
 }
