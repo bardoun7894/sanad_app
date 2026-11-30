@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../models/mood_enums.dart';
-import '../models/mood_entry.dart';
 import '../providers/mood_tracker_provider.dart';
 
 class JournalEntryScreen extends ConsumerStatefulWidget {
@@ -139,22 +139,22 @@ class _JournalEntryScreenState extends ConsumerState<JournalEntryScreen> {
       ),
       body: Column(
         children: [
-          // Mood Selector Bar
+          // Mood Selector Bar (canonical 6 moods matching Home & LogMoodSheet)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Row(
-              children: MoodType.values.take(5).map((mood) {
+              children: MoodTypeExtension.canonicalOrder.map((mood) {
                 final isSelected = _selectedMood == mood;
                 return Expanded(
                   child: GestureDetector(
                     onTap: () => setState(() => _selectedMood = mood),
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 200),
-                      margin: const EdgeInsets.symmetric(horizontal: 4),
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       decoration: BoxDecoration(
                         color: isSelected
-                            ? AppColors.primary.withValues(alpha: 0.1)
+                            ? AppColors.primary.withValues(alpha: 0.12)
                             : Colors.transparent,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
@@ -165,9 +165,10 @@ class _JournalEntryScreenState extends ConsumerState<JournalEntryScreen> {
                       ),
                       child: Column(
                         children: [
-                          Text(
-                            MoodMetadata.getEmoji(mood),
-                            style: const TextStyle(fontSize: 24),
+                          SvgPicture.asset(
+                            MoodTypeExtension.svgAsset(mood),
+                            width: 26,
+                            height: 26,
                           ),
                         ],
                       ),

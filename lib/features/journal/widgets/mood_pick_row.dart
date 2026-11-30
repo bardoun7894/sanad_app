@@ -1,66 +1,58 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../../core/l10n/language_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../mood/models/mood_enums.dart';
 
-/// Horizontal row of selectable mood emoji chips (optional per-entry mood).
-class MoodPickRow extends StatelessWidget {
+/// Horizontal row of selectable mood vector chips (all 6 canonical moods).
+class MoodPickRow extends ConsumerWidget {
   final MoodType? selected;
   final ValueChanged<MoodType?> onChanged;
 
-  const MoodPickRow({super.key, required this.selected, required this.onChanged});
-
-  Color _bg(MoodType m) {
-    switch (m) {
-      case MoodType.happy:
-        return AppColors.moodHappy;
-      case MoodType.calm:
-        return AppColors.moodCalm;
-      case MoodType.anxious:
-        return AppColors.moodAnxious;
-      case MoodType.sad:
-        return AppColors.moodSad;
-      case MoodType.angry:
-        return AppColors.moodAngry;
-      case MoodType.tired:
-        return AppColors.moodTired;
-    }
-  }
+  const MoodPickRow({
+    super.key,
+    required this.selected,
+    required this.onChanged,
+  });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(stringsProvider);
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
-        children: MoodType.values.map((m) {
+        children: MoodTypeExtension.canonicalOrder.map((m) {
           final isSel = selected == m;
+          final bg = MoodTypeExtension.backgroundColor(m);
           return Padding(
             padding: const EdgeInsets.only(right: 8),
             child: GestureDetector(
               onTap: () => onChanged(isSel ? null : m),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 150),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                  color: isSel ? _bg(m) : _bg(m).withValues(alpha: 0.35),
+                  color: isSel ? bg : bg.withValues(alpha: 0.35),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: isSel
-                        ? AppColors.primary
-                        : Colors.transparent,
+                    color: isSel ? AppColors.primary : Colors.transparent,
                     width: 2,
                   ),
                 ),
                 child: Row(
                   children: [
-                    Text(
-                      MoodTypeExtension.emoji(m),
-                      style: const TextStyle(fontSize: 20),
+                    SvgPicture.asset(
+                      MoodTypeExtension.svgAsset(m),
+                      width: 22,
+                      height: 22,
                     ),
                     if (isSel) ...[
                       const SizedBox(width: 6),
                       Text(
-                        MoodTypeExtension.label(m),
+                        MoodTypeExtension.localizedLabel(m, s),
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
