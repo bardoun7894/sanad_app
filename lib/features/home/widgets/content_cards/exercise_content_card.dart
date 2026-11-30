@@ -117,7 +117,14 @@ class ExerciseContentCard extends StatelessWidget {
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            content.category ?? 'تمرين',
+                            content.localizedCategory(
+                              context,
+                              fallback:
+                                  Localizations.localeOf(context).languageCode
+                                          .startsWith('en')
+                                      ? 'Exercise'
+                                      : 'تمرين',
+                            ),
                             style: TextStyle(
                               color: isDark ? Colors.white70 : Colors.green,
                               fontSize: 11,

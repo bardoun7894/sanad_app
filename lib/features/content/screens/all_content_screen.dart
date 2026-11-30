@@ -198,7 +198,7 @@ class AllContentScreen extends ConsumerWidget {
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        item.category!,
+                        item.localizedCategory(context),
                         style: AppTypography.caption.copyWith(
                           color: iconColor,
                           fontWeight: FontWeight.w600,

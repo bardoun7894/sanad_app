@@ -119,7 +119,14 @@ class ArticleContentCard extends StatelessWidget {
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            content.category ?? 'مقالة',
+                            content.localizedCategory(
+                              context,
+                              fallback:
+                                  Localizations.localeOf(context).languageCode
+                                          .startsWith('en')
+                                      ? 'Article'
+                                      : 'مقالة',
+                            ),
                             style: TextStyle(
                               color: isDark
                                   ? Colors.white70

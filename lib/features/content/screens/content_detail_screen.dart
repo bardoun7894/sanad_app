@@ -135,7 +135,7 @@ class _ContentDetailScreenState extends ConsumerState<ContentDetailScreen> {
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
-                        item.category!,
+                        item.localizedCategory(context),
                         style: AppTypography.bodySmall.copyWith(
                           color: AppColors.primary,
                           fontWeight: FontWeight.w600,

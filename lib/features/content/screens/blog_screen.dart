@@ -167,7 +167,7 @@ class BlogScreen extends ConsumerWidget {
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
-                          item.category!,
+                          item.localizedCategory(context),
                           style: TextStyle(
                             color: AppColors.primary,
                             fontSize: 10,

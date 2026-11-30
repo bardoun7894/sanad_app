@@ -166,7 +166,7 @@ class ExercisesScreen extends ConsumerWidget {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          item.category!,
+                          item.localizedCategory(context),
                           style: AppTypography.bodySmall.copyWith(
                             color: Colors.green,
                             fontWeight: FontWeight.w600,

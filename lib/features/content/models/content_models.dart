@@ -42,6 +42,8 @@ class ContentItem {
   final String descriptionEn;
   final String type; // 'article', 'exercise', 'podcast', 'video'
   final String? category;
+  final String? categoryEn;
+  final List<String> tagsEn;
   final String? contentUrl;
   final String? thumbnailUrl;
   final bool isPremium;
@@ -58,6 +60,8 @@ class ContentItem {
     this.descriptionEn = '',
     required this.type,
     this.category,
+    this.categoryEn,
+    this.tagsEn = const [],
     this.contentUrl,
     this.thumbnailUrl,
     this.isPremium = false,
@@ -68,6 +72,14 @@ class ContentItem {
   });
 
   factory ContentItem.fromJson(Map<String, dynamic> json) {
+    final rawTagsEn = json['tags_en'];
+    final parsedTagsEn = rawTagsEn is Iterable
+        ? rawTagsEn
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList(growable: false)
+        : const <String>[];
+
     return ContentItem(
       id: json['id'] ?? '',
       title: json['title'] ?? '',
@@ -77,6 +89,8 @@ class ContentItem {
       descriptionEn: json['content_text_en'] ?? json['description_en'] ?? '',
       type: json['type'] ?? 'article',
       category: json['category'],
+      categoryEn: (json['category_en'] as String?)?.trim(),
+      tagsEn: parsedTagsEn,
       // Admin writes 'media_url' or 'link_url', fallback to 'content_url'
       contentUrl: json['media_url'] ?? json['link_url'] ?? json['content_url'],
       // Fall back to media_url so images uploaded from the admin CMS show as
@@ -87,6 +101,64 @@ class ContentItem {
       moodTags: List<String>.from(json['mood_tags'] ?? []),
       createdAt: (json['created_at'] as Timestamp?)?.toDate(),
       durationMinutes: json['duration_minutes'] as int?,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'title': title,
+      'title_en': titleEn,
+      'description': description,
+      'description_en': descriptionEn,
+      'type': type,
+      'category': category,
+      'category_en': categoryEn,
+      'tags_en': tagsEn,
+      'content_url': contentUrl,
+      'thumbnail_url': thumbnailUrl,
+      'is_premium': isPremium,
+      'is_published': isPublished,
+      'mood_tags': moodTags,
+      if (durationMinutes != null) 'duration_minutes': durationMinutes,
+    };
+  }
+
+  ContentItem copyWith({
+    String? id,
+    String? title,
+    String? titleEn,
+    String? description,
+    String? descriptionEn,
+    String? type,
+    String? category,
+    String? categoryEn,
+    List<String>? tagsEn,
+    String? contentUrl,
+    String? thumbnailUrl,
+    bool? isPremium,
+    bool? isPublished,
+    List<String>? moodTags,
+    DateTime? createdAt,
+    int? durationMinutes,
+  }) {
+    return ContentItem(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      titleEn: titleEn ?? this.titleEn,
+      description: description ?? this.description,
+      descriptionEn: descriptionEn ?? this.descriptionEn,
+      type: type ?? this.type,
+      category: category ?? this.category,
+      categoryEn: categoryEn ?? this.categoryEn,
+      tagsEn: tagsEn ?? this.tagsEn,
+      contentUrl: contentUrl ?? this.contentUrl,
+      thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
+      isPremium: isPremium ?? this.isPremium,
+      isPublished: isPublished ?? this.isPublished,
+      moodTags: moodTags ?? this.moodTags,
+      createdAt: createdAt ?? this.createdAt,
+      durationMinutes: durationMinutes ?? this.durationMinutes,
     );
   }
 
@@ -143,6 +215,35 @@ class ContentItem {
 // Localization helpers
 // ---------------------------------------------------------------------------
 
+/// Curated fallback dictionary translating legacy Arabic categories into clean
+/// English tags when `category_en` has not yet been backfilled in Firestore.
+const Map<String, String> _legacyArabicToEnglishCategory = {
+  'العلاج المعرفي السلوكي': 'Cognitive Behavioral',
+  'العلاقات والتواصل': 'Relationships & Communication',
+  'الأسرة والطفولة': 'Family & Parenting',
+  'الاضطرابات النفسية': 'Mental Wellbeing',
+  'الصحة النفسية': 'Mental Wellbeing',
+  'التأمل والاسترخاء': 'Mindfulness & Relaxation',
+  'التأمل': 'Mindfulness',
+  'الاسترخاء': 'Relaxation',
+  'التنفس': 'Breathing',
+  'تمارين التنفس': 'Breathing Exercises',
+  'النوم': 'Sleep',
+  'القلق': 'Anxiety',
+  'القلق والتوتر': 'Anxiety & Stress',
+  'التوتر': 'Stress',
+  'الضغط النفسي': 'Stress Management',
+  'الاكتئاب': 'Mood & Resilience',
+  'الثقة بالنفس': 'Self-Confidence',
+  'النمو الشخصي': 'Personal Growth',
+  'تطوير الذات': 'Self-Development',
+  'العناية بالذات': 'Self-Care',
+  'الامتنان': 'Gratitude',
+  'التركيز': 'Focus',
+  'العمل والحياة': 'Work-Life Balance',
+  'عام': 'General',
+};
+
 extension ContentItemLocalization on ContentItem {
   String localizedTitle(BuildContext context) {
     final locale = Localizations.localeOf(context).languageCode;
@@ -159,6 +260,44 @@ extension ContentItemLocalization on ContentItem {
       return descriptionEn;
     }
     return description;
+  }
+
+  /// Resolves the category/tag label for [localeCode] ('ar', 'en', 'fr').
+  /// In English mode: prefers explicit `categoryEn`, then curated legacy
+  /// dictionary lookup, then original `category`.
+  String localizedCategoryForLocale(String localeCode, {String? fallback}) {
+    final rawAr = (category ?? '').trim();
+    final rawEn = (categoryEn ?? '').trim();
+    final isEn = localeCode.toLowerCase().startsWith('en');
+
+    if (isEn) {
+      if (rawEn.isNotEmpty) return rawEn;
+      if (rawAr.isNotEmpty) {
+        return _legacyArabicToEnglishCategory[rawAr] ?? rawAr;
+      }
+      return fallback ?? '';
+    }
+    if (rawAr.isNotEmpty) return rawAr;
+    if (rawEn.isNotEmpty) return rawEn;
+    return fallback ?? '';
+  }
+
+  String localizedCategory(BuildContext context, {String? fallback}) {
+    final locale = Localizations.localeOf(context).languageCode;
+    return localizedCategoryForLocale(locale, fallback: fallback);
+  }
+
+  List<String> localizedTagsForLocale(String localeCode) {
+    final isEn = localeCode.toLowerCase().startsWith('en');
+    if (isEn && tagsEn.isNotEmpty) return tagsEn;
+    final cat = localizedCategoryForLocale(localeCode);
+    if (cat.isNotEmpty) return [cat];
+    return const [];
+  }
+
+  List<String> localizedTags(BuildContext context) {
+    final locale = Localizations.localeOf(context).languageCode;
+    return localizedTagsForLocale(locale);
   }
 }
 

@@ -122,7 +122,7 @@ class PodcastScreen extends ConsumerWidget {
                   if (item.category != null) ...[
                     const SizedBox(height: 4),
                     Text(
-                      item.category!,
+                      item.localizedCategory(context),
                       style: AppTypography.bodySmall.copyWith(
                         color: AppColors.primary,
                         fontWeight: FontWeight.w500,

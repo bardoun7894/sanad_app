@@ -71,6 +71,8 @@ class AppContent {
   final String title;
   final String titleEn;
   final String category;
+  final String categoryEn;
+  final List<String> tagsEn;
   final ContentType type;
   final String? contentText;
   final String? contentTextEn;
@@ -85,6 +87,8 @@ class AppContent {
     required this.title,
     this.titleEn = '',
     required this.category,
+    this.categoryEn = '',
+    this.tagsEn = const [],
     required this.type,
     this.contentText,
     this.contentTextEn,
@@ -102,6 +106,8 @@ class AppContent {
       title: data['title'] ?? '',
       titleEn: data['title_en'] ?? '',
       category: data['category'] ?? 'General',
+      categoryEn: (data['category_en'] as String?) ?? '',
+      tagsEn: List<String>.from(data['tags_en'] ?? const []),
       type: ContentType.values.firstWhere(
         (e) => e.name == (data['type'] ?? 'article'),
         orElse: () => ContentType.article,
@@ -123,6 +129,8 @@ class AppContent {
       'title': title,
       'title_en': titleEn,
       'category': category,
+      'category_en': categoryEn,
+      'tags_en': tagsEn,
       'type': type.name,
       'content_text': contentText,
       'content_text_en': contentTextEn,
@@ -139,6 +147,8 @@ class AppContent {
     String? title,
     String? titleEn,
     String? category,
+    String? categoryEn,
+    List<String>? tagsEn,
     ContentType? type,
     String? contentText,
     String? contentTextEn,
@@ -153,6 +163,8 @@ class AppContent {
       title: title ?? this.title,
       titleEn: titleEn ?? this.titleEn,
       category: category ?? this.category,
+      categoryEn: categoryEn ?? this.categoryEn,
+      tagsEn: tagsEn ?? this.tagsEn,
       type: type ?? this.type,
       contentText: contentText ?? this.contentText,
       contentTextEn: contentTextEn ?? this.contentTextEn,
