@@ -66,19 +66,21 @@ Apply the unified `SanadGlassCard` component & ambient background across:
 
 ---
 
-## Reusable Theme Architecture (`lib/core/theme/sanad_glass_theme.dart`)
+## Reusable Theme Architecture (`lib/core/theme/sanad_glass_theme.dart` & `sanad_motion.dart`)
 
-Create centralized design tokens so every feature (`008`, `009`, `010`, `012`) consumes ONE system:
+Create centralized design & motion tokens (detailed in [`DESIGN-SOFT-GLASS.md`](./DESIGN-SOFT-GLASS.md)) so every feature (`008`, `009`, `010`, `012`) consumes ONE system:
 - `SanadGlassBackground` (ambient mesh/wash scaffold wrapper — Light & Dark mode)
-- `SanadGlassCard` (translucent surface + 1px border + soft diffused shadow; optional `enableBlur` flag defaulting to `false` inside lists for 60fps)
-- `SanadGlassIconTile` (pastel tinted squircle for More icons, Therapist types, Profile stats, Tests)
-- `SanadGlassModal` (for Badge Celebration Modal & bottom sheets)
+- `SanadGlassCard` (translucent surface + 1px hairline border + soft diffused shadow; optional `enableBlur` flag defaulting to `false` inside lists for 60fps)
+- `SanadGlassIconTile` (pastel tinted squircle + **2px rounded-cap duotone SVG icons** — strict zero-emoji rule per `DESIGN-SOFT-GLASS.md §4`)
+- `SanadGlassModal` (for Badge Celebration Modal & bottom sheets with decelerated scale-fade entrance)
+- `SanadMotion` (`DESIGN-SOFT-GLASS.md §5`): shared calm curves (`Cubic(0.22, 1, 0.36, 1)`), spring segmented-pill glide, staggered entrance helper (max 4 items), specular sheen shader helper, and automatic `MediaQuery.disableAnimations` fallback.
 - Strictly preserves `AppColors.primary (#1594AC)` and `AppColors.primaryDark (#0C5A67)`.
 
 ---
 
 ## Verification & Quality Gates
 - Run `flutter analyze` + widget golden/layout tests across `360×800` (small Android), `393×852` (iPhone 15), and RTL + LTR locales.
+- Verify **zero raw emojis** across all UI screens, navigation chrome, More menu, therapist cards, and badge tiers.
 - Verify Dark Mode contrast (no white-on-white or unreadable glass borders).
-- Verify 60fps scrolling on Blog, Community, and Tests lists (zero `BackdropFilter` inside scrolling list tiles).
+- Verify 60fps scrolling on Blog, Community, and Tests lists (zero `BackdropFilter` inside scrolling list tiles) and confirm all animations gracefully disable under `disableAnimations`.
 - Verify `arabic-ui` checklist (proper CLDR pluralization like `16 سؤالاً` instead of `16 أسئلة`, no `تم + مصدر`, proper BiDi isolation).

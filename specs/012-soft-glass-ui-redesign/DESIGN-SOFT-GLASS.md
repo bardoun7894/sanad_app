@@ -65,3 +65,31 @@
 - **Therapist Selection Cards (`Item 7`):** Min height `92px`, padding `18px 20px`, icon tile `56×56px` (radius `16px`).
 - **More Icon Tiles (`Item 3`):** Services 3-column square cards (`minHeight: 112px`, icon squircle `52×52px`); Content 2-column horizontal cards (`minHeight: 74px`, icon squircle `44×44px`).
 - **Minimum Touch Target:** `48×48dp` across all interactive controls (buttons, reactions, nav icons).
+
+---
+
+## 4. Strict Zero-Emoji Iconography Rule
+
+- **ZERO raw system emojis** anywhere in Sanad UI chrome, navigation bars, More menu tiles, therapist cards, status pills, badge tiers, or empty states (aligning with Uplevel X's executive design discipline).
+- **Icon System:** Unified **2px rounded-cap duotone vector SVG / Flutter CustomPainter** icons (`stroke-linecap: round`, `stroke-linejoin: round`) with a soft `14%` tinted inner fill layer.
+- **Monthly Badge Crests (`Spec 008`):** Bespoke layered vector crests (hexagonal/laurel Gold Master, faceted Silver Achiever, warm hammered Bronze Progress) — never `🥇🥈🥉` system glyphs.
+- **Community Reactions (`Spec 009`):** Custom cohesive flat-vector SVG reaction badges (`like`, `love`, `care`, `joy`, `sad`, `angry`) styled in Sanad's muted clinical palette so they feel native to the brand rather than jarring OS emojis.
+
+---
+
+## 5. Purposeful Motion & Animation System
+
+Mental wellbeing motion should feel **calm, grounded, and tactile** — like smooth water or brushed glass, never frantic or cartoonish.
+
+| Interaction | Curve / Physics | Duration | Flutter Implementation |
+|---|---|---|---|
+| **Screen & Card Stagger Entrance** | `Cubic(0.22, 1.0, 0.36, 1.0)` | `320ms` (`+40ms` stagger, max 4 items) | `AnimatedOpacity` + `AnimatedSlide(Offset(0, 0.04))` |
+| **Segmented Pill Glide (`الناس` ↔ `من سند`)** | `Spring(stiffness: 380, damping: 30)` | `260ms` | `AnimatedAlign` / `LayoutBuilder` sliding thumb |
+| **Card Tap Feedback** | `Curves.easeOutCubic` | `120ms` | `AnimatedScale(0.985)` + `HapticFeedback.selectionClick()` |
+| **Gold/Silver Badge Ring Specular Sheen** | `Curves.easeInOut` | `4.5s` subtle periodic sweep | `ShaderMask` linear gradient sweep (opacity `0.28`, paused if `disableAnimations`) |
+| **10-Hour Verification Ring & Unlock** | `Curves.easeOutExpo` | `600ms` arc fill + soft ripple on unlock | `TweenAnimationBuilder` arc painter + single calm pulse |
+| **Day-1 Celebration Modal** | `Cubic(0.16, 1.0, 0.3, 1.0)` | `380ms` scale `0.94→1.0` + backdrop blur fade | `showGeneralDialog` + calm upward light motes (zero confetti clutter) |
+| **Reaction Tray Pop & Selection** | Staggered spring (`+25ms` per glyph) | `240ms` | Scale `0.6→1.0` + `translateY(8→0)`, hovered icon scales `1.22` |
+| **Optimistic Comment Insertion** | `Curves.easeOutCubic` | `220ms` | `AnimatedList` / `SizeTransition` + `FadeTransition` (`<50ms` response) |
+| **Accessibility Gate** | Mandatory | — | Honor `MediaQuery.of(context).disableAnimations` (instant crossfade fallback) |
+

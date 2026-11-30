@@ -130,12 +130,17 @@ Equipped badges render a refined, non-gaudy Soft Glassmorphic Ring around the us
 
 ---
 
-## Visual & Copy Requirements (Bilingual AR/EN + iOS Compliance)
+## Visual, Iconography & Motion Requirements (Bilingual AR/EN + iOS Compliance)
 
+- **Strict Zero-Emoji Policy (`DESIGN-SOFT-GLASS.md §4`):** Never use raw system emojis (`🥇`, `🥈`, `🥉`, `🎉`, `🔥`) in badge cabinets, celebration modals, challenge timers, or profile headers. All badge emblems use **bespoke layered vector crests** (laurel/hexagonal Gold Master, faceted Silver Achiever, hammered Bronze Progress) rendered via SVG / Flutter `CustomPainter`.
 - **Badge Frame Visuals (Soft-Glass — Calm, Never Garish):**
-  - **Gold (`بطل الشهر` / `Gold Master`):** Warm champagne-gold frosted ring (`#E5B94C` → `#F7D774`) with subtle 4px soft glow + golden star/medal clasp.
-  - **Silver (`الملتزم النفسي` / `Silver Achiever`):** Cool platinum-silver frosted ring (`#CBD5E1` → `#7DD3FC` subtle blue tint) + silver medal clasp.
-  - **Bronze (`خطوة السند` / `Bronze Progress`):** Warm copper-amber frosted ring (`#D98A54` → `#B86B3B`) + bronze medal clasp.
+  - **Gold (`بطل الشهر` / `Gold Master`):** Warm champagne-gold frosted ring (`#E6B84C` → `#F6DC86`) with subtle 4px soft glow, periodic metallic specular sheen sweep (`4.5s`, opacity `0.28`), and bespoke gold star/laurel vector clasp.
+  - **Silver (`الملتزم النفسي` / `Silver Achiever`):** Cool platinum-silver frosted ring (`#CBD5E1` → `#93C5FD` subtle blue tint) + faceted silver vector medal clasp.
+  - **Bronze (`خطوة السند` / `Bronze Progress`):** Warm copper-amber frosted ring (`#D88A56` → `#E7B089`) + warm bronze vector clasp.
+- **Purposeful Calm Motion (`DESIGN-SOFT-GLASS.md §5`):**
+  - **10-Hour Verification Arc:** Smooth radial SVG/CustomPainter progress ring (`600ms`, `Curves.easeOutExpo`) with a single calm teal confirmation pulse when unlocking `تم الإنجاز`.
+  - **Day-1 Celebration Modal:** Decelerated scale-fade entrance (`380ms`, `0.94 → 1.0`) over frosted backdrop with quiet upward light motes (zero loud confetti clutter).
+  - **Reduced Motion:** Honor `MediaQuery.of(context).disableAnimations` across all sweeps, motes, and ring transitions.
 - **iOS Policy Check:** Share card & titles use `"Sanad"` / `"سند"` (not `"Sanad Therapy"`) on iOS builds per `apple-policy-wording-split`.
 - **Arabic Grammar (`arabic-ui`):** Use authentic CLDR plurals (`يوم واحد` / `يومان` / `3 أيام` / `15 يوماً`), BiDi-isolated ratios (`24/30`), and calm zero-shame copy passing all Hooked ethics gates.
 

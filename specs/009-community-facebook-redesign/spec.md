@@ -60,19 +60,21 @@ When a user posts a comment on either a People post or a Sanad official post, th
 
 ---
 
-### User Story 3 - Facebook-Style 6-Reaction Picker & Smooth Micro-Interactions (Priority: P1)
+### User Story 3 - Bespoke Vector 6-Reaction Picker & Smooth Micro-Interactions (Priority: P1)
 
-Users can tap the reaction button for a quick Like (`أعجبني 👍`) or long-press (or tap reaction trigger) to reveal a floating Soft-Glass reaction pill with 6 animated reactions:
-- `like` (`👍 أعجبني`)
-- `love` (`❤️ أحببته`)
-- `care` (`🤗 أدعمك`)
-- `haha` (`😂 أضحكني`)
-- `sad` (`😢 أحزنني`)
-- `angry` (`😡 أغضبني`)
+Users can tap the reaction button for a quick Like (`أعجبني`) or long-press (or tap reaction trigger) to reveal a floating Soft-Glass reaction pill with **6 bespoke flat-vector SVG reaction icons** (strict zero-emoji policy per `DESIGN-SOFT-GLASS.md §4`, styled in Sanad's refined muted clinical palette rather than jarring OS emojis):
+- `like` (`أعجبني` — custom teal thumbs-up vector badge)
+- `love` (`أحببته` — custom rose heart vector badge)
+- `care` (`أدعمك` — custom warm-amber embrace/support heart vector badge)
+- `haha` (`أضحكني` — custom soft-gold radiant smile vector badge)
+- `sad` (`أحزنني` — custom slate-blue teardrop empathy vector badge)
+- `angry` (`أغضبني` — custom muted-terracotta furrowed vector badge)
 
-Each user holds **1 active reaction per post** (switching replaces the previous one atomically; tapping the active one removes it), and the post card shows the top 3 reaction icons stacked + total count (just like Facebook).
+**Motion (`DESIGN-SOFT-GLASS.md §5`):** Reaction tray glyphs animate in with a staggered spring (`+25ms` per glyph, scale `0.6 → 1.0`), hovered/pressed icon scales smoothly to `1.22` with `HapticFeedback.selectionClick()`, and selecting triggers a calm single-pulse count transition.
 
-**Independent Test**: Long-press reaction button → slide finger to `🤗 أدعمك` → release → confirm haptic feedback, instant optimistic count update, stacked reaction icons updated, and persistence after reload.
+Each user holds **1 active reaction per post** (switching replaces the previous one atomically; tapping the active one removes it), and the post card shows the top 3 vector reaction badges cleanly stacked + total count.
+
+**Independent Test**: Long-press reaction button → slide finger to `أدعمك` (`care`) → release → confirm haptic feedback, staggered spring pop-in, instant optimistic count update, stacked SVG reaction icons updated, and persistence after reload.
 
 ---
 
