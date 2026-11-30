@@ -27,6 +27,8 @@ import 'providers/profile_provider.dart';
 import '../../core/providers/system_settings_provider.dart';
 import 'widgets/profile_widgets.dart';
 import '../home/widgets/profile_progress_card.dart';
+import '../gamification/providers/monthly_gamification_provider.dart';
+import '../gamification/widgets/profile_badges_entry_card.dart';
 import '../../core/services/app_version_gate.dart';
 import '../therapist_chat/providers/therapist_chat_access_provider.dart';
 
@@ -699,11 +701,15 @@ class ProfileScreen extends ConsumerWidget {
                 },
               ),
 
+              // Challenges & Badge Cabinet entry card
+              const ProfileBadgesEntryCard(),
+              const SizedBox(height: 12),
+
               // Stats card
               StatsCard(
                 sessions: stats.totalSessions,
                 moodEntries: stats.moodEntriesCount,
-                streakDays: stats.streakDays,
+                streakDays: ref.watch(unifiedStreakCountProvider),
                 communityPosts: stats.communityPosts,
               ),
               const SizedBox(height: 24),

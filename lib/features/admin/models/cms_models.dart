@@ -290,6 +290,8 @@ class DailyChallenge {
   final int durationMinutes;
   final int order;
   final DateTime? publishDate;
+  final String? scheduledDate; // YYYY-MM-DD
+  final String? weekArc; // e.g., grounding, connection, clarity, reflection
   final bool isActive;
 
   DailyChallenge({
@@ -302,6 +304,8 @@ class DailyChallenge {
     this.durationMinutes = 5,
     this.order = 0,
     this.publishDate,
+    this.scheduledDate,
+    this.weekArc,
     this.isActive = true,
   });
 
@@ -322,6 +326,8 @@ class DailyChallenge {
       publishDate: data['publish_date'] != null
           ? (data['publish_date'] as Timestamp).toDate()
           : null,
+      scheduledDate: data['scheduled_date'] as String?,
+      weekArc: data['week_arc'] as String?,
       isActive: data['is_active'] ?? true,
     );
   }
@@ -337,6 +343,9 @@ class DailyChallenge {
       'order': order,
       'publish_date':
           publishDate != null ? Timestamp.fromDate(publishDate!) : null,
+      if (scheduledDate != null && scheduledDate!.isNotEmpty)
+        'scheduled_date': scheduledDate,
+      if (weekArc != null && weekArc!.isNotEmpty) 'week_arc': weekArc,
       'is_active': isActive,
     };
   }
@@ -351,6 +360,8 @@ class DailyChallenge {
     int? durationMinutes,
     int? order,
     DateTime? publishDate,
+    String? scheduledDate,
+    String? weekArc,
     bool? isActive,
   }) {
     return DailyChallenge(
@@ -363,6 +374,8 @@ class DailyChallenge {
       durationMinutes: durationMinutes ?? this.durationMinutes,
       order: order ?? this.order,
       publishDate: publishDate ?? this.publishDate,
+      scheduledDate: scheduledDate ?? this.scheduledDate,
+      weekArc: weekArc ?? this.weekArc,
       isActive: isActive ?? this.isActive,
     );
   }

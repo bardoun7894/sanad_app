@@ -6,6 +6,7 @@ import '../../../core/theme/app_shadows.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../engagement/providers/streak_provider.dart';
+import '../../gamification/providers/monthly_gamification_provider.dart';
 import '../../mood/providers/mood_tracker_provider.dart';
 
 /// Horizontal scrolling row of insight stat cards
@@ -15,6 +16,8 @@ class ProgressInsightsRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final streakData = ref.watch(streakProvider);
+    final unifiedStreak = ref.watch(unifiedStreakCountProvider);
+    final unifiedChallenges = ref.watch(unifiedChallengesCompletedProvider);
     final moodState = ref.watch(moodTrackerProvider);
     final s = ref.watch(stringsProvider);
 
@@ -44,9 +47,9 @@ class ProgressInsightsRow extends ConsumerWidget {
             icon: Icons.local_fire_department_rounded,
             iconColor: const Color(0xFFF97316),
             title: s.streak,
-            value: '${streakData.currentStreak}',
-            subtitle: streakData.currentStreak == 1 ? s.day : s.days,
-            showFireEffect: streakData.currentStreak >= 7,
+            value: '$unifiedStreak',
+            subtitle: unifiedStreak == 1 ? s.day : s.days,
+            showFireEffect: unifiedStreak >= 7,
           ),
           const SizedBox(width: 12),
 
@@ -65,7 +68,7 @@ class ProgressInsightsRow extends ConsumerWidget {
             icon: Icons.flag_rounded,
             iconColor: const Color(0xFF10B981),
             title: s.challenges,
-            value: '${streakData.challengesCompleted}',
+            value: '$unifiedChallenges',
             subtitle: s.completed,
           ),
         ],

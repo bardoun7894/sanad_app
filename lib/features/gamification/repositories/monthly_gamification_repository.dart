@@ -1,0 +1,107 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import '../models/monthly_gamification_models.dart';
+
+/// Repository bridging Firestore streams and Cloud Functions callables for Spec 008.
+class MonthlyGamificationRepository {
+  final FirebaseFirestore _firestore;
+  final FirebaseFunctions _functions;
+
+  MonthlyGamificationRepository({
+    FirebaseFirestore? firestore,
+    FirebaseFunctions? functions,
+  }) : _firestore = firestore ?? FirebaseFirestore.instance,
+       _functions = functions ?? FirebaseFunctions.instance;
+
+  DocumentReference<Map<String, dynamic>> _summaryDoc(String uid) {
+    return _firestore
+        .collection('users')
+        .doc(uid)
+        .collection('gamification')
+        .doc('summary');
+  }
+
+  CollectionReference<Map<String, dynamic>> _logsCol(String uid) {
+    return _firestore
+        .collection('users')
+        .doc(uid)
+        .collection('monthly_challenge_logs');
+  }
+
+  CollectionReference<Map<String, dynamic>> _badgesCol(String uid) {
+    return _firestore
+        .collection('users')
+        .doc(uid)
+        .collection('monthly_badges');
+  }
+
+  Stream<GamificationSummary> watchSummary(String uid) {
+    return _summaryDoc(uid).snapshots().map(GamificationSummary.fromFirestore);
+  }
+
+  Stream<List<MonthlyChallengeLog>> watchMonthLogs(
+    String uid,
+    String yearMonth,
+  ) {
+    return _logsCol(uid)
+        .where('year_month', isEqualTo: yearMonth)
+        .snapshots()
+        .map((snap) {
+          final items = snap.docs
+              .map(MonthlyChallengeLog.fromFirestore)
+              .toList(growable: false);
+          items.sort((a, b) => a.dateId.compareTo(b.dateId));
+          return items;
+        });
+  }
+
+  Stream<List<MonthlyBadge>> watchBadges(String uid) {
+    return _badgesCol(uid)
+        .orderBy('year_month', descending: true)
+        .snapshots()
+        .map(
+          (snap) => snap.docs
+              .map(MonthlyBadge.fromFirestore)
+              .toList(growable: false),
+        );
+  }
+
+  Future<Map<String, dynamic>> startDailyChallenge({
+    required String challengeId,
+    int? tzOffsetMinutes,
+  }) async {
+    final offset = tzOffsetMinutes ?? DateTime.now().timeZoneOffset.inMinutes;
+    final callable = _functions.httpsCallable('startDailyChallenge');
+    final result = await callable.call<Map<String, dynamic>>({
+      'challengeId': challengeId,
+      'tzOffsetMinutes': offset,
+    });
+    return Map<String, dynamic>.from(result.data);
+  }
+
+  Future<Map<String, dynamic>> completeDailyChallenge({
+    required String dateId,
+    int? tzOffsetMinutes,
+  }) async {
+    final offset = tzOffsetMinutes ?? DateTime.now().timeZoneOffset.inMinutes;
+    final callable = _functions.httpsCallable('completeDailyChallenge');
+    final result = await callable.call<Map<String, dynamic>>({
+      'dateKey': dateId,
+      'tzOffsetMinutes': offset,
+    });
+    return Map<String, dynamic>.from(result.data);
+  }
+
+  Future<Map<String, dynamic>> equipMonthlyBadge(String? yearMonth) async {
+    final callable = _functions.httpsCallable('equipMonthlyBadge');
+    final result = await callable.call<Map<String, dynamic>>({
+      'yearMonth': yearMonth,
+    });
+    return Map<String, dynamic>.from(result.data);
+  }
+
+  Future<void> markBadgeCelebrated(String yearMonth) async {
+    final callable = _functions.httpsCallable('markBadgeCelebrated');
+    await callable.call<Map<String, dynamic>>({'yearMonth': yearMonth});
+  }
+}

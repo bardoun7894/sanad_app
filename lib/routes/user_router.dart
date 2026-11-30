@@ -70,6 +70,7 @@ import '../features/reviews/screens/leave_review_screen.dart';
 import '../features/notifications/notification_screen.dart';
 import '../features/splash/splash_screen.dart';
 import '../features/insights/insights_screen.dart';
+import '../features/gamification/screens/badge_cabinet_screen.dart';
 import '../features/common/screens/maintenance_screen.dart';
 import '../core/providers/system_settings_provider.dart';
 import 'app_routes.dart';
@@ -647,6 +648,11 @@ final userRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.insights,
         name: 'insights',
         builder: (context, state) => const InsightsScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.badges,
+        name: 'badges',
+        builder: (context, state) => const BadgeCabinetScreen(),
       ),
     ],
   );

@@ -47,6 +47,8 @@ import '../subscription/widgets/subscription_nudge_sheet.dart';
 import '../engagement/providers/streak_provider.dart';
 import '../engagement/widgets/achievement_unlocked_sheet.dart';
 import '../engagement/models/achievement.dart';
+import '../gamification/providers/monthly_gamification_provider.dart';
+import '../gamification/widgets/monthly_celebration_modal.dart';
 import '../therapist_chat/providers/therapist_chat_access_provider.dart';
 
 // Simple state provider for selected mood
@@ -65,6 +67,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   Timer? _nudgeTimer;
   bool _hasShownExpirationPrompt = false;
   bool _isNudgeVisible = false;
+  bool _hasShownMonthlyCelebration = false;
   final SubscriptionNudgeService _nudgeService = SubscriptionNudgeService();
 
   @override
@@ -78,6 +81,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       if (!mounted) return;
       SoftUpdateService.enforceMandatoryUpdate(
           context, ref.read(stringsProvider));
+      _maybeShowMonthlyCelebration();
     });
   }
 
@@ -94,7 +98,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // Re-engagement: nudge the user on return to the app (cooldown-capped).
     if (state == AppLifecycleState.resumed) {
       _maybeShowNudge();
+      _maybeShowMonthlyCelebration();
     }
+  }
+
+  Future<void> _maybeShowMonthlyCelebration() async {
+    if (!mounted || _hasShownMonthlyCelebration) return;
+    final gamification = ref.read(monthlyGamificationProvider);
+    final summary = gamification.summary;
+    if (!summary.hasPendingCelebration) return;
+    final pendingMonth = summary.pendingCelebrationMonth!;
+    final badge = gamification.badges
+        .where((b) => b.yearMonth == pendingMonth)
+        .firstOrNull;
+    _hasShownMonthlyCelebration = true;
+    await showMonthlyCelebrationModal(
+      context: context,
+      ref: ref,
+      tier: summary.pendingCelebrationTier,
+      yearMonth: pendingMonth,
+      completedDays: badge?.completedDays ?? summary.currentMonthCompleted,
+      totalDays: badge?.totalDays ?? summary.currentMonthTotalDays,
+    );
   }
 
   /// Personalized subscription nudge, 15 minutes into the session.

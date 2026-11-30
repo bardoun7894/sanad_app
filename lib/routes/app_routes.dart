@@ -40,8 +40,10 @@ class AppRoutes {
   static const String aboutSanad = '/about-sanad';
   static const String faqs = '/faqs';
 
-  // AI / Insights routes
+  // AI / Insights & Gamification / Reels routes
   static const String insights = '/insights';
+  static const String badges = '/badges';
+  static const String reels = '/reels';
   static const String adminPatientReports = '/admin/patients/reports';
 
   // Payment routes

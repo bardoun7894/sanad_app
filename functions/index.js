@@ -3798,3 +3798,17 @@ exports.getAdminUsageInsights = functions
       throw new functions.https.HttpsError('internal', 'Could not compute usage insights');
     }
   });
+
+// ============================================================================
+// Spec 008 — Monthly Challenges, 10-Hour Verification & 3-Tier Badge System
+// ============================================================================
+const { createMonthlyGamificationHandlers } = require('./lib/monthlyGamificationHandlers');
+const monthlyGamificationHandlers = createMonthlyGamificationHandlers(db);
+exports.startDailyChallenge = monthlyGamificationHandlers.startDailyChallenge;
+exports.completeDailyChallenge = monthlyGamificationHandlers.completeDailyChallenge;
+exports.equipMonthlyBadge = monthlyGamificationHandlers.equipMonthlyBadge;
+exports.markBadgeCelebrated = monthlyGamificationHandlers.markBadgeCelebrated;
+exports.evaluateMonthlyBadges = monthlyGamificationHandlers.evaluateMonthlyBadges;
+exports.sendChallengeReadyNotifications =
+  monthlyGamificationHandlers.sendChallengeReadyNotifications;
+

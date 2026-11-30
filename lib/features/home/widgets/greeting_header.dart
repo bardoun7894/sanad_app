@@ -8,6 +8,9 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../engagement/widgets/streak_badge.dart';
+import '../../gamification/models/monthly_gamification_models.dart';
+import '../../gamification/providers/monthly_gamification_provider.dart';
+import '../../gamification/widgets/badge_avatar_frame.dart';
 import '../../subscription/providers/feature_gating_provider.dart';
 
 /// Enhanced header with time-based greeting and streak indicator
@@ -218,10 +221,30 @@ class _Avatar extends ConsumerWidget {
         ? AppColors.backgroundDark
         : AppColors.backgroundLight;
 
+    final equippedBadge = ref.watch(
+      monthlyGamificationProvider.select((s) => s.summary.equippedBadgeTier),
+    );
     // Ring color: tier color for paid, subtle gray for free
     final ringColor = isPaidTier
         ? badgeConfig.ringColor
         : (isDark ? const Color(0xFF475569) : const Color(0xFFCBD5E1));
+
+    final innerAvatar = Container(
+      width: _kAvatarInner,
+      height: _kAvatarInner,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: ClipOval(child: _buildAvatarImage(initial, isDark)),
+    );
 
     return SizedBox(
       width: 62,
@@ -230,39 +253,27 @@ class _Avatar extends ConsumerWidget {
         clipBehavior: Clip.none,
         alignment: Alignment.topCenter,
         children: [
-          // Outer decorative ring
-          Container(
-            width: _kAvatarOuter,
-            height: _kAvatarOuter,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: ringColor.withValues(alpha: isPaidTier ? 0.7 : 0.4),
-                width: _kRingThickness,
-              ),
-            ),
-            child: Center(
-              // Inner avatar with gap
-              child: Container(
-                width: _kAvatarInner,
-                height: _kAvatarInner,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: isDark
-                      ? const Color(0xFF1E293B)
-                      : const Color(0xFFE2E8F0),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.08),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
+          if (equippedBadge != MonthlyBadgeTier.none)
+            BadgeAvatarFrame(
+              tier: equippedBadge,
+              size: _kAvatarInner,
+              showClasp: true,
+              child: innerAvatar,
+            )
+          else
+            // Outer decorative ring
+            Container(
+              width: _kAvatarOuter,
+              height: _kAvatarOuter,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: ringColor.withValues(alpha: isPaidTier ? 0.7 : 0.4),
+                  width: _kRingThickness,
                 ),
-                child: ClipOval(child: _buildAvatarImage(initial, isDark)),
               ),
+              child: Center(child: innerAvatar),
             ),
-          ),
 
           // Subscription badge pill
           Positioned(

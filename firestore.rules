@@ -77,15 +77,18 @@ service cloud.firestore {
       // Authenticated users can read any profile (needed for community/chat)
       // Owner and Admin can write
       allow get: if isAuthenticated();
-      // Consent is recorded only by the authenticated callable via the Admin SDK.
-      allow create: if !request.resource.data.keys().hasAny(['ai_privacy_consent']) &&
+      // Consent and earned badge frames are written only by Cloud Functions via Admin SDK.
+      allow create: if !request.resource.data.keys().hasAny([
+          'ai_privacy_consent', 'equipped_badge_tier', 'equipped_badge_month'
+        ]) &&
         (isAdmin() || (isOwner(userId) &&
         request.resource.data.get('role', 'user') in ['user', 'therapist'] &&
         !request.resource.data.keys().hasAny(['app_store_original_transaction_id', 'app_store_environment', 'app_store_purchase_date']) &&
         request.resource.data.get('payment_gateway', '') != 'app_store'));
-      // Apple entitlements are written by the Admin SDK after server verification.
-      // A client cannot switch gateway to escape this protection or claim an Apple transaction.
-      allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ai_privacy_consent']) &&
+      // Apple entitlements and equipped badges are written by the Admin SDK after server verification.
+      allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'ai_privacy_consent', 'equipped_badge_tier', 'equipped_badge_month'
+        ]) &&
         (isAdmin() || (isOwner(userId) && hasSafeRoleChange() &&
         !request.resource.data.diff(resource.data).affectedKeys()
           .hasAny(['app_store_original_transaction_id', 'app_store_environment', 'app_store_purchase_date']) &&
@@ -131,6 +134,27 @@ service cloud.firestore {
         allow read: if isOwner(userId) || isAdmin() ||
           isAssignedTherapistFor(userId);
         allow write: if isOwner(userId) || isAdmin();
+      }
+
+      // Monthly Challenge Logs (Spec 008 — server-authoritative 10h timer ledger)
+      match /monthly_challenge_logs/{dateKey} {
+        allow read: if isOwner(userId) || isAdmin() ||
+          isAssignedTherapistFor(userId);
+        allow write: if isAdmin();
+      }
+
+      // Monthly Badges Archive (Spec 008 — server-awarded Gold/Silver/Bronze)
+      match /monthly_badges/{yearMonth} {
+        allow read: if isOwner(userId) || isAdmin() ||
+          isAssignedTherapistFor(userId);
+        allow write: if isAdmin();
+      }
+
+      // Unified Gamification Summary (Spec 008 — single source of truth)
+      match /gamification/{docId} {
+        allow read: if isOwner(userId) || isAdmin() ||
+          isAssignedTherapistFor(userId);
+        allow write: if isAdmin();
       }
 
       // Clinical Notes Subcollection — staff-private. Written by admins and

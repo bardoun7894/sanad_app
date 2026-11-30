@@ -9,13 +9,16 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
 
 import '../../../core/l10n/language_provider.dart';
+import '../../../features/gamification/models/monthly_gamification_models.dart';
+import '../../../features/gamification/providers/monthly_gamification_provider.dart';
+import '../../../features/gamification/widgets/badge_avatar_frame.dart';
 import '../../../features/subscription/models/subscription_status.dart';
 import '../../../features/subscription/providers/feature_gating_provider.dart';
 
 class ProfileHeader extends ConsumerWidget {
   // Avatar / badge layout constants
   static const double _kAvatarSize = 72.0;
-  static const double _kBadgeOffset = 6.0; // bottom position inside Stack
+  static const double _kBadgeOffset = 4.0; // bottom position inside Stack
 
   final String name;
   final String email;
@@ -35,6 +38,9 @@ class ProfileHeader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tier = ref.watch(subscriptionTierProvider);
+    final equippedBadge = ref.watch(
+      monthlyGamificationProvider.select((s) => s.summary.equippedBadgeTier),
+    );
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -48,26 +54,32 @@ class ProfileHeader extends ConsumerWidget {
       child: Row(
         children: [
           SizedBox(
-            width: 80,
-            height: 90,
+            width: 86,
+            height: 94,
             child: Stack(
               alignment: Alignment.topCenter,
+              clipBehavior: Clip.none,
               children: [
-                Container(
-                  width: _kAvatarSize,
-                  height: _kAvatarSize,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.15),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
+                BadgeAvatarFrame(
+                  tier: equippedBadge,
+                  size: _kAvatarSize,
+                  showClasp: equippedBadge != MonthlyBadgeTier.none,
+                  child: Container(
+                    width: _kAvatarSize,
+                    height: _kAvatarSize,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.15),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: ClipOval(child: _buildAvatarContent()),
                   ),
-                  child: ClipOval(child: _buildAvatarContent()),
                 ),
                 Positioned(
                   bottom: _kBadgeOffset,
