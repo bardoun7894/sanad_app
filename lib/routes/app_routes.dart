@@ -110,6 +110,7 @@ class AppRoutes {
     therapists,
     therapistProfile,
     community,
+    reels,
     login,
     signup,
     forgotPassword,

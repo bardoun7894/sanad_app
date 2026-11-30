@@ -39,6 +39,7 @@ import 'widgets/profile_progress_card.dart';
 import 'widgets/progress_insights_row.dart';
 import 'widgets/daily_quote_card.dart';
 import 'widgets/daily_challenge_card.dart';
+import '../reels/widgets/home_reels_strip.dart';
 import 'widgets/session_card.dart';
 import 'widgets/promo_carousel.dart';
 import '../subscription/services/subscription_nudge_service.dart';
@@ -442,6 +443,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 },
               ),
 
+              const SizedBox(height: AppTheme.spacingXl),
+
+              // Sanad Reels Horizontal Discovery Strip (collapses cleanly when empty)
+              const HomeReelsStrip(),
+
               const SizedBox(height: AppTheme.spacing2xl),
 
               // Daily Quote Card with Data
@@ -451,8 +457,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         quote: quote.localizedText(context),
                         author: quote.localizedAuthor(context),
                         onShareTap: () {
-                          Share.share(
-                            '${quote.localizedText(context)}\n\n- ${quote.localizedAuthor(context)}\n\n${s.sharedViaSanad}',
+                          SharePlus.instance.share(
+                            ShareParams(
+                              text:
+                                  '${quote.localizedText(context)}\n\n- ${quote.localizedAuthor(context)}\n\n${s.sharedViaSanad}',
+                            ),
                           );
                         },
                       )

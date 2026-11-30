@@ -232,6 +232,12 @@ class ClinicSidebar extends ConsumerWidget {
                 compact: compact,
               ),
               SidebarNavItem(
+                icon: Icons.smart_display_rounded,
+                label: isAr ? 'سند ريلز' : 'Sanad Reels',
+                route: '/admin/cms/reels',
+                compact: compact,
+              ),
+              SidebarNavItem(
                 icon: Icons.format_quote_rounded,
                 label: s.dailyQuotes,
                 route: '/admin/cms/quotes',

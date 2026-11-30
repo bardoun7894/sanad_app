@@ -69,7 +69,8 @@
     {"collectionGroup": "users", "queryScope": "COLLECTION", "fields": [{"fieldPath": "subscription_status", "order": "ASCENDING"}, {"fieldPath": "subscription_expiry_date", "order": "ASCENDING"}]},
     {"collectionGroup": "monthly_challenge_logs", "queryScope": "COLLECTION_GROUP", "fields": [{"fieldPath": "year_month", "order": "ASCENDING"}, {"fieldPath": "status", "order": "ASCENDING"}]},
     {"collectionGroup": "monthly_challenge_logs", "queryScope": "COLLECTION_GROUP", "fields": [{"fieldPath": "status", "order": "ASCENDING"}, {"fieldPath": "ready_notified", "order": "ASCENDING"}, {"fieldPath": "unlock_at", "order": "ASCENDING"}]},
-    {"collectionGroup": "posts", "queryScope": "COLLECTION", "fields": [{"fieldPath": "post_source", "order": "ASCENDING"}, {"fieldPath": "created_at", "order": "DESCENDING"}]}
+    {"collectionGroup": "posts", "queryScope": "COLLECTION", "fields": [{"fieldPath": "post_source", "order": "ASCENDING"}, {"fieldPath": "created_at", "order": "DESCENDING"}]},
+    {"collectionGroup": "reels", "queryScope": "COLLECTION", "fields": [{"fieldPath": "is_published", "order": "ASCENDING"}, {"fieldPath": "order", "order": "ASCENDING"}, {"fieldPath": "created_at", "order": "DESCENDING"}]}
   ],
   "fieldOverrides": [
     {"collectionGroup": "mood_entries", "fieldPath": "date", "ttl": false, "indexes": [{"order": "ASCENDING", "queryScope": "COLLECTION"}, {"order": "DESCENDING", "queryScope": "COLLECTION"}, {"arrayConfig": "CONTAINS", "queryScope": "COLLECTION"}, {"order": "ASCENDING", "queryScope": "COLLECTION_GROUP"}, {"order": "DESCENDING", "queryScope": "COLLECTION_GROUP"}]}

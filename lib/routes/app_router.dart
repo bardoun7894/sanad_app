@@ -107,6 +107,8 @@ import '../features/more/faq_screen.dart';
 import '../features/more/static_page_screen.dart';
 import '../features/insights/insights_screen.dart';
 import '../features/gamification/screens/badge_cabinet_screen.dart';
+import '../features/reels/screens/reels_player_screen.dart';
+import '../features/admin/screens/cms/reels_management_screen.dart';
 import '../features/admin/screens/clinic_report_viewer_screen.dart';
 import '../features/admin/screens/ai_analytics_screen.dart';
 import '../features/admin/screens/mood_feed_screen.dart';
@@ -640,6 +642,13 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'badges',
         builder: (context, state) => const BadgeCabinetScreen(),
       ),
+      GoRoute(
+        path: AppRoutes.reels,
+        name: 'reels',
+        builder: (context, state) => ReelsPlayerScreen(
+          initialReelId: state.uri.queryParameters['id'],
+        ),
+      ),
 
       // Review route
       GoRoute(
@@ -824,6 +833,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             name: 'adminOfficialPosts',
             builder: (context, state) =>
                 const OfficialPostsManagementScreen(),
+          ),
+          GoRoute(
+            path: '/admin/cms/reels',
+            name: 'adminReels',
+            builder: (context, state) => const ReelsManagementScreen(),
           ),
           GoRoute(
             path: '/admin/cms/challenges',

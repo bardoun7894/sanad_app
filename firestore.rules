@@ -726,6 +726,22 @@ service cloud.firestore {
       allow read, list, delete: if isAdmin();
     }
 
+    // Sanad Reels — short vertical wellness videos (Spec 010)
+    match /reels/{reelId} {
+      allow read: if (resource.data.is_published == true) || isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isAuthenticated() &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['views_count', 'likes_count'])
+      );
+
+      match /likes/{uid} {
+        allow read: if isAuthenticated();
+        allow write: if isOwner(uid) || isAdmin();
+      }
+    }
+
     // Default Deny
     match /{document=**} {
       allow read, write: if false;
