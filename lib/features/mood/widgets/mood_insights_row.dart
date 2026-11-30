@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:sanad_app/features/mood/models/mood_entry.dart';
+import 'package:sanad_app/features/mood/models/mood_enums.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soft_glass_tokens.dart';
 import '../../../core/l10n/language_provider.dart';
 import 'package:sanad_app/features/mood/providers/mood_tracker_provider.dart';
 
@@ -15,6 +17,7 @@ class MoodInsightsRow extends ConsumerWidget {
     final state = ref.watch(moodTrackerProvider);
     final s = ref.watch(stringsProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = SoftGlassTokens.of(context);
 
     final dominantMood = state.dominantMood;
     final streak = state.currentStreak;
@@ -28,42 +31,46 @@ class MoodInsightsRow extends ConsumerWidget {
           // Dominant Mood Card
           if (dominantMood != null)
             _InsightCard(
-              icon: MoodMetadata.getEmoji(dominantMood),
-              label: s
-                  .todaysMood, // Reusing existing string for now, could be "Dominant"
+              leading: SvgPicture.asset(
+                MoodTypeExtension.svgAsset(dominantMood),
+                width: 24,
+                height: 24,
+              ),
+              label: s.todaysMood,
               value: MoodMetadata.getLabel(dominantMood, strings: s),
-              color: isDark
-                  ? AppColors.primary.withValues(alpha: 0.2)
-                  : AppColors.softBlue,
-              textColor: AppColors.primary,
+              color: MoodTypeExtension.backgroundColor(
+                dominantMood,
+              ).withValues(alpha: isDark ? 0.25 : 0.7),
             ),
 
           if (dominantMood != null) const SizedBox(width: 12),
 
           // Streak Card
           _InsightCard(
-            icon: '🔥',
-            label: s.streak, // Need to add to strings or use generic
-            value: '$streak ${s.days}', // Need to ensure s.days exists
-            color: isDark
-                ? Colors.orange.withValues(alpha: 0.2)
-                : Colors.orange.shade50,
-            textColor: Colors.orange,
-            isEmoji: true,
+            leading: const Icon(
+              Icons.local_fire_department_rounded,
+              color: Color(0xFFE07A5F),
+              size: 22,
+            ),
+            label: s.streak,
+            value: '$streak ${s.days}',
+            color: const Color(0xFFE07A5F).withValues(
+              alpha: isDark ? 0.2 : 0.12,
+            ),
           ),
 
           const SizedBox(width: 12),
 
           // Total Logs Card
           _InsightCard(
-            icon: '📝',
-            label: s.history, // Reusing history string
+            leading: Icon(
+              Icons.edit_note_rounded,
+              color: tokens.tealPrimary,
+              size: 22,
+            ),
+            label: s.history,
             value: '$totalLogs',
-            color: isDark
-                ? Colors.purple.withValues(alpha: 0.2)
-                : Colors.purple.shade50,
-            textColor: Colors.purple,
-            isEmoji: true,
+            color: tokens.tealPrimary.withValues(alpha: isDark ? 0.2 : 0.12),
           ),
         ],
       ),
@@ -72,35 +79,32 @@ class MoodInsightsRow extends ConsumerWidget {
 }
 
 class _InsightCard extends StatelessWidget {
-  final String icon;
+  final Widget leading;
   final String label;
   final String value;
   final Color color;
-  final Color textColor;
-  final bool isEmoji;
 
   const _InsightCard({
-    required this.icon,
+    required this.leading,
     required this.label,
     required this.value,
     required this.color,
-    required this.textColor,
-    this.isEmoji = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = SoftGlassTokens.of(context);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDark : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: isDark ? Colors.white10 : Colors.black12),
+        color: tokens.glassSurface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: tokens.glassBorder, width: 1.2),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
+            color: tokens.glassShadow,
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -115,14 +119,7 @@ class _InsightCard extends StatelessWidget {
               color: color,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Center(
-              child: isEmoji
-                  ? Text(icon, style: const TextStyle(fontSize: 20))
-                  : Icon(
-                      Icons.mood_rounded,
-                      color: textColor,
-                    ), // Fallback if needed
-            ),
+            child: Center(child: leading),
           ),
           const SizedBox(width: 12),
           Column(
@@ -131,15 +128,15 @@ class _InsightCard extends StatelessWidget {
               Text(
                 label,
                 style: AppTypography.labelSmall.copyWith(
-                  color: AppColors.textMuted,
+                  color: isDark ? Colors.white60 : const Color(0xFF56707A),
                 ),
               ),
               const SizedBox(height: 2),
               Text(
                 value,
                 style: AppTypography.labelLarge.copyWith(
-                  color: isDark ? Colors.white : AppColors.textPrimary,
-                  fontWeight: FontWeight.bold,
+                  color: isDark ? Colors.white : const Color(0xFF0F2933),
+                  fontWeight: FontWeight.w800,
                 ),
               ),
             ],

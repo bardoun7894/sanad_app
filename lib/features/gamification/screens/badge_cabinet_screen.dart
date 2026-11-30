@@ -12,8 +12,9 @@ import '../../../core/widgets/sanad_glass_background.dart';
 import '../models/monthly_gamification_models.dart';
 import '../providers/monthly_gamification_provider.dart';
 import '../widgets/monthly_celebration_modal.dart';
+import '../widgets/monthly_challenge_kpis.dart';
 
-/// Soft-Glass Badge Cabinet ("خزينة الأوسمة" / "Badge Cabinet").
+/// Soft-Glass Badge Cabinet ("بيانات التحديات والشارات" / "Badge Cabinet").
 class BadgeCabinetScreen extends ConsumerWidget {
   const BadgeCabinetScreen({super.key});
 
@@ -53,12 +54,44 @@ class BadgeCabinetScreen extends ConsumerWidget {
         elevation: 0,
         centerTitle: true,
         title: Text(
-          isArabic ? 'خزينة الأوسمة' : 'Badge Cabinet',
+          isArabic ? 'بيانات التحديات والشارات' : 'Challenges & Badges',
           style: AppTypography.headingSmall.copyWith(
             color: primaryText,
             fontWeight: FontWeight.w800,
           ),
         ),
+        actions: [
+          IconButton(
+            tooltip: isArabic
+                ? 'تفاصيل التحديات الشهرية'
+                : 'Monthly Challenge Details',
+            onPressed: () {
+              showMonthlyDetailsSheet(
+                context: context,
+                yearMonth: summary.currentYearMonth,
+                completedDays: completedCount,
+                totalDays: totalDays,
+                tier: summary.projectedCurrentMonthTier,
+                completedDayNumbers: completedDays,
+                isArabic: isArabic,
+                onCelebrate:
+                    summary.projectedCurrentMonthTier != MonthlyBadgeTier.none
+                    ? () {
+                        showMonthlyCelebrationModal(
+                          context: context,
+                          ref: ref,
+                          tier: summary.projectedCurrentMonthTier,
+                          yearMonth: summary.currentYearMonth,
+                          completedDays: completedCount,
+                          totalDays: totalDays,
+                        );
+                      }
+                    : null,
+              );
+            },
+            icon: Icon(Icons.calendar_month_rounded, color: primaryText),
+          ),
+        ],
       ),
       body: SanadGlassBackground(
         child: SafeArea(
@@ -238,7 +271,65 @@ class BadgeCabinetScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 20),
 
-              // 3. Monthly Day Grid (28..31 days)
+              // 3. Monthly 3-KPI Summary Strip ("مكتملة" | "متبقية" | "نسبة الإكمال")
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      isArabic
+                          ? 'ملخص التحديات الشهرية'
+                          : 'Monthly Progress Summary',
+                      style: AppTypography.labelLarge.copyWith(
+                        color: primaryText,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => showMonthlyDetailsSheet(
+                      context: context,
+                      yearMonth: summary.currentYearMonth,
+                      completedDays: completedCount,
+                      totalDays: totalDays,
+                      tier: summary.projectedCurrentMonthTier,
+                      completedDayNumbers: completedDays,
+                      isArabic: isArabic,
+                      onCelebrate:
+                          summary.projectedCurrentMonthTier !=
+                              MonthlyBadgeTier.none
+                          ? () {
+                              showMonthlyCelebrationModal(
+                                context: context,
+                                ref: ref,
+                                tier: summary.projectedCurrentMonthTier,
+                                yearMonth: summary.currentYearMonth,
+                                completedDays: completedCount,
+                                totalDays: totalDays,
+                              );
+                            }
+                          : null,
+                    ),
+                    child: Text(
+                      isArabic ? 'التفاصيل' : 'Details',
+                      style: AppTypography.caption.copyWith(
+                        color: tokens.tealPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              SanadStaggeredEntrance(
+                index: 2,
+                child: MonthlyChallengeKpiStrip(
+                  completedDays: completedCount,
+                  totalDays: totalDays,
+                  isArabic: isArabic,
+                ),
+              ),
+              const SizedBox(height: 20),
+
+              // 4. Monthly Day Grid (28..31 days)
               Text(
                 isArabic ? 'سجل أيام الشهر الحالي' : 'This Month Daily Tracker',
                 style: AppTypography.labelLarge.copyWith(
@@ -248,7 +339,7 @@ class BadgeCabinetScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 10),
               SanadStaggeredEntrance(
-                index: 2,
+                index: 3,
                 child: GlassCard(
                   padding: const EdgeInsets.all(14),
                   child: _MonthCalendarGrid(
@@ -260,7 +351,7 @@ class BadgeCabinetScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 20),
 
-              // 4. Historical Earned Badges Archive (with 1-tap manual equip)
+              // 5. Historical Earned Badges Archive (with 1-tap manual equip)
               Text(
                 isArabic ? 'الأوسمة المكتسبة' : 'Earned Monthly Badges',
                 style: AppTypography.labelLarge.copyWith(
@@ -319,18 +410,34 @@ class BadgeCabinetScreen extends ConsumerWidget {
                         }
                       },
                       onCelebratePreview: () {
-                        showMonthlyCelebrationModal(
+                        showMonthlyDetailsSheet(
                           context: context,
-                          ref: ref,
-                          tier: badge.tier,
                           yearMonth: badge.yearMonth,
                           completedDays: badge.completedDays,
                           totalDays: badge.totalDays,
+                          tier: badge.tier,
+                          completedDayNumbers: const {},
+                          isArabic: isArabic,
+                          onCelebrate: () {
+                            showMonthlyCelebrationModal(
+                              context: context,
+                              ref: ref,
+                              tier: badge.tier,
+                              yearMonth: badge.yearMonth,
+                              completedDays: badge.completedDays,
+                              totalDays: badge.totalDays,
+                            );
+                          },
                         );
                       },
                     ),
                   );
                 }),
+              const SizedBox(height: 12),
+              MonthlyEncouragementBanner(
+                isArabic: isArabic,
+                isComplete: completedCount >= totalDays,
+              ),
             ],
           ),
         ),

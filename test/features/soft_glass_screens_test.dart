@@ -8,7 +8,10 @@ import 'package:sanad_app/core/services/sanad_sound_service.dart';
 import 'package:sanad_app/core/theme/soft_glass_tokens.dart';
 import 'package:sanad_app/core/widgets/bottom_nav_bar.dart';
 import 'package:sanad_app/core/widgets/sanad_segmented_pill.dart';
+import 'package:sanad_app/features/gamification/models/monthly_gamification_models.dart';
+import 'package:sanad_app/features/gamification/widgets/monthly_challenge_kpis.dart';
 import 'package:sanad_app/features/more/more_screen.dart';
+import 'package:sanad_app/features/profile/widgets/profile_widgets.dart';
 import 'package:sanad_app/features/therapists/models/therapist.dart';
 import 'package:sanad_app/features/therapists/widgets/therapy_type_card.dart';
 
@@ -254,5 +257,133 @@ void main() {
       expect(ArabicPlurals.minutes(12, isArabic: true), '12 دقيقة');
       expect(ArabicPlurals.questions(16, isArabic: false), '16 questions');
     });
+
+    testWidgets(
+      'MonthlyChallengeKpiStrip & MonthlyEncouragementBanner match PDF Page 3 with zero emojis',
+      (tester) async {
+        final audio = _SilentBackend();
+        await tester.pumpWidget(
+          _wrapTestApp(
+            child: Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    const MonthlyChallengeKpiStrip(
+                      completedDays: 24,
+                      totalDays: 30,
+                      isArabic: true,
+                    ),
+                    const SizedBox(height: 12),
+                    const MonthlyEncouragementBanner(
+                      isArabic: true,
+                      isComplete: false,
+                    ),
+                    Builder(
+                      builder: (ctx) => TextButton(
+                        onPressed: () => showMonthlyDetailsSheet(
+                          context: ctx,
+                          yearMonth: '2026-12',
+                          completedDays: 24,
+                          totalDays: 30,
+                          tier: MonthlyBadgeTier.silver,
+                          completedDayNumbers: const {1, 2, 3},
+                          isArabic: true,
+                          onCelebrate: null,
+                        ),
+                        child: const Text('فتح التفاصيل'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            brightness: Brightness.light,
+            language: AppLanguage.arabic,
+            audioBackend: audio,
+            disableAnimations: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('24'), findsOneWidget);
+        expect(find.text('6'), findsOneWidget);
+        expect(find.text('80%'), findsOneWidget);
+        expect(find.text('مكتملة'), findsOneWidget);
+        expect(find.text('متبقية'), findsOneWidget);
+        expect(find.text('نسبة الإكمال'), findsOneWidget);
+        _expectNoEmojisInTree(tester);
+
+        await tester.tap(find.text('فتح التفاصيل'));
+        await tester.pumpAndSettle();
+        expect(find.text('تفاصيل التحديات الشهرية'), findsOneWidget);
+        expect(find.text('أبرز الشارات المحققة'), findsOneWidget);
+        _expectNoEmojisInTree(tester);
+      },
+    );
+
+    testWidgets(
+      'Soft-Glass StatsCard and SettingsSection render cleanly and handle toggles with zero emojis',
+      (tester) async {
+        final audio = _SilentBackend();
+        var toggled = false;
+        var tapped = false;
+
+        await tester.pumpWidget(
+          _wrapTestApp(
+            child: Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    const StatsCard(
+                      sessions: 4,
+                      moodEntries: 12,
+                      streakDays: 9,
+                      communityPosts: 3,
+                    ),
+                    const SizedBox(height: 16),
+                    SettingsSection(
+                      title: 'الإشعارات',
+                      children: [
+                        SettingsToggleItem(
+                          icon: Icons.notifications_outlined,
+                          title: 'الإشعارات الفورية',
+                          subtitle: 'استلام التنبيهات والتحديثات',
+                          value: toggled,
+                          onChanged: (v) => toggled = v,
+                        ),
+                        SettingsMenuItem(
+                          icon: Icons.language_rounded,
+                          title: 'اللغة',
+                          trailing: 'العربية',
+                          onTap: () => tapped = true,
+                          showDivider: false,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            brightness: Brightness.light,
+            language: AppLanguage.arabic,
+            audioBackend: audio,
+            disableAnimations: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('12'), findsOneWidget);
+        expect(find.text('9'), findsOneWidget);
+        expect(find.text('الإشعارات الفورية'), findsOneWidget);
+
+        await tester.tap(find.text('اللغة'));
+        await tester.pumpAndSettle();
+        expect(tapped, isTrue);
+        expect(tester.takeException(), isNull);
+        _expectNoEmojisInTree(tester);
+      },
+    );
   });
 }

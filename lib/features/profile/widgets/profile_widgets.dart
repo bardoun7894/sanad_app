@@ -4,9 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_shadows.dart';
-import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/sanad_motion.dart';
+import '../../../core/theme/soft_glass_tokens.dart';
 
 import '../../../core/l10n/language_provider.dart';
 import '../../../features/gamification/models/monthly_gamification_models.dart';
@@ -41,15 +41,30 @@ class ProfileHeader extends ConsumerWidget {
     final equippedBadge = ref.watch(
       monthlyGamificationProvider.select((s) => s.summary.equippedBadgeTier),
     );
+    final tokens = SoftGlassTokens.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [AppColors.primary, AppColors.primary.withValues(alpha: 0.8)],
+          colors: isDark
+              ? [const Color(0xFF0E6C7D), const Color(0xFF125263)]
+              : [tokens.tealDeep, tokens.tealPrimary],
         ),
-        borderRadius: BorderRadius.circular(AppTheme.radiusXl),
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: isDark ? 0.22 : 0.45),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: tokens.tealDeep.withValues(alpha: isDark ? 0.22 : 0.14),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
       child: Row(
         children: [
@@ -72,9 +87,9 @@ class ProfileHeader extends ConsumerWidget {
                       shape: BoxShape.circle,
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.15),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
+                          color: Colors.black.withValues(alpha: 0.14),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
                         ),
                       ],
                     ),
@@ -86,7 +101,7 @@ class ProfileHeader extends ConsumerWidget {
                   child: _buildSubscriptionBadge(
                     tier,
                     ref.watch(languageProvider).locale.languageCode,
-                    Theme.of(context).brightness == Brightness.dark,
+                    isDark,
                   ),
                 ),
               ],
@@ -101,13 +116,14 @@ class ProfileHeader extends ConsumerWidget {
                   name,
                   style: AppTypography.headingMedium.copyWith(
                     color: Colors.white,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   email,
                   style: AppTypography.bodySmall.copyWith(
-                    color: Colors.white.withValues(alpha: 0.8),
+                    color: Colors.white.withValues(alpha: 0.85),
                   ),
                 ),
               ],
@@ -116,11 +132,15 @@ class ProfileHeader extends ConsumerWidget {
           GestureDetector(
             onTap: onEditProfile,
             child: Container(
-              width: 40,
-              height: 40,
+              width: 42,
+              height: 42,
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.2),
+                color: Colors.white.withValues(alpha: 0.18),
                 shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.35),
+                  width: 1,
+                ),
               ),
               child: const Icon(
                 Icons.edit_outlined,
@@ -277,17 +297,22 @@ class StatsCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = SoftGlassTokens.of(context);
     final s = ref.watch(stringsProvider);
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
-        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-        boxShadow: AppShadows.soft,
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
+        color: tokens.glassSurface,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: tokens.glassShadow,
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+        border: Border.all(color: tokens.glassBorder, width: 1.2),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -296,30 +321,30 @@ class StatsCard extends ConsumerWidget {
             value: sessions.toString(),
             label: s.sessions,
             icon: Icons.call_outlined,
-            color: AppColors.primary,
+            color: tokens.tealPrimary,
             isDark: isDark,
           ),
-          _StatDivider(isDark: isDark),
+          _StatDivider(color: tokens.glassBorder),
           _StatItem(
             value: moodEntries.toString(),
             label: s.moods,
-            icon: Icons.emoji_emotions_outlined,
+            icon: Icons.sentiment_satisfied_outlined,
             color: AppColors.moodHappyIcon,
             isDark: isDark,
           ),
-          _StatDivider(isDark: isDark),
+          _StatDivider(color: tokens.glassBorder),
           _StatItem(
             value: '$streakDays',
             label: s.dayStreak,
             icon: Icons.local_fire_department_outlined,
-            color: AppColors.moodAnxiousIcon,
+            color: const Color(0xFFE07A5F),
             isDark: isDark,
           ),
-          _StatDivider(isDark: isDark),
+          _StatDivider(color: tokens.glassBorder),
           _StatItem(
             value: communityPosts.toString(),
             label: s.posts,
-            icon: Icons.chat_bubble_outline,
+            icon: Icons.chat_bubble_outline_rounded,
             color: AppColors.moodCalmIcon,
             isDark: isDark,
           ),
@@ -353,12 +378,15 @@ class _StatItem extends StatelessWidget {
         Text(
           value,
           style: AppTypography.headingSmall.copyWith(
-            color: isDark ? Colors.white : AppColors.textPrimary,
+            color: isDark ? Colors.white : const Color(0xFF0F2933),
+            fontWeight: FontWeight.w800,
           ),
         ),
         Text(
           label,
-          style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+          style: AppTypography.caption.copyWith(
+            color: isDark ? Colors.white60 : const Color(0xFF4F6B75),
+          ),
         ),
       ],
     );
@@ -366,17 +394,13 @@ class _StatItem extends StatelessWidget {
 }
 
 class _StatDivider extends StatelessWidget {
-  final bool isDark;
+  final Color color;
 
-  const _StatDivider({required this.isDark});
+  const _StatDivider({required this.color});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 1,
-      height: 45,
-      color: isDark ? AppColors.borderDark : AppColors.borderLight,
-    );
+    return Container(width: 1, height: 42, color: color);
   }
 }
 
@@ -393,29 +417,41 @@ class SettingsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = SoftGlassTokens.of(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
           child: Text(
             title,
             style: AppTypography.labelMedium.copyWith(
-              color: AppColors.textMuted,
-              fontWeight: FontWeight.w600,
+              color: isDark ? Colors.white70 : const Color(0xFF4F6B75),
+              fontWeight: FontWeight.w700,
             ),
           ),
         ),
         Container(
           decoration: BoxDecoration(
-            color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
-            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-            border: Border.all(
-              color: isDark ? AppColors.borderDark : AppColors.borderLight,
+            color: tokens.glassSurface,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: tokens.glassBorder, width: 1.2),
+            boxShadow: [
+              BoxShadow(
+                color: tokens.glassShadow,
+                blurRadius: 14,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(21),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(children: children),
             ),
           ),
-          child: Column(children: children),
         ),
       ],
     );
@@ -445,6 +481,10 @@ class SettingsToggleItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = SoftGlassTokens.of(context);
+    final effectiveAccent = iconColor ?? tokens.tealPrimary;
+    final animDuration =
+        SanadMotion.reduceMotion(context) ? Duration.zero : SanadMotion.micro;
 
     return Column(
       children: [
@@ -453,19 +493,17 @@ class SettingsToggleItem extends StatelessWidget {
           child: Row(
             children: [
               Container(
-                width: 36,
-                height: 36,
+                width: 38,
+                height: 38,
                 decoration: BoxDecoration(
-                  color: (iconColor ?? AppColors.primary).withValues(
-                    alpha: 0.1,
+                  color: effectiveAccent.withValues(alpha: isDark ? 0.18 : 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: effectiveAccent.withValues(alpha: 0.22),
+                    width: 1,
                   ),
-                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                 ),
-                child: Icon(
-                  icon,
-                  size: 20,
-                  color: iconColor ?? AppColors.primary,
-                ),
+                child: Icon(icon, size: 20, color: effectiveAccent),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -475,14 +513,17 @@ class SettingsToggleItem extends StatelessWidget {
                     Text(
                       title,
                       style: AppTypography.labelLarge.copyWith(
-                        color: isDark ? Colors.white : AppColors.textPrimary,
+                        color: isDark ? Colors.white : const Color(0xFF0F2933),
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     if (subtitle != null)
                       Text(
                         subtitle!,
                         style: AppTypography.caption.copyWith(
-                          color: AppColors.textMuted,
+                          color: isDark
+                              ? Colors.white60
+                              : const Color(0xFF56707A),
                         ),
                       ),
                   ],
@@ -494,19 +535,27 @@ class SettingsToggleItem extends StatelessWidget {
                   onChanged(!value);
                 },
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: 48,
-                  height: 28,
+                  duration: animDuration,
+                  curve: SanadMotion.calmOut,
+                  width: 50,
+                  height: 30,
                   decoration: BoxDecoration(
                     color: value
-                        ? AppColors.primary
+                        ? tokens.tealPrimary.withValues(alpha: 0.85)
                         : (isDark
-                              ? AppColors.borderDark
-                              : AppColors.borderLight),
-                    borderRadius: BorderRadius.circular(14),
+                              ? Colors.white.withValues(alpha: 0.12)
+                              : const Color(0xFFD5E2E6)),
+                    borderRadius: BorderRadius.circular(15),
+                    border: Border.all(
+                      color: value
+                          ? tokens.tealPrimary
+                          : tokens.glassBorder,
+                      width: 1,
+                    ),
                   ),
                   child: AnimatedAlign(
-                    duration: const Duration(milliseconds: 200),
+                    duration: animDuration,
+                    curve: SanadMotion.calmOut,
                     alignment: value
                         ? Alignment.centerRight
                         : Alignment.centerLeft,
@@ -514,9 +563,16 @@ class SettingsToggleItem extends StatelessWidget {
                       width: 24,
                       height: 24,
                       margin: const EdgeInsets.all(2),
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         color: Colors.white,
                         shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.12),
+                            blurRadius: 4,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -526,11 +582,7 @@ class SettingsToggleItem extends StatelessWidget {
           ),
         ),
         if (showDivider)
-          Divider(
-            height: 1,
-            indent: 64,
-            color: isDark ? AppColors.borderDark : AppColors.borderLight,
-          ),
+          Divider(height: 1, indent: 66, color: tokens.glassBorder),
       ],
     );
   }
@@ -561,12 +613,13 @@ class SettingsMenuItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = SoftGlassTokens.of(context);
     final effectiveIconColor = isDestructive
         ? AppColors.error
-        : (iconColor ?? AppColors.primary);
+        : (iconColor ?? tokens.tealPrimary);
     final effectiveTextColor = isDestructive
         ? AppColors.error
-        : (isDark ? Colors.white : AppColors.textPrimary);
+        : (isDark ? Colors.white : const Color(0xFF0F2933));
 
     return Column(
       children: [
@@ -580,11 +633,17 @@ class SettingsMenuItem extends StatelessWidget {
             child: Row(
               children: [
                 Container(
-                  width: 36,
-                  height: 36,
+                  width: 38,
+                  height: 38,
                   decoration: BoxDecoration(
-                    color: effectiveIconColor.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                    color: effectiveIconColor.withValues(
+                      alpha: isDark ? 0.18 : 0.12,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: effectiveIconColor.withValues(alpha: 0.22),
+                      width: 1,
+                    ),
                   ),
                   child: Icon(icon, size: 20, color: effectiveIconColor),
                 ),
@@ -597,13 +656,16 @@ class SettingsMenuItem extends StatelessWidget {
                         title,
                         style: AppTypography.labelLarge.copyWith(
                           color: effectiveTextColor,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       if (subtitle != null)
                         Text(
                           subtitle!,
                           style: AppTypography.caption.copyWith(
-                            color: AppColors.textMuted,
+                            color: isDark
+                                ? Colors.white60
+                                : const Color(0xFF56707A),
                           ),
                         ),
                     ],
@@ -613,25 +675,21 @@ class SettingsMenuItem extends StatelessWidget {
                   Text(
                     trailing!,
                     style: AppTypography.labelMedium.copyWith(
-                      color: AppColors.textMuted,
+                      color: isDark ? Colors.white70 : const Color(0xFF56707A),
                     ),
                   ),
                 const SizedBox(width: 8),
                 Icon(
                   Icons.chevron_right_rounded,
                   size: 20,
-                  color: AppColors.textMuted,
+                  color: isDark ? Colors.white54 : const Color(0xFF56707A),
                 ),
               ],
             ),
           ),
         ),
         if (showDivider)
-          Divider(
-            height: 1,
-            indent: 64,
-            color: isDark ? AppColors.borderDark : AppColors.borderLight,
-          ),
+          Divider(height: 1, indent: 66, color: tokens.glassBorder),
       ],
     );
   }

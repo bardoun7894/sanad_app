@@ -10,6 +10,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soft_glass_tokens.dart';
+import '../../core/widgets/sanad_glass_background.dart';
 import '../../core/l10n/language_provider.dart';
 import '../../core/services/soft_update_service.dart';
 import '../../core/widgets/login_prompt.dart';
@@ -354,16 +356,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // Get notifications and mood state
     final notificationCount = ref.watch(unreadNotificationCountProvider);
 
+    final tokens = SoftGlassTokens.of(context);
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.backgroundDark
-          : AppColors.backgroundLight,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+      backgroundColor: tokens.canvasBase,
+      body: SanadGlassBackground(
+        child: SafeArea(
+          child: SingleChildScrollView(
+            physics: const BouncingScrollPhysics(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
               // Enhanced Header with time-based greeting and streak
               GreetingHeader(
                 userName: userName,
@@ -685,7 +687,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               const PromoCarousel(),
 
               const SizedBox(height: 100.0),
-            ],
+              ],
+            ),
           ),
         ),
       ),

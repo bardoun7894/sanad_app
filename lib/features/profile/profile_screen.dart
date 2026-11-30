@@ -31,6 +31,8 @@ import '../gamification/providers/monthly_gamification_provider.dart';
 import '../gamification/widgets/profile_badges_entry_card.dart';
 import '../../core/services/app_version_gate.dart';
 import '../../core/services/sanad_sound_service.dart';
+import '../../core/theme/soft_glass_tokens.dart';
+import '../../core/widgets/sanad_glass_background.dart';
 import '../therapist_chat/providers/therapist_chat_access_provider.dart';
 
 class ProfileScreen extends ConsumerWidget {
@@ -615,12 +617,13 @@ class ProfileScreen extends ConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final s = ref.watch(stringsProvider);
 
+    final tokens = SoftGlassTokens.of(context);
     if (state.user == null) {
       return Scaffold(
-        backgroundColor: isDark
-            ? AppColors.backgroundDark
-            : AppColors.backgroundLight,
-        body: const Center(child: CircularProgressIndicator()),
+        backgroundColor: tokens.canvasBase,
+        body: const SanadGlassBackground(
+          child: Center(child: CircularProgressIndicator()),
+        ),
       );
     }
 
@@ -629,29 +632,31 @@ class ProfileScreen extends ConsumerWidget {
     final stats = state.stats;
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.backgroundDark
-          : AppColors.backgroundLight,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(
-            AppTheme.spacingXl,
-            0,
-            AppTheme.spacingXl,
-            AppTheme.spacingXl,
-          ), // Remove top padding to prevent overflow
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header title
-              Text(
-                s.profile,
-                style: AppTypography.headingLarge.copyWith(
-                  color: isDark ? Colors.white : AppColors.textPrimary,
+      backgroundColor: tokens.canvasBase,
+      body: SanadGlassBackground(
+        child: SafeArea(
+          child: SingleChildScrollView(
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(
+              AppTheme.spacingXl,
+              12,
+              AppTheme.spacingXl,
+              110,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Centered Soft-Glass Header title (PDF Page 7)
+                Center(
+                  child: Text(
+                    s.profile,
+                    style: AppTypography.headingLarge.copyWith(
+                      color: isDark ? Colors.white : const Color(0xFF0F2933),
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 24),
+                const SizedBox(height: 20),
 
               // Profile header card
               ProfileHeader(
@@ -989,7 +994,8 @@ class ProfileScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 24),
-            ],
+              ],
+            ),
           ),
         ),
       ),

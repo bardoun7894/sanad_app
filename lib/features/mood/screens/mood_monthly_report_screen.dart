@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
@@ -300,8 +301,7 @@ class _MoodMonthlyReportScreenState
   }
 
   Widget _buildDominantMoodCard(bool isDark, MoodType mood, dynamic s) {
-    final moodEmoji = MoodTypeExtension.emoji(mood);
-    final moodLabel = MoodTypeExtension.label(mood);
+    final moodLabel = MoodTypeExtension.localizedLabel(mood, s);
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -317,7 +317,23 @@ class _MoodMonthlyReportScreenState
       ),
       child: Row(
         children: [
-          Text(moodEmoji, style: const TextStyle(fontSize: 40)),
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: MoodTypeExtension.backgroundColor(
+                mood,
+              ).withValues(alpha: isDark ? 0.28 : 1.0),
+            ),
+            child: Center(
+              child: SvgPicture.asset(
+                MoodTypeExtension.svgAsset(mood),
+                width: 32,
+                height: 32,
+              ),
+            ),
+          ),
           const SizedBox(width: 16),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -350,14 +366,17 @@ class _MoodMonthlyReportScreenState
     dynamic s,
   ) {
     final percentage = total > 0 ? count / total : 0.0;
-    final moodEmoji = MoodTypeExtension.emoji(mood);
-    final moodLabel = MoodTypeExtension.label(mood);
+    final moodLabel = MoodTypeExtension.localizedLabel(mood, s);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Row(
         children: [
-          Text(moodEmoji, style: const TextStyle(fontSize: 20)),
+          SvgPicture.asset(
+            MoodTypeExtension.svgAsset(mood),
+            width: 22,
+            height: 22,
+          ),
           const SizedBox(width: 10),
           SizedBox(
             width: 60,

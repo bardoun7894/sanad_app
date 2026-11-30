@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/app_shadows.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soft_glass_tokens.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../engagement/providers/streak_provider.dart';
 import '../../gamification/providers/monthly_gamification_provider.dart';
@@ -106,43 +105,40 @@ class _InsightCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = SoftGlassTokens.of(context);
 
     return Container(
-      width: 105,
+      width: 108,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
+        color: tokens.glassSurface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05),
-        ),
-        boxShadow: AppShadows.soft,
+        border: Border.all(color: tokens.glassBorder, width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: tokens.glassShadow,
+            blurRadius: 12,
+            offset: const Offset(0, 5),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Stack(
-                alignment: Alignment.center,
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: iconColor.withValues(alpha: 0.1),
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: iconColor.withValues(alpha: 0.2),
-                          blurRadius: 8,
-                          spreadRadius: 2,
-                        ),
-                      ],
-                    ),
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: iconColor.withValues(alpha: isDark ? 0.18 : 0.12),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: iconColor.withValues(alpha: 0.22),
+                    width: 1,
                   ),
-                  Icon(icon, size: 16, color: iconColor),
-                ],
+                ),
+                child: Icon(icon, size: 17, color: iconColor),
               ),
               if (trend != null || showFireEffect) const Spacer(),
               if (trend != null) _TrendIndicator(trend: trend!),
@@ -154,14 +150,15 @@ class _InsightCard extends StatelessWidget {
             value,
             style: AppTypography.headingSmall.copyWith(
               fontSize: 20,
-              color: isDark ? Colors.white : AppColors.textPrimary,
+              fontWeight: FontWeight.w800,
+              color: isDark ? Colors.white : const Color(0xFF0F2933),
             ),
           ),
           Text(
             subtitle,
             style: AppTypography.caption.copyWith(
               fontSize: 11,
-              color: AppColors.textMuted,
+              color: isDark ? Colors.white60 : const Color(0xFF56707A),
             ),
           ),
         ],
