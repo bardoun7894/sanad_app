@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
@@ -561,7 +562,7 @@ class _LatestMoodCard extends StatelessWidget {
               : '';
           return Row(
             children: [
-              Text(_emojiFor(mood), style: const TextStyle(fontSize: 28)),
+              _moodIconWidget(mood, isDark),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -596,23 +597,45 @@ class _LatestMoodCard extends StatelessWidget {
     );
   }
 
-  String _emojiFor(String mood) {
-    switch (mood.toLowerCase()) {
-      case 'happy':
-        return '😊';
-      case 'sad':
-        return '😢';
-      case 'anxious':
-        return '😰';
-      case 'angry':
-        return '😠';
-      case 'calm':
-        return '😌';
-      case 'tired':
-        return '😴';
-      default:
-        return '😐';
+  Widget _moodIconWidget(String mood, bool isDark) {
+    MoodType? resolved;
+    for (final m in MoodType.values) {
+      if (m.name == mood.toLowerCase()) {
+        resolved = m;
+        break;
+      }
     }
+    if (resolved == null) {
+      return Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: (isDark ? Colors.white : AppColors.primary)
+              .withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(
+          Icons.sentiment_neutral_rounded,
+          color: isDark ? Colors.white70 : AppColors.textSecondary,
+          size: 24,
+        ),
+      );
+    }
+    return Container(
+      width: 40,
+      height: 40,
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: MoodTypeExtension.backgroundColor(resolved)
+            .withValues(alpha: isDark ? 0.24 : 0.72),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: SvgPicture.asset(
+        MoodTypeExtension.svgAsset(resolved),
+        width: 26,
+        height: 26,
+      ),
+    );
   }
 }
 

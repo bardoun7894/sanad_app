@@ -25,6 +25,7 @@ import 'blocked_users_screen.dart';
 import 'models/post.dart';
 import 'providers/community_provider.dart';
 import 'providers/community_safety_provider.dart';
+import 'repositories/community_repository.dart';
 import 'services/community_safety_service.dart';
 import 'widgets/create_post_sheet.dart';
 import 'widgets/post_card.dart';
@@ -34,7 +35,14 @@ import 'widgets/post_comments_sheet.dart';
 final communitySearchQueryProvider = StateProvider<String>((ref) => '');
 
 class CommunityScreen extends ConsumerStatefulWidget {
-  const CommunityScreen({super.key});
+  final String? initialPostId;
+  final String? initialTab;
+
+  const CommunityScreen({
+    super.key,
+    this.initialPostId,
+    this.initialTab,
+  });
 
   @override
   ConsumerState<CommunityScreen> createState() => _CommunityScreenState();
@@ -44,19 +52,97 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
   final ScrollController _peopleScrollController = ScrollController();
   final ScrollController _officialScrollController = ScrollController();
   late final PageController _pageController;
+  String? _handledDeepLinkPostId;
+
+  CommunityFeedTab? _parseInitialTab(String? rawTab) {
+    final normalized = rawTab?.trim().toLowerCase();
+    if (normalized == 'official' || normalized == 'sanad_official') {
+      return CommunityFeedTab.official;
+    }
+    if (normalized == 'people') {
+      return CommunityFeedTab.people;
+    }
+    return null;
+  }
 
   @override
   void initState() {
     super.initState();
-    final initialIndex =
-        ref.read(communityProvider).activeTab == CommunityFeedTab.official
-        ? 1
-        : 0;
+    final requestedTab = _parseInitialTab(widget.initialTab);
+    final effectiveTab = requestedTab ?? ref.read(communityProvider).activeTab;
+    final initialIndex = effectiveTab == CommunityFeedTab.official ? 1 : 0;
     _pageController = PageController(initialPage: initialIndex);
     _peopleScrollController.addListener(() => _onScroll(_peopleScrollController));
     _officialScrollController.addListener(
       () => _onScroll(_officialScrollController),
     );
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (requestedTab != null &&
+          ref.read(communityProvider).activeTab != requestedTab) {
+        ref.read(communityProvider.notifier).setActiveTab(requestedTab);
+      }
+      final postId = widget.initialPostId?.trim();
+      if (postId != null && postId.isNotEmpty) {
+        _openDeepLinkedPost(postId);
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant CommunityScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialTab != oldWidget.initialTab) {
+      final requestedTab = _parseInitialTab(widget.initialTab);
+      if (requestedTab != null) {
+        final targetIndex = requestedTab == CommunityFeedTab.official ? 1 : 0;
+        _switchTab(targetIndex);
+      }
+    }
+    final postId = widget.initialPostId?.trim();
+    if (postId != null &&
+        postId.isNotEmpty &&
+        postId != oldWidget.initialPostId?.trim()) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openDeepLinkedPost(postId);
+      });
+    }
+  }
+
+  Future<void> _openDeepLinkedPost(String postId) async {
+    if (_handledDeepLinkPostId == postId) return;
+    _handledDeepLinkPostId = postId;
+
+    Post? target;
+    final existingPosts = ref.read(communityProvider).posts;
+    for (final post in existingPosts) {
+      if (post.id == postId) {
+        target = post;
+        break;
+      }
+    }
+
+    target ??= await ref.read(communityRepositoryProvider).getPostById(postId);
+    if (!mounted || target == null) return;
+
+    final targetTabIndex = target.isOfficial ? 1 : 0;
+    final targetTab = target.isOfficial
+        ? CommunityFeedTab.official
+        : CommunityFeedTab.people;
+    if (ref.read(communityProvider).activeTab != targetTab) {
+      ref.read(communityProvider.notifier).setActiveTab(targetTab);
+    }
+    if (_pageController.hasClients &&
+        _pageController.page?.round() != targetTabIndex) {
+      _pageController.animateToPage(
+        targetTabIndex,
+        duration: SanadMotion.standard,
+        curve: SanadMotion.calmSpring,
+      );
+    }
+
+    showPostCommentsSheet(context, target);
   }
 
   @override

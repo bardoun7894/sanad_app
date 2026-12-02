@@ -27,6 +27,7 @@ const _communityNotificationTypes = {
   'community_official_reply',
   'community_reaction',
   'community_official_post',
+  'official_sanad_post',
   'community',
 };
 
@@ -34,14 +35,39 @@ const _communityNotificationTypes = {
 String? communityNotificationRoute(Map<String, dynamic> data) {
   final type = data['type']?.toString();
   if (type == null || !_communityNotificationTypes.contains(type)) return null;
-  final actionRoute = (data['action_route'] ?? data['actionRoute'])?.toString();
+  final actionRoute =
+      (data['action_route'] ?? data['actionRoute'] ?? data['route'])
+          ?.toString();
   if (actionRoute != null && actionRoute.startsWith(AppRoutes.community)) {
     return actionRoute;
   }
   final postId = (data['postId'] ?? data['post_id'])?.toString();
+  final isOfficial =
+      type == 'official_sanad_post' || type == 'community_official_post';
   if (postId != null && postId.isNotEmpty) {
-    return '${AppRoutes.community}?postId=$postId';
+    final tabQuery = isOfficial ? '&tab=official' : '';
+    return '${AppRoutes.community}?postId=$postId$tabQuery';
   }
-  return AppRoutes.community;
+  return isOfficial ? '${AppRoutes.community}?tab=official' : AppRoutes.community;
+}
+
+/// Route for monthly gamification notifications (Spec 008 — badges, 10h timer, wallet).
+String? gamificationNotificationRoute(Map<String, dynamic> data) {
+  final type = data['type']?.toString();
+  switch (type) {
+    case 'monthly_badge':
+      return AppRoutes.badges;
+    case 'challenge_ready':
+      final actionRoute =
+          (data['action_route'] ?? data['actionRoute'] ?? data['route'])
+              ?.toString();
+      if (actionRoute != null && actionRoute.isNotEmpty) return actionRoute;
+      return AppRoutes.home;
+    case 'challenge_reward':
+    case 'wallet_reward':
+      return AppRoutes.wallet;
+    default:
+      return null;
+  }
 }
 

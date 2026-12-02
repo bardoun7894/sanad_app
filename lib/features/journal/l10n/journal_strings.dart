@@ -84,8 +84,14 @@ class JournalStrings {
       'Revivez ce que vous avez écrit ce jour-là');
   String get noCapsule => _p(
       'لا شيء من الماضي في مثل هذا اليوم بعد',
-      'Nothing from past years on this day yet',
-      "Rien des années passées pour aujourd'hui");
+      'Nothing from past months or years on this day yet',
+      "Rien des mois ou années passés pour aujourd'hui");
+  String get capsuleBannerTitle => _p(
+      'ذكرى من مثل هذا اليوم',
+      'A memory from this day',
+      'Un souvenir de ce jour');
+  String get openCapsule => _p('افتح الذكرى', 'Revisit', 'Relire');
+  String get monthAgo => _p('منذ شهر', 'A month ago', 'Il y a un mois');
   String get yearAgo => _p('منذ سنة', 'A year ago', 'Il y a un an');
   String monthsAgo(int m) => _p('منذ $m أشهر', '$m months ago', 'Il y a $m mois');
   String yearsAgo(int y) => _p('منذ $y سنوات', '$y years ago', 'Il y a $y ans');
@@ -99,11 +105,30 @@ class JournalStrings {
       _p('الكلمات الأكثر تكراراً', 'Most frequent words', 'Mots fréquents');
   String get entriesCount => _p('تدوينة', 'entries', 'entrées');
   String get noData => _p(
-      'اكتب بعض التدوينات لرؤية تحليلاتك',
-      'Write a few entries to see your insights',
-      'Écrivez quelques entrées pour voir vos analyses');
+      'اكتب 3 تدوينات هذا الشهر على الأقل لرؤية تحليلات مشاعرك',
+      'Write at least 3 entries this month to unlock your mood insights',
+      'Écrivez au moins 3 entrées ce mois-ci pour découvrir vos analyses');
+  String entriesRemaining(int remaining) => _p(
+      remaining == 1
+          ? 'تبقّت تدوينة واحدة لتظهر تحليلاتك الشهرية.'
+          : 'تبقّت $remaining تدوينات لتظهر تحليلاتك الشهرية.',
+      remaining == 1
+          ? '1 more entry needed to unlock this month’s insights.'
+          : '$remaining more entries needed to unlock this month’s insights.',
+      remaining == 1
+          ? 'Plus qu’une entrée pour débloquer vos analyses du mois.'
+          : 'Encore $remaining entrées pour débloquer vos analyses du mois.');
+  String smartNoteSummary(String moodLabel, String? topWord) => topWord == null
+      ? _p(
+          'شعورك الأكثر حضوراً هذا الشهر هو «$moodLabel». خذ لحظة لطيفة للتنفّس وملاحظة ما يدعم راحتك.',
+          'Your most frequent mood this month is "$moodLabel". Take a gentle moment to pause and notice what supports your calm.',
+          'Votre émotion dominante ce mois-ci est « $moodLabel ». Prenez un instant de calme pour respirer.')
+      : _p(
+          'شعورك الأكثر حضوراً هذا الشهر هو «$moodLabel»، وتكررت كلمة «$topWord» في كتاباتك. قد يساعدك تمرين تهدئة قصير اليوم.',
+          'Your most frequent mood this month is "$moodLabel", and "$topWord" appeared often in your reflections. A short grounding exercise may help today.',
+          'Votre émotion dominante est « $moodLabel » et « $topWord » revient souvent. Un court exercice de respiration peut vous aider.');
   String get tryExercise =>
-      _p('جرّب تمرين تنفّس', 'Try a breathing exercise', 'Essayez un exercice');
+      _p('جرّب تمرين تنفّس وتهدئة', 'Try a breathing exercise', 'Essayez un exercice');
   String get aGentleReminder =>
       _p('تذكير لطيف', 'A gentle reminder', 'Un petit rappel');
 

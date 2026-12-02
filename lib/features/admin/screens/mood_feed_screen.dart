@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:timeago/timeago.dart' as timeago;
 
@@ -298,7 +299,6 @@ class _MoodRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final polarity = entry.mood.polarity;
     final dotColor = _dotColor(polarity);
-    final emoji = MoodTypeExtension.emoji(entry.mood);
     final label = MoodTypeExtension.label(entry.mood);
     final name = _displayName(entry.userName);
     final ago = timeago.format(entry.date, locale: 'ar');
@@ -324,18 +324,19 @@ class _MoodRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            // Mood emoji in a subtle chip
+            // Glossy mood SVG in a subtle chip
             Container(
               width: 36,
               height: 36,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: dotColor.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
               ),
-              child: Text(
-                emoji,
-                style: const TextStyle(fontSize: 20),
+              child: SvgPicture.asset(
+                MoodTypeExtension.svgAsset(entry.mood),
+                width: 22,
+                height: 22,
               ),
             ),
           ],

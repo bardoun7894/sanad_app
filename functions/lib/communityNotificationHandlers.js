@@ -20,6 +20,7 @@ async function sendUserFcm(db, userId, payload) {
       notification: { title: payload.title, body: payload.body },
       data: {
         type: payload.type,
+        action_route: payload.route,
         route: payload.route,
         post_id: String(payload.postId || ''),
       },
@@ -64,8 +65,11 @@ function createCommunityNotificationHandlers(db) {
         body: payload.body,
         type: payload.type,
         is_read: false,
+        action_route: payload.route,
         route: payload.route,
         data: {
+          type: payload.type,
+          action_route: payload.route,
           post_id: postId,
           comment_id: context.params.commentId,
           is_official_reply: isOfficialReply,
@@ -120,8 +124,14 @@ function createCommunityNotificationHandlers(db) {
         body: payload.body,
         type: payload.type,
         is_read: false,
+        action_route: payload.route,
         route: payload.route,
-        data: { post_id: postId, reactor_id: reactorId },
+        data: {
+          type: payload.type,
+          action_route: payload.route,
+          post_id: postId,
+          reactor_id: reactorId,
+        },
         created_at: admin.firestore.FieldValue.serverTimestamp(),
       });
       batch.update(postRef, { last_reaction_digest_ms: nowMs });
@@ -150,6 +160,7 @@ function createCommunityNotificationHandlers(db) {
           notification: { title: payload.title, body: payload.body },
           data: {
             type: payload.type,
+            action_route: payload.route,
             route: payload.route,
             post_id: postId,
           },

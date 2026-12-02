@@ -141,6 +141,15 @@ class MoreScreen extends ConsumerWidget {
                         iconSize: 24,
                         onTap: () => openRoute(AppRoutes.reels),
                       ),
+                      SanadGlassIconTile(
+                        svgAsset: 'assets/icons/soft_glass/header_journal.svg',
+                        label: isAr ? 'مذكرتي' : 'My Journal',
+                        tintColor: AppColors.journalAccent,
+                        horizontal: true,
+                        squircleSize: 44,
+                        iconSize: 24,
+                        onTap: () => openRoute(AppRoutes.journal),
+                      ),
                     ]),
 
                     const SizedBox(height: 24),

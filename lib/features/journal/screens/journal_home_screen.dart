@@ -5,11 +5,14 @@ import 'package:go_router/go_router.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/glass_card.dart';
+import '../../../core/widgets/sanad_glass_background.dart';
 import '../../../routes/app_routes.dart';
 import '../l10n/journal_strings.dart';
 import '../providers/journal_lock_provider.dart';
 import '../providers/journal_provider.dart';
 import '../widgets/journal_entry_card.dart';
+import 'journal_time_capsule_screen.dart';
 
 class JournalHomeScreen extends ConsumerStatefulWidget {
   const JournalHomeScreen({super.key});
@@ -29,7 +32,8 @@ class _JournalHomeScreenState extends ConsumerState<JournalHomeScreen> {
     final js = JournalStrings(lang);
     final state = ref.watch(journalProvider);
 
-    final bg = isDark ? AppColors.journalBgDark : AppColors.journalBgLight;
+    final now = DateTime.now();
+    final capsuleMatches = findTimeCapsuleEntries(state.entries, now);
 
     final filtered = state.entries.where((e) {
       final matchesSearch = _search.isEmpty ||
@@ -39,12 +43,23 @@ class _JournalHomeScreenState extends ConsumerState<JournalHomeScreen> {
     }).toList();
 
     return Scaffold(
-      backgroundColor: bg,
+      backgroundColor: Colors.transparent,
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
-        backgroundColor: bg,
+        backgroundColor: Colors.transparent,
         elevation: 0,
         title: Text(js.title),
         actions: [
+          IconButton(
+            tooltip: js.insights,
+            icon: const Icon(Icons.insights_outlined),
+            onPressed: () => context.push(AppRoutes.journalInsights),
+          ),
+          IconButton(
+            tooltip: js.timeCapsule,
+            icon: const Icon(Icons.history_toggle_off_rounded),
+            onPressed: () => context.push(AppRoutes.journalCapsule),
+          ),
           IconButton(
             icon: const Icon(Icons.settings_outlined),
             onPressed: () => _openSettings(js),
@@ -58,88 +73,169 @@ class _JournalHomeScreenState extends ConsumerState<JournalHomeScreen> {
               onPressed: () => context.push(AppRoutes.journalNew),
               child: const Icon(Icons.add, color: Colors.white),
             ),
-      body: state.isLoading && state.entries.isEmpty
-          ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
-          : state.entries.isEmpty
-              ? _EmptyState(js: js)
-              : Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppTheme.spacingXl,
-                        AppTheme.spacingSm,
-                        AppTheme.spacingXl,
-                        AppTheme.spacingSm,
-                      ),
-                      child: TextField(
-                        onChanged: (v) => setState(() => _search = v),
-                        decoration: InputDecoration(
-                          hintText: js.searchHint,
-                          prefixIcon: const Icon(Icons.search),
-                          filled: true,
-                          fillColor: isDark
-                              ? AppColors.journalSurfaceDark
-                              : AppColors.journalSurfaceLight,
-                          border: OutlineInputBorder(
-                            borderRadius:
-                                BorderRadius.circular(AppTheme.radiusLg),
-                            borderSide: BorderSide.none,
-                          ),
-                          contentPadding:
-                              const EdgeInsets.symmetric(vertical: 0),
-                        ),
-                      ),
-                    ),
-                    if (state.allTags.isNotEmpty)
-                      SizedBox(
-                        height: 44,
-                        child: ListView(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppTheme.spacingXl,
-                          ),
-                          children: [
-                            _TagChip(
-                              label: js.all,
-                              selected: _tagFilter == null,
-                              onTap: () => setState(() => _tagFilter = null),
+      body: SanadGlassBackground(
+        child: SafeArea(
+          child: state.isLoading && state.entries.isEmpty
+              ? const Center(
+                  child: CircularProgressIndicator(color: AppColors.primary),
+                )
+              : state.entries.isEmpty
+                  ? _EmptyState(js: js)
+                  : Column(
+                      children: [
+                        if (capsuleMatches.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              AppTheme.spacingXl,
+                              AppTheme.spacingSm,
+                              AppTheme.spacingXl,
+                              AppTheme.spacingSm,
                             ),
-                            ...state.allTags.map(
-                              (t) => _TagChip(
-                                label: '#$t',
-                                selected: _tagFilter == t,
-                                onTap: () => setState(
-                                  () => _tagFilter = _tagFilter == t ? null : t,
-                                ),
+                            child: GlassCard(
+                              onTap: () =>
+                                  context.push(AppRoutes.journalCapsule),
+                              padding: const EdgeInsets.all(AppTheme.spacingMd),
+                              borderRadius: 20,
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 44,
+                                    height: 44,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.journalAccent
+                                          .withValues(alpha: 0.16),
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    child: const Icon(
+                                      Icons.auto_awesome_rounded,
+                                      color: AppColors.journalAccent,
+                                      size: 22,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          js.capsuleBannerTitle,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color: isDark
+                                                ? Colors.white
+                                                : AppColors.textPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          formatTimeCapsuleAgo(
+                                            js,
+                                            now,
+                                            capsuleMatches.first.createdAt,
+                                          ),
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: AppColors.journalAccent,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Text(
+                                    js.openCapsule,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                    Expanded(
-                      child: ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppTheme.spacingXl,
-                          AppTheme.spacingMd,
-                          AppTheme.spacingXl,
-                          100,
-                        ),
-                        itemCount: filtered.length,
-                        itemBuilder: (context, i) {
-                          final entry = filtered[i];
-                          return JournalEntryCard(
-                            entry: entry,
-                            localeCode: lang.code,
-                            onTap: () => context.push(
-                              AppRoutes.journalNew,
-                              extra: entry,
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            AppTheme.spacingXl,
+                            AppTheme.spacingSm,
+                            AppTheme.spacingXl,
+                            AppTheme.spacingSm,
+                          ),
+                          child: TextField(
+                            onChanged: (v) => setState(() => _search = v),
+                            decoration: InputDecoration(
+                              hintText: js.searchHint,
+                              prefixIcon: const Icon(Icons.search),
+                              filled: true,
+                              fillColor: isDark
+                                  ? Colors.white.withValues(alpha: 0.07)
+                                  : Colors.white.withValues(alpha: 0.72),
+                              border: OutlineInputBorder(
+                                borderRadius:
+                                    BorderRadius.circular(AppTheme.radiusLg),
+                                borderSide: BorderSide.none,
+                              ),
+                              contentPadding:
+                                  const EdgeInsets.symmetric(vertical: 0),
                             ),
-                          );
-                        },
-                      ),
+                          ),
+                        ),
+                        if (state.allTags.isNotEmpty)
+                          SizedBox(
+                            height: 44,
+                            child: ListView(
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppTheme.spacingXl,
+                              ),
+                              children: [
+                                _TagChip(
+                                  label: js.all,
+                                  selected: _tagFilter == null,
+                                  onTap: () =>
+                                      setState(() => _tagFilter = null),
+                                ),
+                                ...state.allTags.map(
+                                  (t) => _TagChip(
+                                    label: '#$t',
+                                    selected: _tagFilter == t,
+                                    onTap: () => setState(
+                                      () => _tagFilter =
+                                          _tagFilter == t ? null : t,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        Expanded(
+                          child: ListView.builder(
+                            padding: const EdgeInsets.fromLTRB(
+                              AppTheme.spacingXl,
+                              AppTheme.spacingMd,
+                              AppTheme.spacingXl,
+                              100,
+                            ),
+                            itemCount: filtered.length,
+                            itemBuilder: (context, i) {
+                              final entry = filtered[i];
+                              return JournalEntryCard(
+                                entry: entry,
+                                localeCode: lang.code,
+                                onTap: () => context.push(
+                                  AppRoutes.journalNew,
+                                  extra: entry,
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+        ),
+      ),
     );
   }
 

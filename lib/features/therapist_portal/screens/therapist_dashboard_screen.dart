@@ -113,7 +113,8 @@ class _TherapistDashboardScreenState
                       if (state.hasUrgentAlerts) ...[
                         _buildSectionHeader(
                           context,
-                          title: '⚠️ ${strings.urgentAlerts}',
+                          title: strings.urgentAlerts,
+                          leadingIcon: Icons.warning_amber_rounded,
                           actionText: strings.viewAll,
                           onAction: () => context.push('/therapist/messages'),
                           isDark: isDark,
@@ -171,7 +172,8 @@ class _TherapistDashboardScreenState
                       if (state.hasWaitingUsers) ...[
                         _buildSectionHeader(
                           context,
-                          title: '🕐 ${strings.waitingQueue}',
+                          title: strings.waitingQueue,
+                          leadingIcon: Icons.schedule_rounded,
                           actionText: strings.viewAll,
                           onAction: () => context.push('/therapist/bookings'),
                           isDark: isDark,
@@ -404,24 +406,41 @@ class _TherapistDashboardScreenState
   Widget _buildSectionHeader(
     BuildContext context, {
     required String title,
+    IconData? leadingIcon,
     required String actionText,
     required VoidCallback onAction,
     required bool isDark,
     bool isUrgent = false,
   }) {
+    final titleColor = isUrgent
+        ? Colors.red
+        : (isDark ? Colors.white : AppColors.textPrimary);
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Flexible(
-          child: Text(
-            title,
-            overflow: TextOverflow.ellipsis,
-            maxLines: 1,
-            style: AppTypography.headingMedium.copyWith(
-              color: isUrgent
-                  ? Colors.red
-                  : (isDark ? Colors.white : AppColors.textPrimary),
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (leadingIcon != null) ...[
+                Icon(
+                  leadingIcon,
+                  size: 20,
+                  color: isUrgent ? Colors.red : AppColors.primary,
+                ),
+                const SizedBox(width: 8),
+              ],
+              Flexible(
+                child: Text(
+                  title,
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                  style: AppTypography.headingMedium.copyWith(
+                    color: titleColor,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
         GestureDetector(

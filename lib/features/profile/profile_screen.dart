@@ -33,6 +33,8 @@ import '../../core/services/app_version_gate.dart';
 import '../../core/services/sanad_sound_service.dart';
 import '../../core/theme/soft_glass_tokens.dart';
 import '../../core/widgets/sanad_glass_background.dart';
+import '../journal/providers/journal_lock_provider.dart';
+import '../journal/providers/journal_provider.dart';
 import '../therapist_chat/providers/therapist_chat_access_provider.dart';
 
 class ProfileScreen extends ConsumerWidget {
@@ -464,6 +466,11 @@ class ProfileScreen extends ConsumerWidget {
                   region: 'us-central1',
                 ).httpsCallable('deleteAccount');
                 await callable.call();
+                // Wipe device-only encrypted journal & PIN lock (Spec 006 FR-012).
+                try {
+                  await ref.read(journalProvider.notifier).clearAll();
+                  await ref.read(journalLockProvider.notifier).disableLock();
+                } catch (_) {}
                 // Sign out locally so the router redirects to login.
                 await ref.read(signOutAndCleanupProvider)();
                 if (dialogContext.mounted) Navigator.of(dialogContext).pop();

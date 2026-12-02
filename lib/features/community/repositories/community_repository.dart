@@ -101,6 +101,19 @@ class CommunityRepository {
     }
   }
 
+  /// Fetches a single community post by ID for notification deep-linking.
+  Future<Post?> getPostById(String postId) async {
+    if (postId.trim().isEmpty) return null;
+    try {
+      final doc = await _firestore.collection('posts').doc(postId).get();
+      if (!doc.exists) return null;
+      return Post.fromFirestore(doc);
+    } catch (e) {
+      debugPrint('Error fetching post $postId: $e');
+      return null;
+    }
+  }
+
   /// Creates a text-only community post from a regular member.
   Future<void> addPost(
     String content,

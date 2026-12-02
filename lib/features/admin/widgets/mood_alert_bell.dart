@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../../core/theme/app_colors.dart';
@@ -225,7 +226,6 @@ class _MoodAlertItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final iconColor = _colorForMood(alert.mood);
-    final emoji = MoodTypeExtension.emoji(alert.mood);
     final label = MoodTypeExtension.label(alert.mood);
     final timeAgo = _formatTimeAgo(alert.date);
     final displayName = alert.userName ?? 'مستخدم';
@@ -244,16 +244,17 @@ class _MoodAlertItem extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // Mood emoji in colored circle
+          // Glossy mood SVG icon in tinted container
           Container(
-            padding: const EdgeInsets.all(8),
+            padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
               color: iconColor.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(10),
             ),
-            child: Text(
-              emoji,
-              style: const TextStyle(fontSize: 16),
+            child: SvgPicture.asset(
+              MoodTypeExtension.svgAsset(alert.mood),
+              width: 22,
+              height: 22,
             ),
           ),
           const SizedBox(width: 12),

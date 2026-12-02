@@ -262,6 +262,7 @@ class FCMService {
         final apnsReady = await _waitForApnsToken();
         if (apnsReady) {
           await _messaging.subscribeToTopic('user_$userId');
+          await _messaging.subscribeToTopic('official_sanad_posts');
         } else {
           debugPrint(
             'FCM: Skipping topic subscription — APNS token not available',
@@ -287,6 +288,7 @@ class FCMService {
       if (!kIsWeb) {
         try {
           await _messaging.unsubscribeFromTopic('user_$previousUserId');
+          await _messaging.unsubscribeFromTopic('official_sanad_posts');
         } catch (e, st) {
           _logError('unregisterUser.unsubscribe_topic', e, st);
         }
@@ -518,7 +520,8 @@ class FCMService {
     final bookingId =
         data['bookingId'] as String? ?? data['booking_id'] as String?;
     final postId = data['postId'] as String? ?? data['post_id'] as String?;
-    final actionRoute = data['action_route'] as String?;
+    final actionRoute =
+        (data['action_route'] ?? data['route']) as String?;
 
     if (_navigatorKey?.currentState == null) {
       debugPrint('FCM Navigate Error: Navigator key not set');
@@ -538,10 +541,14 @@ class FCMService {
     try {
       final goRouter = GoRouter.of(context);
 
-      // If action_route is provided, use it directly
+      // If action_route (or route) is provided, use it directly
       if (actionRoute != null && actionRoute.isNotEmpty) {
         debugPrint('Navigating to action route: $actionRoute');
-        goRouter.push(actionRoute);
+        if (actionRoute == '/') {
+          goRouter.go('/');
+        } else {
+          goRouter.push(actionRoute);
+        }
         return;
       }
 
@@ -550,6 +557,26 @@ class FCMService {
       if (therapistRoute != null) {
         debugPrint('Navigating to therapist booking: $therapistRoute');
         goRouter.push(therapistRoute);
+        return;
+      }
+
+      // Community notifications (comments, reactions, official Sanad posts)
+      final communityRoute = communityNotificationRoute(data);
+      if (communityRoute != null) {
+        debugPrint('Navigating to community route: $communityRoute');
+        goRouter.push(communityRoute);
+        return;
+      }
+
+      // Monthly gamification notifications (badges, 10h challenge ready, wallet)
+      final gamificationRoute = gamificationNotificationRoute(data);
+      if (gamificationRoute != null) {
+        debugPrint('Navigating to gamification route: $gamificationRoute');
+        if (gamificationRoute == '/') {
+          goRouter.go('/');
+        } else {
+          goRouter.push(gamificationRoute);
+        }
         return;
       }
 
@@ -589,8 +616,11 @@ class FCMService {
           break;
 
         case 'community':
+        case 'community_comment':
+        case 'community_reaction':
+        case 'community_official_reply':
+        case 'official_sanad_post':
         case FCMNotificationType.communityPost:
-          // Navigate to community screen (no specific post detail route)
           debugPrint('Navigating to community');
           goRouter.go('/community');
           break;

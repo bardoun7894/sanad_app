@@ -47,22 +47,33 @@ class AppNotification {
 
   factory AppNotification.fromFirestore(DocumentSnapshot doc) {
     final data = doc.data() as Map<String, dynamic>;
+    final rawType = data['type']?.toString() ?? '';
     return AppNotification(
       id: doc.id,
       userId: data['user_id'] ?? '',
       title: data['title'] ?? '',
       body: data['body'] ?? '',
-      type: NotificationType.values.firstWhere(
-        (t) => t.name == data['type'],
-        orElse: () => NotificationType.system,
-      ),
+      type: _parseType(rawType),
       createdAt: (data['created_at'] as Timestamp?)?.toDate() ?? DateTime.now(),
       isRead: data['is_read'] ?? false,
-      data: data['data'] as Map<String, dynamic>?,
-      actionRoute: data['action_route'],
+      data: {
+        if (data['data'] is Map) ...Map<String, dynamic>.from(data['data'] as Map),
+        if (rawType.isNotEmpty) 'type': rawType,
+      },
+      actionRoute: (data['action_route'] ?? data['route'])?.toString(),
       pushFcm: data['push_fcm'] == true,
       titleEn: data['title_en'] as String?,
       bodyEn: data['body_en'] as String?,
+    );
+  }
+
+  static NotificationType _parseType(String rawType) {
+    if (rawType.startsWith('community_') || rawType == 'official_sanad_post') {
+      return NotificationType.community;
+    }
+    return NotificationType.values.firstWhere(
+      (t) => t.name == rawType,
+      orElse: () => NotificationType.system,
     );
   }
 
@@ -116,6 +127,28 @@ class AppNotification {
     if (actionRoute != null && actionRoute!.isNotEmpty) {
       return actionRoute!;
     }
+    if (data != null) {
+      final rawRoute = (data!['action_route'] ?? data!['route'])?.toString();
+      if (rawRoute != null && rawRoute.isNotEmpty) {
+        return rawRoute;
+      }
+      final rawType = data!['type']?.toString() ?? '';
+      if (rawType == 'monthly_badge') return '/badges';
+      if (rawType == 'challenge_ready') return '/';
+      if (rawType == 'challenge_reward' || rawType == 'wallet_reward') {
+        return '/wallet';
+      }
+      if (rawType.startsWith('community_') || rawType == 'official_sanad_post') {
+        final postId = (data!['post_id'] ?? data!['postId'])?.toString();
+        final isOfficial =
+            rawType == 'official_sanad_post' ||
+            rawType == 'community_official_post';
+        if (postId != null && postId.isNotEmpty) {
+          return '/community?postId=$postId${isOfficial ? '&tab=official' : ''}';
+        }
+        return isOfficial ? '/community?tab=official' : '/community';
+      }
+    }
     switch (type) {
       case NotificationType.booking:
         return '/bookings';
@@ -123,7 +156,10 @@ class AppNotification {
         final chatId = data?['chat_id'] ?? data?['chatId'];
         return chatId != null ? '/chat/therapist/$chatId' : '/chat';
       case NotificationType.community:
-        return '/community';
+        final postId = data?['post_id'] ?? data?['postId'];
+        return postId != null && postId.toString().isNotEmpty
+            ? '/community?postId=$postId'
+            : '/community';
       case NotificationType.mood:
         return '/mood-tracker';
       case NotificationType.therapist:

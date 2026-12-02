@@ -431,7 +431,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.community,
         name: 'community',
-        builder: (context, state) => const CommunityScreen(),
+        builder: (context, state) => CommunityScreen(
+          initialPostId: state.uri.queryParameters['postId'],
+          initialTab: state.uri.queryParameters['tab'],
+        ),
       ),
       GoRoute(
         path: AppRoutes.bookings,

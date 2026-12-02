@@ -84,6 +84,11 @@ class JournalNotifier extends StateNotifier<JournalState> {
     await _repository.delete(id);
     await load();
   }
+
+  Future<void> clearAll() async {
+    await _repository.clearAll();
+    state = const JournalState(entries: [], isLoading: false);
+  }
 }
 
 final journalProvider =
