@@ -43,6 +43,7 @@ class AppRoutes {
   // AI / Insights & Gamification / Reels routes
   static const String insights = '/insights';
   static const String badges = '/badges';
+  static const String wallet = '/wallet';
   static const String reels = '/reels';
   static const String adminPatientReports = '/admin/patients/reports';
 

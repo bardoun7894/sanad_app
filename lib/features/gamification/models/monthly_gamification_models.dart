@@ -373,6 +373,9 @@ class GamificationSummary {
   final String currentYearMonth;
   final int currentMonthCompleted;
   final int currentMonthTotalDays;
+  final int goldCoins;
+  final int currentMonthCoins;
+  final bool badgePublicVisible;
   final MonthlyBadgeTier equippedBadgeTier;
   final String? equippedBadgeMonth;
   final String? pendingCelebrationMonth;
@@ -386,6 +389,9 @@ class GamificationSummary {
     this.currentYearMonth = '',
     this.currentMonthCompleted = 0,
     this.currentMonthTotalDays = 30,
+    this.goldCoins = 0,
+    this.currentMonthCoins = 0,
+    this.badgePublicVisible = true,
     this.equippedBadgeTier = MonthlyBadgeTier.none,
     this.equippedBadgeMonth,
     this.pendingCelebrationMonth,
@@ -413,22 +419,34 @@ class GamificationSummary {
   factory GamificationSummary.fromMap(Map<String, dynamic> data) {
     final now = DateTime.now();
     final fallbackYm = MonthlyGamificationMath.formatYearMonth(now);
-    final ym = (data['current_year_month'] as String?) ?? fallbackYm;
+    final ym =
+        (data['current_year_month'] as String?) ??
+        (data['current_month'] as String?) ??
+        fallbackYm;
     final parts = ym.split('-');
     final y = parts.length == 2 ? int.tryParse(parts[0]) ?? now.year : now.year;
     final m =
         parts.length == 2 ? int.tryParse(parts[1]) ?? now.month : now.month;
     final defaultTotal = MonthlyGamificationMath.daysInMonth(y, m);
+    final totalCompleted =
+        (data['total_challenges_completed'] as num?)?.toInt() ??
+        (data['total_completed_all_time'] as num?)?.toInt() ??
+        0;
+    final monthTotal =
+        (data['current_month_total_days'] as num?)?.toInt() ??
+        (data['current_month_total'] as num?)?.toInt() ??
+        defaultTotal;
     return GamificationSummary(
       currentStreak: (data['current_streak'] as num?)?.toInt() ?? 0,
       longestStreak: (data['longest_streak'] as num?)?.toInt() ?? 0,
-      totalChallengesCompleted:
-          (data['total_challenges_completed'] as num?)?.toInt() ?? 0,
+      totalChallengesCompleted: totalCompleted,
       currentYearMonth: ym,
       currentMonthCompleted:
           (data['current_month_completed'] as num?)?.toInt() ?? 0,
-      currentMonthTotalDays:
-          (data['current_month_total_days'] as num?)?.toInt() ?? defaultTotal,
+      currentMonthTotalDays: monthTotal,
+      goldCoins: (data['gold_coins'] as num?)?.toInt() ?? 0,
+      currentMonthCoins: (data['current_month_coins'] as num?)?.toInt() ?? 0,
+      badgePublicVisible: (data['badge_public_visible'] as bool?) ?? true,
       equippedBadgeTier: MonthlyBadgeTier.fromWire(
         data['equipped_badge_tier'] as String?,
       ),
@@ -440,6 +458,49 @@ class GamificationSummary {
       lastCompletedDate: data['last_completed_date'] as String?,
     );
   }
+
+  GamificationSummary copyWith({
+    int? currentStreak,
+    int? longestStreak,
+    int? totalChallengesCompleted,
+    String? currentYearMonth,
+    int? currentMonthCompleted,
+    int? currentMonthTotalDays,
+    int? goldCoins,
+    int? currentMonthCoins,
+    bool? badgePublicVisible,
+    MonthlyBadgeTier? equippedBadgeTier,
+    String? equippedBadgeMonth,
+    String? pendingCelebrationMonth,
+    MonthlyBadgeTier? pendingCelebrationTier,
+    String? lastCompletedDate,
+  }) {
+    return GamificationSummary(
+      currentStreak: currentStreak ?? this.currentStreak,
+      longestStreak: longestStreak ?? this.longestStreak,
+      totalChallengesCompleted:
+          totalChallengesCompleted ?? this.totalChallengesCompleted,
+      currentYearMonth: currentYearMonth ?? this.currentYearMonth,
+      currentMonthCompleted:
+          currentMonthCompleted ?? this.currentMonthCompleted,
+      currentMonthTotalDays:
+          currentMonthTotalDays ?? this.currentMonthTotalDays,
+      goldCoins: goldCoins ?? this.goldCoins,
+      currentMonthCoins: currentMonthCoins ?? this.currentMonthCoins,
+      badgePublicVisible: badgePublicVisible ?? this.badgePublicVisible,
+      equippedBadgeTier: equippedBadgeTier ?? this.equippedBadgeTier,
+      equippedBadgeMonth: equippedBadgeMonth ?? this.equippedBadgeMonth,
+      pendingCelebrationMonth:
+          pendingCelebrationMonth ?? this.pendingCelebrationMonth,
+      pendingCelebrationTier:
+          pendingCelebrationTier ?? this.pendingCelebrationTier,
+      lastCompletedDate: lastCompletedDate ?? this.lastCompletedDate,
+    );
+  }
+
+  /// Badge tier to attach to public posts/comments (respects user privacy toggle).
+  MonthlyBadgeTier get publicBadgeTier =>
+      badgePublicVisible ? equippedBadgeTier : MonthlyBadgeTier.none;
 
   bool get hasPendingCelebration =>
       pendingCelebrationMonth != null &&
@@ -457,3 +518,58 @@ class GamificationSummary {
         currentMonthTotalDays,
       );
 }
+
+/// Ledger entry in `users/{uid}/wallet_transactions/{txId}` for Sanad Gold Coins.
+class WalletTransaction {
+  final String id;
+  final String type;
+  final int amount;
+  final String dateKey;
+  final String yearMonth;
+  final String challengeId;
+  final String titleAr;
+  final String titleEn;
+  final int balanceAfter;
+  final DateTime? createdAt;
+
+  const WalletTransaction({
+    required this.id,
+    this.type = 'challenge_reward',
+    required this.amount,
+    this.dateKey = '',
+    this.yearMonth = '',
+    this.challengeId = '',
+    this.titleAr = 'مكافأة إنجاز التحدي اليومي',
+    this.titleEn = 'Daily Challenge Reward',
+    this.balanceAfter = 0,
+    this.createdAt,
+  });
+
+  factory WalletTransaction.fromFirestore(DocumentSnapshot doc) {
+    final data = (doc.data() as Map<String, dynamic>?) ?? const {};
+    return WalletTransaction.fromMap(data, fallbackId: doc.id);
+  }
+
+  factory WalletTransaction.fromMap(
+    Map<String, dynamic> data, {
+    required String fallbackId,
+  }) {
+    return WalletTransaction(
+      id: fallbackId,
+      type: (data['type'] as String?) ?? 'challenge_reward',
+      amount: (data['amount'] as num?)?.toInt() ?? 0,
+      dateKey: (data['date_key'] as String?) ?? fallbackId,
+      yearMonth: (data['year_month'] as String?) ?? '',
+      challengeId: (data['challenge_id'] as String?) ?? '',
+      titleAr:
+          (data['title_ar'] as String?) ?? 'مكافأة إنجاز التحدي اليومي',
+      titleEn: (data['title_en'] as String?) ?? 'Daily Challenge Reward',
+      balanceAfter: (data['balance_after'] as num?)?.toInt() ?? 0,
+      createdAt: _parseTimestamp(data['created_at']),
+    );
+  }
+
+  String localizedTitle({required bool isArabic}) =>
+      isArabic ? titleAr : titleEn;
+}
+

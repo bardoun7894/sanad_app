@@ -157,6 +157,12 @@ service cloud.firestore {
         allow write: if isAdmin();
       }
 
+      // Sanad Gold Coin Wallet Ledger (Spec 008 v2 — server-authoritative coins)
+      match /wallet_transactions/{txId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow write: if isAdmin();
+      }
+
       // Clinical Notes Subcollection — staff-private. Written by admins and
       // the patient's assigned therapist; intentionally NOT readable by the
       // patient (owner) themselves. Notes are immutable (no update); the

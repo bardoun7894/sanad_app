@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../../core/services/sanad_sound_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -96,7 +97,9 @@ class _ReelsPlayerScreenState extends ConsumerState<ReelsPlayerScreen>
 
   void _trackViewAndLike(ReelItem reel) {
     ref.read(likedReelsProvider.notifier).ensureLoaded(reel.id);
-    if (_countedViews.add(reel.id) && widget.reelsOverride == null) {
+    if (_countedViews.add(reel.id) &&
+        widget.reelsOverride == null &&
+        !reel.id.startsWith('yt_')) {
       ref.read(reelsRepositoryProvider).incrementViews(reel.id);
     }
   }
@@ -195,6 +198,7 @@ class _ReelsPlayerScreenState extends ConsumerState<ReelsPlayerScreen>
               return _ReelPage(
                 reel: reels[index],
                 index: index,
+                isActive: index == _currentPage,
                 pool: _pool!,
                 isAr: isAr,
               );
@@ -248,12 +252,14 @@ class _ReelsPlayerScreenState extends ConsumerState<ReelsPlayerScreen>
 class _ReelPage extends ConsumerStatefulWidget {
   final ReelItem reel;
   final int index;
+  final bool isActive;
   final ReelPlayerPool pool;
   final bool isAr;
 
   const _ReelPage({
     required this.reel,
     required this.index,
+    required this.isActive,
     required this.pool,
     required this.isAr,
   });
@@ -264,6 +270,8 @@ class _ReelPage extends ConsumerStatefulWidget {
 
 class _ReelPageState extends ConsumerState<_ReelPage> {
   bool _captionExpanded = false;
+  final GlobalKey<_YouTubeShortSurfaceState> _ytKey =
+      GlobalKey<_YouTubeShortSurfaceState>();
 
   @override
   Widget build(BuildContext context) {
@@ -274,7 +282,9 @@ class _ReelPageState extends ConsumerState<_ReelPage> {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
-        if (!widget.reel.isYouTubeShort) {
+        if (widget.reel.isYouTubeShort) {
+          _ytKey.currentState?.togglePlayPause();
+        } else {
           widget.pool.togglePlayPause();
         }
       },
@@ -283,7 +293,16 @@ class _ReelPageState extends ConsumerState<_ReelPage> {
         children: [
           // Media surface
           if (widget.reel.isYouTubeShort)
-            _YouTubeShortSurface(reel: widget.reel, isAr: widget.isAr)
+            ListenableBuilder(
+              listenable: widget.pool,
+              builder: (_, _) => _YouTubeShortSurface(
+                key: _ytKey,
+                reel: widget.reel,
+                isAr: widget.isAr,
+                isActive: widget.isActive,
+                isMuted: widget.pool.isMuted,
+              ),
+            )
           else
             ListenableBuilder(
               listenable: widget.pool,
@@ -464,8 +483,16 @@ class _ReelPageState extends ConsumerState<_ReelPage> {
 class _YouTubeShortSurface extends StatefulWidget {
   final ReelItem reel;
   final bool isAr;
+  final bool isActive;
+  final bool isMuted;
 
-  const _YouTubeShortSurface({required this.reel, required this.isAr});
+  const _YouTubeShortSurface({
+    super.key,
+    required this.reel,
+    required this.isAr,
+    required this.isActive,
+    required this.isMuted,
+  });
 
   @override
   State<_YouTubeShortSurface> createState() => _YouTubeShortSurfaceState();
@@ -473,35 +500,140 @@ class _YouTubeShortSurface extends StatefulWidget {
 
 class _YouTubeShortSurfaceState extends State<_YouTubeShortSurface> {
   WebViewController? _webController;
+  bool _isPaused = false;
+  bool _isLoaded = false;
 
   @override
   void initState() {
     super.initState();
-    final id = widget.reel.youtubeVideoId;
-    if (!kIsWeb && id != null) {
-      try {
-        _webController = WebViewController()
-          ..setJavaScriptMode(JavaScriptMode.unrestricted)
-          ..setBackgroundColor(const Color(0xFF071318))
-          ..loadRequest(
-            Uri.parse(
-              'https://www.youtube.com/embed/$id?playsinline=1&rel=0&modestbranding=1',
-            ),
-          );
-      } catch (_) {
-        _webController = null;
-      }
+    if (widget.isActive) {
+      _initWebView();
     }
   }
 
   @override
+  void didUpdateWidget(covariant _YouTubeShortSurface oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isActive && !oldWidget.isActive) {
+      if (_webController == null) {
+        _initWebView();
+      } else {
+        _isPaused = false;
+        _sendPlayerCommand('playVideo');
+      }
+    } else if (!widget.isActive && oldWidget.isActive) {
+      _sendPlayerCommand('pauseVideo');
+    }
+
+    if (widget.isMuted != oldWidget.isMuted) {
+      _sendPlayerCommand(widget.isMuted ? 'mute' : 'unMute');
+    }
+  }
+
+  void _initWebView() {
+    final id = widget.reel.youtubeVideoId;
+    if (kIsWeb || id == null) return;
+    try {
+      final controller = WebViewController()
+        ..setJavaScriptMode(JavaScriptMode.unrestricted)
+        ..setBackgroundColor(const Color(0xFF071318))
+        ..setNavigationDelegate(
+          NavigationDelegate(
+            onPageFinished: (_) {
+              if (!mounted) return;
+              setState(() => _isLoaded = true);
+              if (widget.isMuted) {
+                _sendPlayerCommand('mute');
+              }
+            },
+          ),
+        );
+
+      final platform = controller.platform;
+      if (platform is AndroidWebViewController) {
+        platform.setMediaPlaybackRequiresUserGesture(false);
+      }
+
+      final muteParam = widget.isMuted ? 1 : 0;
+      final html = '''
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<style>
+  html, body { margin:0; padding:0; width:100%; height:100%; background:#071318; overflow:hidden; }
+  iframe { position:fixed; inset:0; width:100%; height:100%; border:0; }
+</style>
+</head>
+<body>
+  <iframe id="ytplayer"
+    src="https://www.youtube.com/embed/$id?autoplay=1&playsinline=1&mute=$muteParam&loop=1&playlist=$id&controls=0&modestbranding=1&rel=0&iv_load_policy=3&enablejsapi=1"
+    allow="autoplay; encrypted-media; picture-in-picture"
+    allowfullscreen>
+  </iframe>
+</body>
+</html>
+''';
+      controller.loadHtmlString(html, baseUrl: 'https://www.youtube.com');
+      _webController = controller;
+    } catch (_) {
+      _webController = null;
+    }
+  }
+
+  void _sendPlayerCommand(String func) {
+    final ctrl = _webController;
+    if (ctrl == null) return;
+    ctrl
+        .runJavaScript(
+          'document.getElementById("ytplayer")?.contentWindow?.postMessage('
+          '\'{"event":"command","func":"$func","args":""}\', "*");',
+        )
+        .catchError((_) {});
+  }
+
+  void togglePlayPause() {
+    if (_webController == null) return;
+    setState(() => _isPaused = !_isPaused);
+    _sendPlayerCommand(_isPaused ? 'pauseVideo' : 'playVideo');
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (_webController != null) {
-      return Center(
-        child: AspectRatio(
-          aspectRatio: 9 / 16,
-          child: WebViewWidget(controller: _webController!),
-        ),
+    if (_webController != null && widget.isActive) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          _PosterBackdrop(reel: widget.reel),
+          // IgnorePointer lets Flutter's vertical PageView handle smooth
+          // TikTok-style swipes without the WebView eating drag gestures.
+          IgnorePointer(
+            child: AnimatedOpacity(
+              opacity: _isLoaded ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 220),
+              child: WebViewWidget(controller: _webController!),
+            ),
+          ),
+          if (_isPaused)
+            Center(
+              child: Container(
+                width: 68,
+                height: 68,
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.46),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.65),
+                  ),
+                ),
+                child: const Icon(
+                  Icons.play_arrow_rounded,
+                  color: Colors.white,
+                  size: 38,
+                ),
+              ),
+            ),
+        ],
       );
     }
 
@@ -509,26 +641,30 @@ class _YouTubeShortSurfaceState extends State<_YouTubeShortSurface> {
       fit: StackFit.expand,
       children: [
         _PosterBackdrop(reel: widget.reel),
-        Center(
-          child: ElevatedButton.icon(
-            onPressed: () {
-              final uri = Uri.tryParse(widget.reel.videoUrl);
-              if (uri != null) {
-                launchUrl(uri, mode: LaunchMode.externalApplication);
-              }
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(999),
+        if (kIsWeb || _webController == null)
+          Center(
+            child: ElevatedButton.icon(
+              onPressed: () {
+                final uri = Uri.tryParse(widget.reel.videoUrl);
+                if (uri != null) {
+                  launchUrl(uri, mode: LaunchMode.externalApplication);
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 12,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999),
+                ),
               ),
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: Text(widget.isAr ? 'تشغيل المقطع' : 'Play Clip'),
             ),
-            icon: const Icon(Icons.play_arrow_rounded),
-            label: Text(widget.isAr ? 'تشغيل المقطع' : 'Play Clip'),
           ),
-        ),
       ],
     );
   }

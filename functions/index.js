@@ -3807,6 +3807,7 @@ const monthlyGamificationHandlers = createMonthlyGamificationHandlers(db);
 exports.startDailyChallenge = monthlyGamificationHandlers.startDailyChallenge;
 exports.completeDailyChallenge = monthlyGamificationHandlers.completeDailyChallenge;
 exports.equipMonthlyBadge = monthlyGamificationHandlers.equipMonthlyBadge;
+exports.setBadgeVisibility = monthlyGamificationHandlers.setBadgeVisibility;
 exports.markBadgeCelebrated = monthlyGamificationHandlers.markBadgeCelebrated;
 exports.evaluateMonthlyBadges = monthlyGamificationHandlers.evaluateMonthlyBadges;
 exports.sendChallengeReadyNotifications =

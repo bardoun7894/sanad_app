@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../core/utils/file_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import '../../../core/services/sanad_sound_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_shadows.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soft_glass_tokens.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../engagement/widgets/streak_badge.dart';
 import '../../gamification/models/monthly_gamification_models.dart';
@@ -20,6 +23,7 @@ class GreetingHeader extends ConsumerWidget {
   final int notificationCount;
   final VoidCallback? onNotificationTap;
   final VoidCallback? onJournalTap;
+  final VoidCallback? onReelsTap;
   final VoidCallback? onAvatarTap;
   final bool isPremium;
   final SubscriptionTier subscriptionTier;
@@ -31,6 +35,7 @@ class GreetingHeader extends ConsumerWidget {
     this.notificationCount = 0,
     this.onNotificationTap,
     this.onJournalTap,
+    this.onReelsTap,
     this.onAvatarTap,
     this.isPremium = false,
     this.subscriptionTier = SubscriptionTier.free,
@@ -53,6 +58,7 @@ class GreetingHeader extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final s = ref.watch(stringsProvider);
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
     final greeting = _getTimeBasedGreeting(s);
 
     return Padding(
@@ -76,20 +82,23 @@ class GreetingHeader extends ConsumerWidget {
                     isPremium: isPremium,
                     subscriptionTier: subscriptionTier,
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
-                            Text(
-                              greeting,
-                              style: AppTypography.caption.copyWith(
-                                color: AppColors.textMuted,
+                            Flexible(
+                              child: Text(
+                                greeting,
+                                style: AppTypography.caption.copyWith(
+                                  color: AppColors.textMuted,
+                                ),
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 6),
                             const StreakIndicator(),
                           ],
                         ),
@@ -111,14 +120,37 @@ class GreetingHeader extends ConsumerWidget {
             ),
           ),
 
-          const SizedBox(width: 12),
-
-          // Journal ("مذكرتي") button — left of the bell
-          _CircleIconButton(
-            icon: Icons.sticky_note_2_sharp,
-            onTap: onJournalTap,
-          ),
           const SizedBox(width: 8),
+
+          // Sanad Reels button — beside Journal ("مذكرتي")
+          if (onReelsTap != null) ...[
+            _SvgCircleButton(
+              svgAsset: 'assets/icons/soft_glass/header_reels.svg',
+              tooltip: isAr ? 'سند ريلز' : 'Sanad Reels',
+              accentColor: const Color(0xFF0D9488),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                ref.read(sanadSoundServiceProvider).play(SanadSoundCue.tap);
+                onReelsTap!();
+              },
+            ),
+            const SizedBox(width: 6),
+          ],
+
+          // Journal ("مذكرتي") button — distinctive bespoke notebook SVG
+          _SvgCircleButton(
+            svgAsset: 'assets/icons/soft_glass/header_journal.svg',
+            tooltip: isAr ? 'مذكرتي' : 'My Journal',
+            accentColor: const Color(0xFFF59E0B),
+            onTap: onJournalTap == null
+                ? null
+                : () {
+                    HapticFeedback.selectionClick();
+                    ref.read(sanadSoundServiceProvider).play(SanadSoundCue.tap);
+                    onJournalTap!();
+                  },
+          ),
+          const SizedBox(width: 6),
 
           // Notification button
           _NotificationButton(
@@ -131,38 +163,60 @@ class GreetingHeader extends ConsumerWidget {
   }
 }
 
-/// Reusable circular white icon button matching [_NotificationButton]'s shell
-/// (no badge). Used for the journal entry point in the header.
-class _CircleIconButton extends StatelessWidget {
-  final IconData icon;
+/// Frosted circular header button displaying a crisp bespoke SVG icon.
+class _SvgCircleButton extends StatelessWidget {
+  final String svgAsset;
+  final String tooltip;
+  final Color accentColor;
   final VoidCallback? onTap;
 
-  const _CircleIconButton({required this.icon, this.onTap});
+  const _SvgCircleButton({
+    required this.svgAsset,
+    required this.tooltip,
+    required this.accentColor,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = SoftGlassTokens.of(context);
 
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
-          shape: BoxShape.circle,
-          boxShadow: AppShadows.soft,
-          border: Border.all(
-            color: isDark
-                ? Colors.white10
-                : Colors.black.withValues(alpha: 0.05),
-          ),
-        ),
-        child: Center(
-          child: Icon(
-            icon,
-            size: 24,
-            color: isDark ? AppColors.textMuted : AppColors.textSecondary,
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.09)
+                  : Colors.white.withValues(alpha: 0.94),
+              shape: BoxShape.circle,
+              boxShadow: AppShadows.soft,
+              border: Border.all(
+                color: isDark
+                    ? accentColor.withValues(alpha: 0.42)
+                    : accentColor.withValues(alpha: 0.30),
+                width: 1.3,
+              ),
+            ),
+            child: Center(
+              child: SvgPicture.asset(
+                svgAsset,
+                width: 24,
+                height: 24,
+                placeholderBuilder: (_) => Icon(
+                  Icons.auto_stories_rounded,
+                  size: 20,
+                  color: tokens.tealPrimary,
+                ),
+              ),
+            ),
           ),
         ),
       ),

@@ -286,7 +286,7 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
     );
 
     final activeIndex = state.activeTab == CommunityFeedTab.official ? 1 : 0;
-    final peopleTabLabel = isArabic ? 'الناس' : 'People';
+    final peopleTabLabel = isArabic ? 'مشاركات الأعضاء' : 'Members';
     final officialTabLabel = isAppleCoachingBuild
         ? (isArabic ? 'من سند لايف كوتش' : 'From Sanad Coach')
         : (isArabic ? 'من سند ثيرابي' : 'From Sanad Therapy');

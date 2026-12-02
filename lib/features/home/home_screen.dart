@@ -373,6 +373,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 notificationCount: notificationCount,
                 onNotificationTap: () => context.push(AppRoutes.notifications),
                 onJournalTap: () => context.push(AppRoutes.journal),
+                onReelsTap: () => context.push(AppRoutes.reels),
                 onAvatarTap: () => context.push(AppRoutes.profile),
                 isPremium: isPremium,
                 subscriptionTier: ref.watch(subscriptionTierProvider),

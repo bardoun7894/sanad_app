@@ -71,6 +71,7 @@ import '../features/notifications/notification_screen.dart';
 import '../features/splash/splash_screen.dart';
 import '../features/insights/insights_screen.dart';
 import '../features/gamification/screens/badge_cabinet_screen.dart';
+import '../features/gamification/screens/sanad_wallet_screen.dart';
 import '../features/reels/screens/reels_player_screen.dart';
 import '../features/common/screens/maintenance_screen.dart';
 import '../core/providers/system_settings_provider.dart';
@@ -654,6 +655,11 @@ final userRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.badges,
         name: 'badges',
         builder: (context, state) => const BadgeCabinetScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.wallet,
+        name: 'wallet',
+        builder: (context, state) => const SanadWalletScreen(),
       ),
       GoRoute(
         path: AppRoutes.reels,

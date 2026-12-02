@@ -256,7 +256,7 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
       final badgeTier = _ref
           .read(monthlyGamificationProvider)
           .summary
-          .equippedBadgeTier;
+          .publicBadgeTier;
 
       await _repository.addPost(
         content,
@@ -344,7 +344,7 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
     final badgeTier = _ref
         .read(monthlyGamificationProvider)
         .summary
-        .equippedBadgeTier;
+        .publicBadgeTier;
     final tempId =
         'tmp_${user.uid}_${DateTime.now().microsecondsSinceEpoch}';
     final optimisticComment = Comment(

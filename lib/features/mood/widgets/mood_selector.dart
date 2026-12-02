@@ -79,7 +79,7 @@ class MoodSelector extends ConsumerWidget {
                     mood: mood,
                     isSelected: selectedMood == mood.type,
                     onTap: () {
-                      HapticFeedback.lightImpact();
+                      HapticFeedback.mediumImpact();
                       ref
                           .read(sanadSoundServiceProvider)
                           .play(SanadSoundCue.tap);
@@ -145,6 +145,7 @@ class _MoodItemState extends State<_MoodItem>
     with SingleTickerProviderStateMixin {
   late AnimationController _controller;
   late Animation<double> _scaleAnimation;
+  bool _isPressed = false;
 
   @override
   void initState() {
@@ -155,18 +156,23 @@ class _MoodItemState extends State<_MoodItem>
     );
     _scaleAnimation = Tween<double>(
       begin: 1.0,
-      end: 1.12,
-    ).animate(CurvedAnimation(parent: _controller, curve: SanadMotion.calmOut));
+      end: 1.16,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutBack));
   }
 
   @override
   void didUpdateWidget(_MoodItem oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.isSelected && !oldWidget.isSelected) {
-      _controller.forward().then((_) {
-        if (mounted) _controller.reverse();
-      });
+      _playPop();
     }
+  }
+
+  void _playPop() {
+    if (!mounted) return;
+    _controller.forward(from: 0.0).then((_) {
+      if (mounted) _controller.reverse();
+    });
   }
 
   @override
@@ -182,73 +188,96 @@ class _MoodItemState extends State<_MoodItem>
     final reduce = SanadMotion.reduceMotion(context);
 
     return GestureDetector(
-      onTap: widget.onTap,
-      child: AnimatedBuilder(
-        animation: _scaleAnimation,
-        builder: (context, child) {
-          return Transform.scale(
-            scale: (!reduce && widget.isSelected)
-                ? _scaleAnimation.value
-                : 1.0,
-            child: child,
-          );
-        },
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AnimatedContainer(
-              duration: reduce ? Duration.zero : SanadMotion.micro,
-              curve: SanadMotion.calmOut,
-              width: 50,
-              height: 50,
-              decoration: BoxDecoration(
-                color: isDark
-                    ? widget.mood.backgroundColor.withValues(alpha: 0.25)
-                    : widget.mood.backgroundColor.withValues(alpha: 0.85),
-                shape: BoxShape.circle,
-                border: Border.all(
+      onTapDown: (_) {
+        if (!reduce) setState(() => _isPressed = true);
+      },
+      onTapCancel: () {
+        if (_isPressed) setState(() => _isPressed = false);
+      },
+      onTapUp: (_) {
+        if (_isPressed) setState(() => _isPressed = false);
+      },
+      onTap: () {
+        if (!reduce) _playPop();
+        widget.onTap();
+      },
+      child: AnimatedScale(
+        scale: _isPressed ? 0.90 : 1.0,
+        duration: reduce ? Duration.zero : SanadMotion.micro,
+        curve: SanadMotion.calmOut,
+        child: AnimatedBuilder(
+          animation: _scaleAnimation,
+          builder: (context, child) {
+            return Transform.scale(
+              scale: !reduce ? _scaleAnimation.value : 1.0,
+              child: child,
+            );
+          },
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedContainer(
+                duration: reduce ? Duration.zero : SanadMotion.micro,
+                curve: SanadMotion.calmOut,
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? widget.mood.backgroundColor.withValues(alpha: 0.34)
+                      : Colors.white.withValues(alpha: 0.92),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: widget.isSelected
+                        ? tokens.tealPrimary
+                        : (isDark
+                              ? widget.mood.backgroundColor.withValues(
+                                  alpha: 0.55,
+                                )
+                              : Colors.white),
+                    width: widget.isSelected ? 2.6 : 1.6,
+                  ),
+                  boxShadow: widget.isSelected
+                      ? [
+                          BoxShadow(
+                            color: tokens.tealPrimary.withValues(alpha: 0.34),
+                            blurRadius: 14,
+                            offset: const Offset(0, 5),
+                          ),
+                        ]
+                      : [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: isDark ? 0.25 : 0.08,
+                            ),
+                            blurRadius: 10,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                ),
+                child: Center(
+                  child: SvgPicture.asset(
+                    widget.mood.svgAsset,
+                    width: 40,
+                    height: 40,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                widget.mood.label,
+                style: AppTypography.labelSmall.copyWith(
                   color: widget.isSelected
-                      ? tokens.tealPrimary
-                      : tokens.glassBorder,
-                  width: widget.isSelected ? 2.2 : 1.1,
-                ),
-                boxShadow: widget.isSelected
-                    ? [
-                        BoxShadow(
-                          color: tokens.tealPrimary.withValues(alpha: 0.28),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
-                        ),
-                      ]
-                    : [
-                        BoxShadow(
-                          color: tokens.glassShadow,
-                          blurRadius: 8,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-              ),
-              child: Center(
-                child: SvgPicture.asset(
-                  widget.mood.svgAsset,
-                  width: 30,
-                  height: 30,
+                      ? (isDark ? Colors.white : AppColors.textPrimary)
+                      : (isDark
+                            ? Colors.white70
+                            : AppColors.textPrimary.withValues(alpha: 0.78)),
+                  fontWeight: widget.isSelected
+                      ? FontWeight.w800
+                      : FontWeight.w600,
                 ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              widget.mood.label,
-              style: AppTypography.labelSmall.copyWith(
-                color: widget.isSelected
-                    ? (isDark ? Colors.white : AppColors.textPrimary)
-                    : AppColors.textMuted,
-                fontWeight: widget.isSelected
-                    ? FontWeight.w700
-                    : FontWeight.w500,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

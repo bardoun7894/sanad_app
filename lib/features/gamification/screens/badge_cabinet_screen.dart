@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/l10n/arabic_plurals.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../../core/services/sanad_sound_service.dart';
@@ -9,6 +10,7 @@ import '../../../core/theme/sanad_motion.dart';
 import '../../../core/theme/soft_glass_tokens.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/sanad_glass_background.dart';
+import '../../../routes/app_routes.dart';
 import '../models/monthly_gamification_models.dart';
 import '../providers/monthly_gamification_provider.dart';
 import '../widgets/monthly_celebration_modal.dart';
@@ -222,6 +224,67 @@ class BadgeCabinetScreen extends ConsumerWidget {
                   ),
                 ),
               ),
+              const SizedBox(height: 14),
+
+              // 1b. Sanad Gold Coins Wallet Banner
+              SanadStaggeredEntrance(
+                index: 1,
+                child: GlassCard(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  borderColor: const Color(0xFFF59E0B).withValues(alpha: 0.55),
+                  onTap: () {
+                    ref.read(sanadSoundServiceProvider).play(SanadSoundCue.tap);
+                    context.push(AppRoutes.wallet);
+                  },
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 48,
+                        height: 48,
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: const Color(0xFFF59E0B).withValues(alpha: 0.16),
+                        ),
+                        child: SvgPicture.asset(
+                          'assets/icons/soft_glass/sanad_wallet_stack.svg',
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              isArabic ? 'محفظة سند الذهبية' : 'Sanad Gold Wallet',
+                              style: AppTypography.labelLarge.copyWith(
+                                color: primaryText,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              isArabic
+                                  ? 'رصيدك: ${summary.goldCoins} عملة ذهبية — اضغط لعرض السجل والمزايا'
+                                  : 'Balance: ${summary.goldCoins} gold coins — Tap for history & perks',
+                              style: AppTypography.caption.copyWith(
+                                color: secondaryText,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        color: Color(0xFFD97706),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               const SizedBox(height: 18),
 
               // 2. Three Official Monthly Badge Tiers
@@ -347,6 +410,75 @@ class BadgeCabinetScreen extends ConsumerWidget {
                     completedDays: completedDays,
                     todayDay: DateTime.now().day,
                   ),
+                ),
+              ),
+              const SizedBox(height: 20),
+
+              // 4b. Badge Public Visibility Toggle
+              GlassCard(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: tokens.tealPrimary.withValues(alpha: 0.14),
+                      ),
+                      child: Icon(
+                        summary.badgePublicVisible
+                            ? Icons.visibility_rounded
+                            : Icons.visibility_off_rounded,
+                        color: tokens.tealPrimary,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isArabic
+                                ? 'إظهار الوسام للمستخدمين الآخرين'
+                                : 'Show Badge Publicly',
+                            style: AppTypography.labelMedium.copyWith(
+                              color: primaryText,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            isArabic
+                                ? 'عند التفعيل يظهر وسامك بجانب اسمك في المجتمع والتعليقات'
+                                : 'When enabled, your badge appears next to your name in Community',
+                            style: AppTypography.caption.copyWith(
+                              color: secondaryText,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Switch.adaptive(
+                      value: summary.badgePublicVisible,
+                      activeTrackColor: tokens.tealPrimary,
+                      onChanged: state.isBusy
+                          ? null
+                          : (visible) async {
+                              ref
+                                  .read(sanadSoundServiceProvider)
+                                  .play(SanadSoundCue.tap);
+                              await ref
+                                  .read(monthlyGamificationProvider.notifier)
+                                  .setBadgePublicVisibility(visible);
+                            },
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 20),

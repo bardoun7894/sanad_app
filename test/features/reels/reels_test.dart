@@ -5,6 +5,7 @@ import 'package:sanad_app/core/theme/soft_glass_tokens.dart';
 import 'package:sanad_app/features/reels/controllers/reel_player_pool.dart';
 import 'package:sanad_app/features/reels/models/reel_item.dart';
 import 'package:sanad_app/features/reels/screens/reels_player_screen.dart';
+import 'package:sanad_app/features/reels/services/youtube_shorts_feed_service.dart';
 import 'package:sanad_app/features/reels/widgets/home_reels_strip.dart';
 
 void main() {
@@ -153,6 +154,76 @@ void main() {
       expect(find.text('أنهيت مقاطع اليوم بهدوء'), findsOneWidget);
       await tester.tap(find.text('الانتقال إلى تمارين الاسترخاء'));
       expect(openedExercises, isTrue);
+    });
+  });
+
+  group('YouTubeShortsFeedService (Channel UUSH Feed)', () {
+    const sampleAtomXml = '''<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <title>Short videos</title>
+ <entry>
+  <id>yt:video:RKl28WPX3Cs</id>
+  <yt:videoId>RKl28WPX3Cs</yt:videoId>
+  <title>نفس هادئ &amp; طمأنينة في دقيقة</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/RKl28WPX3Cs"/>
+  <published>2026-12-01T10:00:00+00:00</published>
+  <media:group>
+   <media:thumbnail url="https://i2.ytimg.com/vi/RKl28WPX3Cs/hqdefault.jpg" width="480" height="360"/>
+   <media:description>تمرين سريع لتهدئة القلق اليومي</media:description>
+  </media:group>
+ </entry>
+</feed>''';
+
+    test('parses YouTube Shorts Atom feed XML into ReelItem entries', () {
+      final parsed = YouTubeShortsFeedService.parseYouTubeShortsAtomXml(
+        sampleAtomXml,
+      );
+      expect(parsed, hasLength(1));
+      final reel = parsed.first;
+      expect(reel.id, 'yt_RKl28WPX3Cs');
+      expect(reel.sourceType, ReelSourceType.youtubeShort);
+      expect(reel.videoUrl, 'https://www.youtube.com/shorts/RKl28WPX3Cs');
+      expect(reel.title, 'نفس هادئ & طمأنينة في دقيقة');
+      expect(reel.caption, 'تمرين سريع لتهدئة القلق اليومي');
+      expect(
+        reel.thumbnailUrl,
+        'https://i2.ytimg.com/vi/RKl28WPX3Cs/hqdefault.jpg',
+      );
+    });
+
+    test('mergeReels deduplicates YouTube video IDs already in Firestore', () {
+      final firestoreReels = [
+        ReelItem(
+          id: 'fs_1',
+          title: 'Firestore Custom Title',
+          videoUrl: 'https://www.youtube.com/shorts/RKl28WPX3Cs',
+          sourceType: ReelSourceType.youtubeShort,
+          createdAt: DateTime(2026, 12, 1),
+        ),
+      ];
+      final youtubeReels = [
+        ReelItem(
+          id: 'yt_RKl28WPX3Cs',
+          title: 'Duplicate From YouTube',
+          videoUrl: 'https://www.youtube.com/shorts/RKl28WPX3Cs',
+          sourceType: ReelSourceType.youtubeShort,
+          createdAt: DateTime(2026, 12, 1),
+        ),
+        ReelItem(
+          id: 'yt_ABC12345678',
+          title: 'Brand New Short',
+          videoUrl: 'https://www.youtube.com/shorts/ABC12345678',
+          sourceType: ReelSourceType.youtubeShort,
+          createdAt: DateTime(2026, 12, 2),
+        ),
+      ];
+
+      final merged = YouTubeShortsFeedService.mergeReels(
+        firestoreReels: firestoreReels,
+        youtubeShorts: youtubeReels,
+      );
+      expect(merged, hasLength(2));
+      expect(merged.map((r) => r.id).toList(), ['fs_1', 'yt_ABC12345678']);
     });
   });
 }

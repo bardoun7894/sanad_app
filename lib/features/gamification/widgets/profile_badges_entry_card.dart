@@ -80,6 +80,45 @@ class ProfileBadgesEntryCard extends ConsumerWidget {
               ],
             ),
           ),
+          const SizedBox(width: 8),
+          InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: () {
+              ref.read(sanadSoundServiceProvider).play(SanadSoundCue.tap);
+              context.push(AppRoutes.wallet);
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF59E0B).withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: const Color(0xFFF59E0B).withValues(alpha: 0.45),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SvgPicture.asset(
+                    'assets/icons/soft_glass/sanad_gold_coin.svg',
+                    width: 18,
+                    height: 18,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    '${summary.goldCoins}',
+                    style: AppTypography.caption.copyWith(
+                      color: isDark
+                          ? const Color(0xFFFDE68A)
+                          : const Color(0xFF92400E),
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
           Icon(
             Icons.chevron_right_rounded,
             color: tokens.tealPrimary,

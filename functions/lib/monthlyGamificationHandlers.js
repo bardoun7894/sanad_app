@@ -96,6 +96,8 @@ function createMonthlyGamificationHandlers(db) {
     const uid = requireAuthUid(context);
     const tzOffsetMinutes = Number((data && data.tzOffsetMinutes) || 0);
     const requestedDateKey = data && data.dateKey ? String(data.dateKey).trim() : null;
+    const selfConfirmed = Boolean(data && data.selfConfirmed);
+    const journalVisited = Boolean(data && data.journalVisited);
     const now = new Date();
     const localKeys = formatLocalDateKeys(now, tzOffsetMinutes);
     const dateKey = requestedDateKey || localKeys.dateKey;
@@ -103,6 +105,7 @@ function createMonthlyGamificationHandlers(db) {
     const userRef = db.collection('users').doc(uid);
     const logRef = userRef.collection('monthly_challenge_logs').doc(dateKey);
     const summaryRef = userRef.collection('gamification').doc('summary');
+    const walletTxRef = userRef.collection('wallet_transactions').doc(dateKey);
 
     return db.runTransaction(async (tx) => {
       const logSnap = await tx.get(logRef);
@@ -125,6 +128,9 @@ function createMonthlyGamificationHandlers(db) {
           currentStreak: sum.current_streak || 1,
           completedDaysThisMonth: sum.current_month_completed || 1,
           totalDaysThisMonth: getDaysInMonth(log.year_month || localKeys.yearMonth),
+          coinsAwarded: 0,
+          goldCoinsBalance: sum.gold_coins || 0,
+          currentMonthCoins: sum.current_month_coins || 0,
         };
       }
 
@@ -164,11 +170,20 @@ function createMonthlyGamificationHandlers(db) {
       const prevMonth = summary.current_month || null;
       const completedDaysThisMonth =
         prevMonth === yearMonth ? (summary.current_month_completed || 0) + 1 : 1;
+      const coinsAwarded = 1;
+      const nextGoldCoins = (Number(summary.gold_coins) || 0) + coinsAwarded;
+      const nextMonthCoins =
+        prevMonth === yearMonth
+          ? (Number(summary.current_month_coins) || 0) + coinsAwarded
+          : coinsAwarded;
 
       const completedTs = admin.firestore.Timestamp.fromMillis(now.getTime());
       tx.update(logRef, {
         status: 'completed',
         completed_at: completedTs,
+        coins_awarded: coinsAwarded,
+        self_confirmed: selfConfirmed,
+        journal_visited: journalVisited,
         updated_at: admin.firestore.FieldValue.serverTimestamp(),
       });
 
@@ -182,7 +197,26 @@ function createMonthlyGamificationHandlers(db) {
           current_month_completed: completedDaysThisMonth,
           current_month_total: totalDaysThisMonth,
           total_completed_all_time: admin.firestore.FieldValue.increment(1),
+          gold_coins: nextGoldCoins,
+          current_month_coins: nextMonthCoins,
           updated_at: admin.firestore.FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      tx.set(
+        walletTxRef,
+        {
+          uid,
+          type: 'challenge_reward',
+          amount: coinsAwarded,
+          date_key: dateKey,
+          year_month: yearMonth,
+          challenge_id: log.challenge_id || '',
+          title_ar: 'مكافأة إنجاز التحدي اليومي',
+          title_en: 'Daily Challenge Reward',
+          balance_after: nextGoldCoins,
+          created_at: completedTs,
         },
         { merge: true }
       );
@@ -208,6 +242,9 @@ function createMonthlyGamificationHandlers(db) {
         longestStreak: streak.longestStreak,
         completedDaysThisMonth,
         totalDaysThisMonth,
+        coinsAwarded,
+        goldCoinsBalance: nextGoldCoins,
+        currentMonthCoins: nextMonthCoins,
       };
     });
   });
@@ -463,10 +500,41 @@ function createMonthlyGamificationHandlers(db) {
       return null;
     });
 
+  /**
+   * Toggles whether the user's equipped monthly badge is publicly visible
+   * to other community members (default: true).
+   */
+  const setBadgeVisibility = functions.https.onCall(async (data, context) => {
+    const uid = requireAuthUid(context);
+    const visible = data && typeof data.visible === 'boolean' ? data.visible : true;
+    const userRef = db.collection('users').doc(uid);
+    const summaryRef = userRef.collection('gamification').doc('summary');
+
+    await Promise.all([
+      userRef.set(
+        {
+          badge_public_visible: visible,
+          updated_at: admin.firestore.FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      ),
+      summaryRef.set(
+        {
+          badge_public_visible: visible,
+          updated_at: admin.firestore.FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      ),
+    ]);
+
+    return { ok: true, visible };
+  });
+
   return {
     startDailyChallenge,
     completeDailyChallenge,
     equipMonthlyBadge,
+    setBadgeVisibility,
     markBadgeCelebrated,
     evaluateMonthlyBadges,
     sendChallengeReadyNotifications,

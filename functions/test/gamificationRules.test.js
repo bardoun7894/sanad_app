@@ -171,3 +171,49 @@ test('gamification/summary: owner/assigned-therapist/admin read; owner cannot ta
     })
   );
 });
+
+test('wallet_transactions: owner and admin read; client cannot forge gold coins', async () => {
+  await seedPatientAndGamification();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(
+      doc(ctx.firestore(), 'users/patient1/wallet_transactions/2026-12-01'),
+      {
+        uid: 'patient1',
+        type: 'challenge_reward',
+        amount: 1,
+        date_key: '2026-12-01',
+        balance_after: 1,
+      }
+    );
+  });
+
+  await assertSucceeds(
+    getDoc(doc(patientDb(), 'users/patient1/wallet_transactions/2026-12-01'))
+  );
+  await assertSucceeds(
+    getDoc(doc(adminDb(), 'users/patient1/wallet_transactions/2026-12-01'))
+  );
+  await assertFails(
+    getDoc(doc(otherUserDb(), 'users/patient1/wallet_transactions/2026-12-01'))
+  );
+
+  // Client cannot forge or delete coin transactions
+  await assertFails(
+    setDoc(doc(patientDb(), 'users/patient1/wallet_transactions/2026-12-02'), {
+      amount: 999,
+    })
+  );
+  await assertFails(
+    deleteDoc(doc(patientDb(), 'users/patient1/wallet_transactions/2026-12-01'))
+  );
+
+  // Admin can write
+  await assertSucceeds(
+    setDoc(doc(adminDb(), 'users/patient1/wallet_transactions/2026-12-02'), {
+      uid: 'patient1',
+      type: 'challenge_reward',
+      amount: 1,
+      balance_after: 2,
+    })
+  );
+});

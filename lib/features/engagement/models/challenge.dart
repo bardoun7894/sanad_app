@@ -239,4 +239,29 @@ extension DailyChallengeLocalization on DailyChallenge {
     }
     return description;
   }
+
+  /// Whether this challenge asks the user to write or vent in My Journal
+  /// ("مذكرتي"), enabling the deep-link tracking gate before completion.
+  bool get requiresJournalVisit {
+    if (type == ChallengeType.journaling) return true;
+    final haystack =
+        '$title $titleEn $description $descriptionEn'.toLowerCase();
+    const keywords = [
+      'مذكرتي',
+      'مذكرة',
+      'مذكرات',
+      'سجّل',
+      'سجل',
+      'اكتب',
+      'تدوين',
+      'فضفض',
+      'journal',
+      'diary',
+      'write down',
+    ];
+    for (final kw in keywords) {
+      if (haystack.contains(kw)) return true;
+    }
+    return false;
+  }
 }

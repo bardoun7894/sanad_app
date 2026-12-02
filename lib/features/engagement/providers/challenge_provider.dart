@@ -38,10 +38,20 @@ final dailyChallengeProvider =
 
 class DailyChallengeNotifier extends StateNotifier<DailyChallengeState> {
   final Ref _ref;
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final FirebaseFirestore? _firestoreOverride;
 
-  DailyChallengeNotifier(this._ref) : super(const DailyChallengeState()) {
-    _loadTodaysChallenge();
+  FirebaseFirestore get _firestore =>
+      _firestoreOverride ?? FirebaseFirestore.instance;
+
+  DailyChallengeNotifier(
+    this._ref, {
+    FirebaseFirestore? firestore,
+    bool autoLoad = true,
+  }) : _firestoreOverride = firestore,
+       super(const DailyChallengeState()) {
+    if (autoLoad) {
+      _loadTodaysChallenge();
+    }
   }
 
   String? get _userId => FirebaseAuth.instance.currentUser?.uid;

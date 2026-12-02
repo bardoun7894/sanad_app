@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/soft_glass_tokens.dart';
 import '../../../core/l10n/language_provider.dart';
+import '../../../routes/app_routes.dart';
 import '../../engagement/providers/streak_provider.dart';
 import '../../gamification/providers/monthly_gamification_provider.dart';
 import '../../mood/providers/mood_tracker_provider.dart';
@@ -17,7 +20,9 @@ class ProgressInsightsRow extends ConsumerWidget {
     final streakData = ref.watch(streakProvider);
     final unifiedStreak = ref.watch(unifiedStreakCountProvider);
     final unifiedChallenges = ref.watch(unifiedChallengesCompletedProvider);
+    final goldCoins = ref.watch(sanadGoldCoinsProvider);
     final moodState = ref.watch(moodTrackerProvider);
+    final isArabic = ref.watch(languageProvider).language == AppLanguage.arabic;
     final s = ref.watch(stringsProvider);
 
     // Calculate mood trend
@@ -30,6 +35,18 @@ class ProgressInsightsRow extends ConsumerWidget {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingXl),
         children: [
+          // Sanad Gold Coin Wallet Card
+          _InsightCard(
+            icon: Icons.monetization_on_rounded,
+            svgAsset: 'assets/icons/soft_glass/sanad_gold_coin.svg',
+            iconColor: const Color(0xFFD97706),
+            title: isArabic ? 'محفظة سند' : 'Wallet',
+            value: '$goldCoins',
+            subtitle: isArabic ? 'عملة ذهبية' : 'Gold Coins',
+            onTap: () => context.push(AppRoutes.wallet),
+          ),
+          const SizedBox(width: 12),
+
           // Mood Trend Card
           _InsightCard(
             icon: Icons.insights_rounded,
@@ -69,6 +86,7 @@ class ProgressInsightsRow extends ConsumerWidget {
             title: s.challenges,
             value: '$unifiedChallenges',
             subtitle: s.completed,
+            onTap: () => context.push(AppRoutes.badges),
           ),
         ],
       ),
@@ -85,21 +103,25 @@ class ProgressInsightsRow extends ConsumerWidget {
 
 class _InsightCard extends StatelessWidget {
   final IconData icon;
+  final String? svgAsset;
   final Color iconColor;
   final String title;
   final String value;
   final String subtitle;
   final String? trend;
   final bool showFireEffect;
+  final VoidCallback? onTap;
 
   const _InsightCard({
     required this.icon,
+    this.svgAsset,
     required this.iconColor,
     required this.title,
     required this.value,
     required this.subtitle,
     this.trend,
     this.showFireEffect = false,
+    this.onTap,
   });
 
   @override
@@ -107,13 +129,18 @@ class _InsightCard extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final tokens = SoftGlassTokens.of(context);
 
-    return Container(
+    final card = Container(
       width: 108,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: tokens.glassSurface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: tokens.glassBorder, width: 1.2),
+        border: Border.all(
+          color: svgAsset != null
+              ? const Color(0xFFF59E0B).withValues(alpha: 0.45)
+              : tokens.glassBorder,
+          width: 1.2,
+        ),
         boxShadow: [
           BoxShadow(
             color: tokens.glassShadow,
@@ -130,6 +157,7 @@ class _InsightCard extends StatelessWidget {
               Container(
                 width: 34,
                 height: 34,
+                padding: svgAsset != null ? const EdgeInsets.all(4) : null,
                 decoration: BoxDecoration(
                   color: iconColor.withValues(alpha: isDark ? 0.18 : 0.12),
                   shape: BoxShape.circle,
@@ -138,7 +166,9 @@ class _InsightCard extends StatelessWidget {
                     width: 1,
                   ),
                 ),
-                child: Icon(icon, size: 17, color: iconColor),
+                child: svgAsset != null
+                    ? SvgPicture.asset(svgAsset!)
+                    : Icon(icon, size: 17, color: iconColor),
               ),
               if (trend != null || showFireEffect) const Spacer(),
               if (trend != null) _TrendIndicator(trend: trend!),
@@ -156,12 +186,24 @@ class _InsightCard extends StatelessWidget {
           ),
           Text(
             subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: AppTypography.caption.copyWith(
               fontSize: 11,
               color: isDark ? Colors.white60 : const Color(0xFF56707A),
             ),
           ),
         ],
+      ),
+    );
+
+    if (onTap == null) return card;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: card,
       ),
     );
   }
