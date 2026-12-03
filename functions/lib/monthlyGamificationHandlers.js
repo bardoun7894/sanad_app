@@ -13,6 +13,7 @@ const {
   getPreviousYearMonth,
   getBadgeMetadata,
 } = require('./monthlyGamification');
+const { shouldDeliverPush } = require('./hookedRetention');
 
 function requireAuthUid(context) {
   if (!context.auth || !context.auth.uid) {
@@ -421,17 +422,21 @@ function createMonthlyGamificationHandlers(db) {
           { merge: true }
         );
 
+        const userSnap = await userRef.get();
+        const userData = userSnap.exists ? userSnap.data() : {};
+        const allowPush = shouldDeliverPush(userData, 'monthly_badge');
+
         // Top-level notifications/{id} doc (project convention).
         const notifRef = db.collection('notifications').doc();
         batch.set(notifRef, {
           user_id: uid,
-          title: `مبارك! حصلت على شارة ${meta.titleAr}`,
-          title_en: `Congrats! You earned the ${meta.titleEn}`,
+          title: `حصلت على شارة ${meta.titleAr}`,
+          title_en: `You earned the ${meta.titleEn} badge`,
           body: `أتممت ${evalRes.completedDays} من أصل ${evalRes.totalDays} تحدياً هذا الشهر.`,
           body_en: `You completed ${evalRes.completedDays} of ${evalRes.totalDays} challenges this month.`,
           type: 'monthly_badge',
           is_read: false,
-          push_fcm: true,
+          push_fcm: allowPush,
           action_route: '/badges',
           route: '/badges',
           data: {
@@ -454,7 +459,8 @@ function createMonthlyGamificationHandlers(db) {
 
   /**
    * Runs every 30 minutes to notify users whose 10-hour verification timer
-   * just unlocked, respecting local quiet hours (22:00 - 07:59).
+   * just unlocked, respecting local quiet hours (22:00 - 07:59) and user
+   * notification preferences.
    */
   const sendChallengeReadyNotifications = functions.pubsub
     .schedule('every 30 minutes')
@@ -479,33 +485,41 @@ function createMonthlyGamificationHandlers(db) {
         const { localHour } = formatLocalDateKeys(now, d.tz_offset_minutes || 0);
         if (isWithinQuietHours(localHour)) continue;
 
+        const userSnap = await db.collection('users').doc(uid).get();
+        const userData = userSnap.exists ? userSnap.data() : {};
+        const allowPush = shouldDeliverPush(userData, 'challenge_ready');
+
         const batch = db.batch();
         batch.update(doc.ref, {
           ready_notified: true,
           ready_notified_at: admin.firestore.FieldValue.serverTimestamp(),
         });
-        const notifRef = db.collection('notifications').doc();
-        batch.set(notifRef, {
-          user_id: uid,
-          title: 'تحديك اليومي جاهز للتأكيد',
-          title_en: 'Your daily challenge is ready to confirm',
-          body: 'مضت 10 ساعات على بدء تحدي اليوم — يمكنك الآن تأكيد إنجازك وكسب عملة سند الذهبية.',
-          body_en: '10 hours have passed — confirm today\'s challenge and earn your Sanad Gold Coin.',
-          type: 'challenge_ready',
-          is_read: false,
-          push_fcm: true,
-          action_route: '/',
-          route: '/',
-          data: {
+
+        if (allowPush) {
+          const notifRef = db.collection('notifications').doc();
+          batch.set(notifRef, {
+            user_id: uid,
+            title: 'تحديك اليومي جاهز للتأكيد',
+            title_en: 'Your daily challenge is ready to confirm',
+            body: 'مضت 10 ساعات على بدء تحدي اليوم. يمكنك تأكيد إنجازك الآن.',
+            body_en: '10 hours have passed. Ready to confirm today\'s challenge?',
             type: 'challenge_ready',
+            is_read: false,
+            push_fcm: true,
             action_route: '/',
             route: '/',
-            date_key: d.date_key || doc.id,
-          },
-          created_at: admin.firestore.FieldValue.serverTimestamp(),
-        });
+            data: {
+              type: 'challenge_ready',
+              action_route: '/',
+              route: '/',
+              date_key: d.date_key || doc.id,
+            },
+            created_at: admin.firestore.FieldValue.serverTimestamp(),
+          });
+          sent++;
+        }
+
         await batch.commit();
-        sent++;
       }
 
       console.log(`sendChallengeReadyNotifications: notified ${sent} users`);

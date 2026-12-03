@@ -77,6 +77,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _nudgeService.ensureFirstSeenRecorded();
     _startProfileCompletionTimer();
     _startNudgeTimer();
     // Enforce a MANDATORY, blocking update when the store has a newer build.
@@ -98,7 +99,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Re-engagement: nudge the user on return to the app (cooldown-capped).
+    // Re-engagement: nudge the user on return to the app (value-gated & cooldown-capped).
     if (state == AppLifecycleState.resumed) {
       _maybeShowNudge();
       _maybeShowMonthlyCelebration();
@@ -130,14 +131,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _nudgeTimer = Timer(const Duration(minutes: 15), _maybeShowNudge);
   }
 
-  /// Show the personalized subscription nudge if the user is a free,
-  /// fully-loaded subscriber-candidate and the 24h cooldown has elapsed.
+  /// Show the personalized subscription nudge only after the user has
+  /// experienced real value (mood log or challenge engagement) and the
+  /// initial grace / 24h cooldown windows have elapsed.
   Future<void> _maybeShowNudge() async {
     if (!mounted || _isNudgeVisible) return;
     if (ref.read(isPremiumProvider)) return;
     if (ref.read(isSubscriptionLoadingProvider)) return;
 
-    final canShow = await _nudgeService.canShowNudge();
+    final moodState = ref.read(moodTrackerProvider);
+    final gamification = ref.read(monthlyGamificationProvider);
+    final streak = ref.read(streakProvider);
+    final hasEarnedValue = moodState.entries.isNotEmpty ||
+        moodState.todayEntry != null ||
+        gamification.todayLog != null ||
+        gamification.summary.currentMonthCompleted > 0 ||
+        streak.currentStreak > 0;
+
+    final canShow = await _nudgeService.canShowNudge(
+      hasEarnedValue: hasEarnedValue,
+    );
     if (!canShow || !mounted || _isNudgeVisible) return;
 
     final rec = ref.read(nudgeRecommendationProvider);
@@ -422,18 +435,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
               const SizedBox(height: AppTheme.spacing2xl),
 
-              // Primary specialist booking card
-              _BookTherapistPrimaryCard(
-                title: s.bookSpecialistTitle,
-                subtitle: s.bookSpecialistSubtitle,
-                buttonText: s.bookSession,
-                isDark: isDark,
-                onTap: () => context.push(AppRoutes.therapists),
-              ),
-
-              const SizedBox(height: AppTheme.spacing2xl),
-
-              // Daily Challenge Card
+              // Daily Challenge Card (Primary daily Hooked trigger above the fold)
               DailyChallengeCard(
                 onComplete: () {
                   // Check for new achievements after completing challenge
@@ -444,6 +446,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         : null,
                   );
                 },
+              ),
+
+              const SizedBox(height: AppTheme.spacing2xl),
+
+              // Primary specialist booking card
+              _BookTherapistPrimaryCard(
+                title: s.bookSpecialistTitle,
+                subtitle: s.bookSpecialistSubtitle,
+                buttonText: s.bookSession,
+                isDark: isDark,
+                onTap: () => context.push(AppRoutes.therapists),
               ),
 
               const SizedBox(height: AppTheme.spacingXl),

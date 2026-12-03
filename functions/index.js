@@ -8,6 +8,7 @@ const admin = require('firebase-admin');
 const { isMandatoryProfileComplete } = require('./lib/profileCompletion');
 const { needsDefaultRoute, DEFAULT_NOTIFICATION_ROUTE } = require('./lib/notificationRoute');
 const { loadUsageInsights } = require('./lib/usageInsights');
+const { shouldDeliverPush } = require('./lib/hookedRetention');
 
 // Initialize Admin SDK once
 admin.initializeApp();
@@ -45,6 +46,12 @@ async function sendNotificationToUser(userId, message) {
     const userDoc = await db.collection('users').doc(userId).get();
     if (!userDoc.exists) {
       console.log(`User ${userId} not found`);
+      return;
+    }
+
+    // Respect Profile notification opt-out preferences (Hooked ethical guardrail).
+    if (!shouldDeliverPush(userDoc.data(), message && message.type)) {
+      console.log(`Skipping FCM for opted-out user ${userId} (type=${message && message.type})`);
       return;
     }
 
@@ -1122,6 +1129,7 @@ exports.onNotificationCreated = functions.firestore
         titleEn: data.title_en || data.title || '',
         bodyEn: data.body_en || data.body || '',
         type: data.type || 'system',
+        actionRoute: data.action_route || data.route || '',
       });
 
       await snap.ref.update({
@@ -2719,10 +2727,11 @@ exports.remindExpiringSubscriptions = functions.pubsub
       work.push(
         sendNotificationToUser(doc.id, {
           title: 'اشتراكك على وشك الانتهاء',
-          body: `يتبقى على انتهاء اشتراكك ${dayWordAr}. جدّد الآن حتى لا تفقد ميزاتك.`,
+          body: `ينتهي اشتراكك خلال ${dayWordAr}. يمكنك التجديد متى شئت لمتابعة رحلتك.`,
           titleEn: 'Your subscription is ending soon',
-          bodyEn: `Your subscription ends in ${dayWordEn}. Renew now to keep your features.`,
+          bodyEn: `Your subscription ends in ${dayWordEn}. Renew anytime to continue.`,
           type: 'subscription_expiring',
+          actionRoute: '/subscription',
         }),
       );
 
@@ -2816,11 +2825,11 @@ exports.notifySupportTrialEnded = functions.pubsub
     }
 
     const MESSAGE_CONTENT =
-      'عزيزي العميل.. أهلاً بك في سند ثيرابي 🤍\n' +
-      'لقد انتهت رسائل باقة التعارف المجانية المخصصة لحسابك. معالجك في انتظارك الآن للاستماع إليك ومساعدتك في تخطي ما يمر بك بدون قيود.\n' +
-      'اضغط على زر الاشتراك بالأسفل 👇 لتفعيل اشتراكك ومتابعة الدردشة غير المحدودة فوراً.';
+      'أهلاً بك في سند.\n' +
+      'انتهت فترة التعارف المجانية المخصصة لحسابك. يمكنك الاشتراك متى كنت مستعداً لمتابعة المحادثة مع الأخصائي.\n' +
+      'اضغط على زر الاشتراك بالأسفل للاطلاع على الباقات المتاحة.';
 
-    const LAST_MESSAGE_PREVIEW = 'عزيزي العميل.. أهلاً بك في سند ثيرابي 🤍';
+    const LAST_MESSAGE_PREVIEW = 'أهلاً بك في سند — انتهت فترة التعارف المجانية';
 
     let notified = 0;
     let skipped = 0;
@@ -3803,7 +3812,9 @@ exports.getAdminUsageInsights = functions
 // Spec 008 — Monthly Challenges, 10-Hour Verification & 3-Tier Badge System
 // ============================================================================
 const { createMonthlyGamificationHandlers } = require('./lib/monthlyGamificationHandlers');
+const { createHookedRetentionHandlers } = require('./lib/hookedRetentionHandlers');
 const monthlyGamificationHandlers = createMonthlyGamificationHandlers(db);
+const hookedRetentionHandlers = createHookedRetentionHandlers(db);
 exports.startDailyChallenge = monthlyGamificationHandlers.startDailyChallenge;
 exports.completeDailyChallenge = monthlyGamificationHandlers.completeDailyChallenge;
 exports.equipMonthlyBadge = monthlyGamificationHandlers.equipMonthlyBadge;
@@ -3812,6 +3823,10 @@ exports.markBadgeCelebrated = monthlyGamificationHandlers.markBadgeCelebrated;
 exports.evaluateMonthlyBadges = monthlyGamificationHandlers.evaluateMonthlyBadges;
 exports.sendChallengeReadyNotifications =
   monthlyGamificationHandlers.sendChallengeReadyNotifications;
+exports.sendMorningChallengeReminders =
+  hookedRetentionHandlers.sendMorningChallengeReminders;
+exports.sendGentleComebackNudges =
+  hookedRetentionHandlers.sendGentleComebackNudges;
 
 // ============================================================================
 // Spec 009 — Community Comment, Reaction Digest & Official Post Notifications

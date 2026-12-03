@@ -157,6 +157,7 @@ class _ReelsPlayerScreenState extends ConsumerState<ReelsPlayerScreen>
                     isAr: isAr,
                     isEmptyCatalog: true,
                     onGoExercises: () => context.push(AppRoutes.exercises),
+                    onOpenJournal: () => context.push(AppRoutes.journal),
                     onClose: () => Navigator.of(context).maybePop(),
                   ),
                 ),
@@ -192,6 +193,7 @@ class _ReelsPlayerScreenState extends ConsumerState<ReelsPlayerScreen>
                   isAr: isAr,
                   isEmptyCatalog: false,
                   onGoExercises: () => context.push(AppRoutes.exercises),
+                  onOpenJournal: () => context.push(AppRoutes.journal),
                   onClose: () => Navigator.of(context).maybePop(),
                 );
               }
@@ -783,6 +785,7 @@ class ReelsEndCard extends StatelessWidget {
   final bool isAr;
   final bool isEmptyCatalog;
   final VoidCallback onGoExercises;
+  final VoidCallback? onOpenJournal;
   final VoidCallback onClose;
 
   const ReelsEndCard({
@@ -790,6 +793,7 @@ class ReelsEndCard extends StatelessWidget {
     required this.isAr,
     required this.isEmptyCatalog,
     required this.onGoExercises,
+    this.onOpenJournal,
     required this.onClose,
   });
 
@@ -864,6 +868,29 @@ class ReelsEndCard extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (onOpenJournal != null) ...[
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: OutlinedButton.icon(
+                      onPressed: onOpenJournal,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: tokens.tealPrimary,
+                        side: BorderSide(
+                          color: tokens.tealPrimary.withValues(alpha: 0.45),
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                      icon: const Icon(Icons.edit_note_rounded),
+                      label: Text(
+                        isAr ? 'تدوين فكرة في مذكرتي' : 'Reflect in My Journal',
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 TextButton(
                   onPressed: onClose,

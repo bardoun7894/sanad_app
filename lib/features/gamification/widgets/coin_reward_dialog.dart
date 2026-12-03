@@ -294,8 +294,8 @@ class _CoinRewardDialogState extends State<CoinRewardDialog>
 
             Text(
               widget.isArabic
-                  ? 'أحسنت! خطوة رائعة اليوم'
-                  : 'Well Done! Great Step Today',
+                  ? 'خطوة هادئة تضاف إلى رصيدك'
+                  : 'A steady step added to your wallet',
               textAlign: TextAlign.center,
               style: AppTypography.headingSmall.copyWith(
                 color: primaryText,

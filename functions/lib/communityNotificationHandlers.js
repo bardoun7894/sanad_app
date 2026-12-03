@@ -10,21 +10,48 @@ const {
   buildOfficialPostNotification,
 } = require('./communityNotifications');
 
+const {
+  shouldDeliverPush,
+  extractUserFcmTokens,
+} = require('./hookedRetention');
+
 async function sendUserFcm(db, userId, payload) {
   try {
-    const userDoc = await db.collection('users').doc(userId).get();
-    const token = userDoc.exists ? userDoc.data().fcm_token : null;
-    if (!token) return;
-    await admin.messaging().send({
-      token,
-      notification: { title: payload.title, body: payload.body },
-      data: {
-        type: payload.type,
-        action_route: payload.route,
-        route: payload.route,
-        post_id: String(payload.postId || ''),
-      },
-    });
+    const [userDoc, tokenDoc] = await Promise.all([
+      db.collection('users').doc(userId).get(),
+      db.collection('user_fcm_tokens').doc(userId).get(),
+    ]);
+    const userData = userDoc.exists ? userDoc.data() : null;
+    if (!shouldDeliverPush(userData, payload.type || 'community')) {
+      return;
+    }
+
+    const tokens = extractUserFcmTokens(
+      tokenDoc.exists ? tokenDoc.data() : null,
+      userData
+    );
+    if (tokens.length === 0) return;
+
+    const dataPayload = {
+      type: String(payload.type || 'community'),
+      action_route: String(payload.route || '/community'),
+      route: String(payload.route || '/community'),
+      post_id: String(payload.postId || ''),
+    };
+
+    if (tokens.length === 1) {
+      await admin.messaging().send({
+        token: tokens[0],
+        notification: { title: payload.title, body: payload.body },
+        data: dataPayload,
+      });
+    } else {
+      await admin.messaging().sendEachForMulticast({
+        tokens,
+        notification: { title: payload.title, body: payload.body },
+        data: dataPayload,
+      });
+    }
   } catch (err) {
     console.warn('communityNotification FCM skipped:', err.message);
   }
