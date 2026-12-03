@@ -79,5 +79,29 @@ void main() {
       );
       expect(rendered, 'Mindfulness');
     });
+
+    test('strips stray emojis from categories before translating', () {
+      final growth = ContentItem(
+        id: 'art-growth',
+        title: 'لماذا تؤجل قراراتك',
+        titleEn: 'Why do you postpone your decisions?',
+        description: 'مقال عن تأجيل القرارات',
+        type: 'article',
+        category: 'الحياة والنمو 🌱',
+      );
+      final cbt = ContentItem(
+        id: 'art-cbt',
+        title: 'التشوهات المعرفية',
+        titleEn: 'Discovering Cognitive Distortions',
+        description: 'مقال عن العلاج المعرفي السلوكي',
+        type: 'article',
+        category: 'العلاج المعرفي السلوكي 🧩',
+      );
+
+      expect(growth.localizedCategoryForLocale('en'), 'Life & Growth');
+      expect(growth.localizedCategoryForLocale('ar'), 'الحياة والنمو');
+      expect(cbt.localizedCategoryForLocale('en'), 'Cognitive Behavioral');
+      expect(cbt.localizedCategoryForLocale('ar'), 'العلاج المعرفي السلوكي');
+    });
   });
 }

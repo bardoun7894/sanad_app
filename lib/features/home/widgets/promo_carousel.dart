@@ -12,6 +12,8 @@ import '../../../core/theme/app_typography.dart';
 import '../../../routes/app_routes.dart';
 import '../../therapists/models/therapist.dart';
 import '../../therapists/providers/therapist_provider.dart';
+import 'promo_premium_card.dart';
+import 'promo_therapist_card.dart';
 
 /// A single slide in the promo carousel — either a therapist ad or a
 /// "go premium" upsell.
@@ -120,15 +122,13 @@ class _PromoCarouselState extends ConsumerState<PromoCarousel> {
           child: Text(
             s.featuredForYou,
             style: AppTypography.headingSmall.copyWith(
-              color: isDark
-                  ? AppColors.textLight
-                  : AppColors.textDark,
+              color: isDark ? AppColors.textLight : AppColors.textDark,
             ),
           ),
         ),
         const SizedBox(height: AppTheme.spacingMd),
         SizedBox(
-          height: 168,
+          height: 192,
           child: PageView.builder(
             controller: _controller,
             itemCount: slides.length,
@@ -138,16 +138,18 @@ class _PromoCarouselState extends ConsumerState<PromoCarousel> {
               return Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppTheme.spacingXl,
+                  vertical: 2,
                 ),
                 child: switch (slide) {
-                  _TherapistSlide(:final therapist) => _TherapistAdCard(
+                  _TherapistSlide(:final therapist) => PromoTherapistCard(
                       therapist: therapist,
                       langCode: langCode,
+                      strings: s,
                       ctaLabel: s.promoBookCta,
                       tagLabel: s.promoTherapistTag,
                       onTap: () => _openTherapist(therapist),
                     ),
-                  _PremiumSlide() => _PremiumAdCard(
+                  _PremiumSlide() => PromoPremiumCard(
                       title: s.promoPremiumTitle,
                       subtitle: s.promoPremiumSubtitle,
                       ctaLabel: s.upgradeToPremium,
@@ -161,262 +163,6 @@ class _PromoCarouselState extends ConsumerState<PromoCarousel> {
         const SizedBox(height: AppTheme.spacingMd),
         _DotsIndicator(count: slides.length, current: _currentPage),
       ],
-    );
-  }
-}
-
-class _TherapistAdCard extends StatelessWidget {
-  final Therapist therapist;
-  final String langCode;
-  final String ctaLabel;
-  final String tagLabel;
-  final VoidCallback onTap;
-
-  const _TherapistAdCard({
-    required this.therapist,
-    required this.langCode,
-    required this.ctaLabel,
-    required this.tagLabel,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final imageUrl = therapist.imageUrl;
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: AppColors.primary.withValues(alpha: 0.15),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.06),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        padding: const EdgeInsets.all(AppTheme.spacingLg),
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: SizedBox(
-                width: 96,
-                height: 136,
-                child: (imageUrl != null && imageUrl.isNotEmpty)
-                    ? Image.network(
-                        imageUrl,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => _avatarFallback(),
-                      )
-                    : _avatarFallback(),
-              ),
-            ),
-            const SizedBox(width: AppTheme.spacingLg),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      tagLabel,
-                      style: AppTypography.labelSmall.copyWith(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    therapist.localizedName(langCode),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.bodyLarge.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: isDark
-                          ? AppColors.textLight
-                          : AppColors.textDark,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    therapist.localizedTitle(langCode),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.bodySmall.copyWith(
-                      color: isDark
-                          ? AppColors.textMuted
-                          : AppColors.textMutedLight,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.star_rounded,
-                        size: 16,
-                        color: Colors.amber,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        therapist.rating.toStringAsFixed(1),
-                        style: AppTypography.labelMedium.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: isDark
-                              ? AppColors.textLight
-                              : AppColors.textDark,
-                        ),
-                      ),
-                      const Spacer(),
-                      Row(
-                        children: [
-                          Text(
-                            ctaLabel,
-                            style: AppTypography.labelMedium.copyWith(
-                              color: AppColors.primary,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const Icon(
-                            Icons.arrow_forward_rounded,
-                            size: 16,
-                            color: AppColors.primary,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _avatarFallback() => Container(
-        color: AppColors.primary.withValues(alpha: 0.12),
-        child: const Icon(
-          Icons.person_rounded,
-          size: 40,
-          color: AppColors.primary,
-        ),
-      );
-}
-
-class _PremiumAdCard extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final String ctaLabel;
-  final VoidCallback onTap;
-
-  const _PremiumAdCard({
-    required this.title,
-    required this.subtitle,
-    required this.ctaLabel,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [
-              AppColors.primary,
-              AppColors.primary.withValues(alpha: 0.75),
-            ],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.primary.withValues(alpha: 0.3),
-              blurRadius: 16,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        padding: const EdgeInsets.all(AppTheme.spacingXl),
-        child: Row(
-          children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.2),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.workspace_premium_rounded,
-                color: Colors.white,
-                size: 30,
-              ),
-            ),
-            const SizedBox(width: AppTheme.spacingLg),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    title,
-                    style: AppTypography.bodyLarge.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle,
-                    style: AppTypography.bodySmall.copyWith(
-                      color: Colors.white.withValues(alpha: 0.9),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      ctaLabel,
-                      style: AppTypography.labelMedium.copyWith(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -436,12 +182,12 @@ class _DotsIndicator extends StatelessWidget {
           AnimatedContainer(
             duration: const Duration(milliseconds: 250),
             margin: const EdgeInsets.symmetric(horizontal: 3),
-            width: i == current ? 20 : 7,
+            width: i == current ? 22 : 7,
             height: 7,
             decoration: BoxDecoration(
               color: i == current
                   ? AppColors.primary
-                  : AppColors.primary.withValues(alpha: 0.25),
+                  : AppColors.primary.withValues(alpha: 0.24),
               borderRadius: BorderRadius.circular(4),
             ),
           ),

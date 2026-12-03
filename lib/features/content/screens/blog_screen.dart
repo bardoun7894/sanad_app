@@ -71,22 +71,42 @@ class BlogScreen extends ConsumerWidget {
               return RefreshIndicator(
                 color: AppColors.primary,
                 onRefresh: () async => ref.invalidate(blogProvider),
-                child: GridView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    mainAxisSpacing: 14,
-                    crossAxisSpacing: 14,
-                    childAspectRatio: 0.70,
-                  ),
-                  itemCount: articles.length,
-                  itemBuilder: (context, index) => _buildArticleCard(
-                    context,
-                    ref,
-                    articles[index],
-                    isDark,
-                    s,
-                  ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final width = constraints.maxWidth;
+                    final crossAxisCount = width >= 960
+                        ? 4
+                        : (width >= 620 ? 3 : 2);
+                    final mainAxisExtent = width >= 620 ? 306.0 : 286.0;
+
+                    return GridView.builder(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: crossAxisCount,
+                        mainAxisSpacing: 14,
+                        crossAxisSpacing: 14,
+                        mainAxisExtent: mainAxisExtent,
+                      ),
+                      itemCount: articles.length,
+                      itemBuilder: (context, index) => _BlogArticleCard(
+                        item: articles[index],
+                        isDark: isDark,
+                        readMoreLabel: s.readMore,
+                        onTap: () {
+                          ref
+                              .read(sanadSoundServiceProvider)
+                              .play(SanadSoundCue.tap);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  ContentDetailScreen(item: articles[index]),
+                            ),
+                          );
+                        },
+                      ),
+                    );
+                  },
                 ),
               );
             },
@@ -95,142 +115,306 @@ class BlogScreen extends ConsumerWidget {
       ),
     );
   }
+}
 
-  Widget _buildArticleCard(
-    BuildContext context,
-    WidgetRef ref,
-    ContentItem item,
-    bool isDark,
-    dynamic s,
-  ) {
+class _BlogArticleCard extends StatelessWidget {
+  final ContentItem item;
+  final bool isDark;
+  final String readMoreLabel;
+  final VoidCallback onTap;
+
+  const _BlogArticleCard({
+    required this.item,
+    required this.isDark,
+    required this.readMoreLabel,
+    required this.onTap,
+  });
+
+  static String _plainExcerpt(String raw) {
+    return raw
+        .replaceAll(RegExp(r'<[^>]*>'), ' ')
+        .replaceAll(RegExp(r'[#*_`~>\[\]]'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final tokens = SoftGlassTokens.of(context);
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final categoryLabel = item.localizedCategory(context);
+    final durationLabel = item.localizedDuration(context);
+    final excerpt = _plainExcerpt(item.localizedDescription(context));
 
-    return GestureDetector(
-      onTap: () {
-        ref.read(sanadSoundServiceProvider).play(SanadSoundCue.tap);
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => ContentDetailScreen(item: item)),
-        );
-      },
-      child: Container(
-        decoration: BoxDecoration(
-          color: tokens.glassSurfaceElevated,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: tokens.glassBorder, width: 1.2),
-          boxShadow: [
-            BoxShadow(
-              color: tokens.glassShadow,
-              blurRadius: 18,
-              offset: const Offset(0, 6),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Ink(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: isDark
+                  ? [const Color(0xFF1A2C37), const Color(0xFF14222B)]
+                  : [Colors.white, const Color(0xFFF9FCFD)],
             ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              flex: 3,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (item.thumbnailUrl != null &&
-                      item.thumbnailUrl!.isNotEmpty)
-                    Image.network(
-                      item.thumbnailUrl!,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => _buildPlaceholder(isDark),
-                    )
-                  else
-                    _buildPlaceholder(isDark),
-                  Positioned(
-                    bottom: 0,
-                    left: 0,
-                    right: 0,
-                    child: Container(
-                      height: 44,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.transparent,
-                            tokens.glassSurfaceElevated.withValues(alpha: 0.92),
-                          ],
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isDark
+                  ? tokens.glassBorder
+                  : tokens.tealPrimary.withValues(alpha: 0.14),
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: isDark
+                    ? Colors.black.withValues(alpha: 0.32)
+                    : const Color(0xFF0C5A67).withValues(alpha: 0.07),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+              if (!isDark)
+                BoxShadow(
+                  color: const Color(0xFF0C5A67).withValues(alpha: 0.03),
+                  blurRadius: 4,
+                  offset: const Offset(0, 1),
+                ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(19),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Framed 16:10 editorial cover media with top badges
+                SizedBox(
+                  height: 128,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (item.thumbnailUrl != null &&
+                          item.thumbnailUrl!.isNotEmpty)
+                        Image.network(
+                          item.thumbnailUrl!,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) =>
+                              _buildPlaceholder(isDark),
+                        )
+                      else
+                        _buildPlaceholder(isDark),
+                      // Subtle top vignette for crisp pill legibility
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: 52,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                const Color(0xFF0B222A).withValues(alpha: 0.42),
+                                Colors.transparent,
+                              ],
+                            ),
+                          ),
                         ),
                       ),
+                      // Soft bottom edge blend into card body
+                      Positioned(
+                        bottom: 0,
+                        left: 0,
+                        right: 0,
+                        height: 22,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.transparent,
+                                (isDark
+                                        ? const Color(0xFF1A2C37)
+                                        : Colors.white)
+                                    .withValues(alpha: 0.85),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (categoryLabel.isNotEmpty)
+                        PositionedDirectional(
+                          top: 9,
+                          start: 9,
+                          end: durationLabel.isNotEmpty ? 68 : 9,
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? const Color(0xFF0F212B)
+                                        .withValues(alpha: 0.84)
+                                    : Colors.white.withValues(alpha: 0.94),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: tokens.tealPrimary
+                                      .withValues(alpha: isDark ? 0.4 : 0.2),
+                                ),
+                              ),
+                              child: Text(
+                                categoryLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: isDark
+                                      ? const Color(0xFF7AD7E6)
+                                      : tokens.tealDeep,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.1,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (durationLabel.isNotEmpty)
+                        PositionedDirectional(
+                          top: 9,
+                          end: 9,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color:
+                                  const Color(0xFF0B222A).withValues(alpha: 0.72),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.schedule_rounded,
+                                  size: 10,
+                                  color: Colors.white70,
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  durationLabel,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+
+                // Structured editorial body with pinned footer
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(13, 10, 13, 11),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.localizedTitle(context),
+                          style: AppTypography.headingSmall.copyWith(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            height: 1.32,
+                            color: isDark
+                                ? Colors.white
+                                : const Color(0xFF0F232E),
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (excerpt.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            excerpt,
+                            style: AppTypography.bodySmall.copyWith(
+                              fontSize: 11.5,
+                              height: 1.4,
+                              color: isDark
+                                  ? const Color(0xFF9CB2BF)
+                                  : const Color(0xFF5A6E7A),
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                        const Spacer(),
+                        Container(
+                          padding: const EdgeInsets.only(top: 8),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              top: BorderSide(
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.08)
+                                    : tokens.tealPrimary.withValues(alpha: 0.1),
+                              ),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  readMoreLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.labelSmall.copyWith(
+                                    color: isDark
+                                        ? const Color(0xFF5CCEE0)
+                                        : tokens.tealDeep,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 11.5,
+                                  ),
+                                ),
+                              ),
+                              Container(
+                                width: 24,
+                                height: 24,
+                                decoration: BoxDecoration(
+                                  color: tokens.tealPrimary.withValues(
+                                    alpha: isDark ? 0.22 : 0.11,
+                                  ),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  isRtl
+                                      ? Icons.arrow_back_rounded
+                                      : Icons.arrow_forward_rounded,
+                                  size: 13,
+                                  color: isDark
+                                      ? const Color(0xFF5CCEE0)
+                                      : tokens.tealDeep,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            ),
-            Expanded(
-              flex: 2,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 11,
-                  vertical: 8,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (categoryLabel.isNotEmpty) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: tokens.tealPrimary.withValues(
-                            alpha: isDark ? 0.22 : 0.12,
-                          ),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: tokens.tealPrimary.withValues(alpha: 0.25),
-                          ),
-                        ),
-                        child: Text(
-                          categoryLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: tokens.tealPrimary,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                    ],
-                    Flexible(
-                      child: Text(
-                        item.localizedTitle(context),
-                        style: AppTypography.headingSmall.copyWith(
-                          fontSize: 13,
-                          height: 1.3,
-                          color: isDark ? Colors.white : AppColors.textPrimary,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      s.readMore,
-                      style: AppTypography.bodySmall.copyWith(
-                        color: tokens.tealPrimary,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -243,10 +427,10 @@ class BlogScreen extends ConsumerWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: isDark
-              ? [const Color(0xFF1E3A5F), const Color(0xFF14222B)]
+              ? [const Color(0xFF1E3A4C), const Color(0xFF14222B)]
               : [
-                  AppColors.primary.withValues(alpha: 0.12),
-                  AppColors.primary.withValues(alpha: 0.04),
+                  AppColors.primary.withValues(alpha: 0.14),
+                  AppColors.primary.withValues(alpha: 0.05),
                 ],
         ),
       ),

@@ -199,7 +199,7 @@ class ContentItem {
     return null;
   }
 
-  /// Formatted duration string
+  /// Formatted duration string (Arabic default for backward compatibility)
   String get formattedDuration {
     if (durationMinutes == null) return '';
     if (durationMinutes! >= 60) {
@@ -209,16 +209,44 @@ class ContentItem {
     }
     return '$durationMinutes دقيقة';
   }
+
+  /// Locale-aware compact reading/listening duration label.
+  String localizedDuration(BuildContext context) {
+    if (durationMinutes == null || durationMinutes! <= 0) return '';
+    final locale = Localizations.localeOf(context).languageCode.toLowerCase();
+    if (locale.startsWith('en')) {
+      if (durationMinutes! >= 60) {
+        final hours = durationMinutes! ~/ 60;
+        final mins = durationMinutes! % 60;
+        return mins > 0 ? '${hours}h ${mins}m' : '${hours}h';
+      }
+      return '$durationMinutes min';
+    }
+    if (locale.startsWith('fr')) {
+      return '$durationMinutes min';
+    }
+    return formattedDuration;
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Localization helpers
 // ---------------------------------------------------------------------------
 
+final RegExp _emojiStripPattern = RegExp(
+  r'[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0E}\u{FE0F}\u{200D}]',
+  unicode: true,
+);
+
+String _sanitizeTagText(String raw) {
+  return raw.replaceAll(_emojiStripPattern, '').replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
 /// Curated fallback dictionary translating legacy Arabic categories into clean
 /// English tags when `category_en` has not yet been backfilled in Firestore.
 const Map<String, String> _legacyArabicToEnglishCategory = {
   'العلاج المعرفي السلوكي': 'Cognitive Behavioral',
+  'الحياة والنمو': 'Life & Growth',
   'العلاقات والتواصل': 'Relationships & Communication',
   'الأسرة والطفولة': 'Family & Parenting',
   'الاضطرابات النفسية': 'Mental Wellbeing',
@@ -241,6 +269,8 @@ const Map<String, String> _legacyArabicToEnglishCategory = {
   'الامتنان': 'Gratitude',
   'التركيز': 'Focus',
   'العمل والحياة': 'Work-Life Balance',
+  'العادات والتفكير': 'Habits & Mindset',
+  'المشاعر والعواطف': 'Emotions',
   'عام': 'General',
 };
 
@@ -263,11 +293,12 @@ extension ContentItemLocalization on ContentItem {
   }
 
   /// Resolves the category/tag label for [localeCode] ('ar', 'en', 'fr').
+  /// Strips stray emojis so pills stay clean and dictionary lookups match.
   /// In English mode: prefers explicit `categoryEn`, then curated legacy
-  /// dictionary lookup, then original `category`.
+  /// dictionary lookup, then sanitized `category`.
   String localizedCategoryForLocale(String localeCode, {String? fallback}) {
-    final rawAr = (category ?? '').trim();
-    final rawEn = (categoryEn ?? '').trim();
+    final rawAr = _sanitizeTagText(category ?? '');
+    final rawEn = _sanitizeTagText(categoryEn ?? '');
     final isEn = localeCode.toLowerCase().startsWith('en');
 
     if (isEn) {
