@@ -10,8 +10,8 @@ import '../../../reels/models/reel_item.dart';
 import '../../../reels/providers/reels_provider.dart';
 import '../../../reels/repositories/reels_repository.dart';
 
-/// Admin CMS screen for uploading & managing Sanad Reels (MP4 <= 30MB or
-/// YouTube Shorts fallback) with bilingual AR/EN metadata (Spec 010).
+/// Admin CMS screen for managing Sanad Reels (YouTube Shorts primary, MP4
+/// optional) with bilingual AR/EN metadata (Spec 010).
 class ReelsManagementScreen extends ConsumerWidget {
   const ReelsManagementScreen({super.key});
 
@@ -44,8 +44,8 @@ class ReelsManagementScreen extends ConsumerWidget {
                       const SizedBox(height: 4),
                       Text(
                         isAr
-                            ? 'ارفع مقاطع عمودية قصيرة (MP4 حتى 30MB) أو روابط YouTube Shorts'
-                            : 'Upload short vertical MP4 videos (<= 30MB) or YouTube Shorts links.',
+                            ? 'أضف روابط YouTube Shorts أو مقاطع MP4 عمودية قصيرة (حتى 30MB)'
+                            : 'Paste YouTube Shorts links or upload short vertical MP4 videos (<= 30MB).',
                         style: AppTypography.bodySmall.copyWith(
                           color: AppColors.textMuted,
                         ),
@@ -74,7 +74,18 @@ class ReelsManagementScreen extends ConsumerWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
+            reelsAsync.maybeWhen(
+              data: (reels) => Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: _ReelsKpiStrip(
+                  reels: reels,
+                  isDark: isDark,
+                  isAr: isAr,
+                ),
+              ),
+              orElse: () => const SizedBox.shrink(),
+            ),
             Expanded(
               child: reelsAsync.when(
                 loading: () => const Center(
@@ -116,6 +127,80 @@ class ReelsManagementScreen extends ConsumerWidget {
   }
 }
 
+class _ReelsKpiStrip extends StatelessWidget {
+  final List<ReelItem> reels;
+  final bool isDark;
+  final bool isAr;
+
+  const _ReelsKpiStrip({
+    required this.reels,
+    required this.isDark,
+    required this.isAr,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final published = reels.where((r) => r.isPublished).length;
+    final totalViews = reels.fold<int>(0, (sum, r) => sum + r.viewsCount);
+    final totalLikes = reels.fold<int>(0, (sum, r) => sum + r.likesCount);
+
+    Widget tile(String label, String value, IconData icon) {
+      return Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.adminSurface : Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isDark ? Colors.white12 : AppColors.borderLight,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: AppColors.primary),
+              const SizedBox(width: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    value,
+                    style: AppTypography.labelLarge.copyWith(
+                      color: isDark ? Colors.white : AppColors.textPrimary,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Text(
+                    label,
+                    style: AppTypography.caption.copyWith(
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        tile(isAr ? 'إجمالي الريلز' : 'Total Reels', '${reels.length}',
+            Icons.video_library_outlined),
+        const SizedBox(width: 12),
+        tile(isAr ? 'منشور' : 'Published', '$published',
+            Icons.visibility_outlined),
+        const SizedBox(width: 12),
+        tile(isAr ? 'المشاهدات' : 'Total Views', '$totalViews',
+            Icons.play_arrow_rounded),
+        const SizedBox(width: 12),
+        tile(isAr ? 'الإعجابات' : 'Total Likes', '$totalLikes',
+            Icons.favorite_outline_rounded),
+      ],
+    );
+  }
+}
+
 class _AdminReelTile extends ConsumerWidget {
   final ReelItem reel;
   final bool isDark;
@@ -126,6 +211,37 @@ class _AdminReelTile extends ConsumerWidget {
     required this.isDark,
     required this.isAr,
   });
+
+  Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isAr ? 'حذف الريل' : 'Delete Reel'),
+        content: Text(
+          isAr
+              ? 'هل أنت متأكد من حذف "${reel.title}"؟'
+              : 'Are you sure you want to delete "${reel.title}"?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(isAr ? 'إلغاء' : 'Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.statusDanger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(isAr ? 'حذف' : 'Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await ref.read(reelsRepositoryProvider).deleteReel(reel.id);
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -187,6 +303,7 @@ class _AdminReelTile extends ConsumerWidget {
                     _TagChip(label: reel.formattedDuration),
                     _TagChip(label: '#${reel.order}'),
                     _TagChip(label: '${reel.viewsCount} views'),
+                    _TagChip(label: '${reel.likesCount} likes'),
                   ],
                 ),
               ],
@@ -212,9 +329,7 @@ class _AdminReelTile extends ConsumerWidget {
               Icons.delete_outline_rounded,
               color: AppColors.statusDanger,
             ),
-            onPressed: () async {
-              await ref.read(reelsRepositoryProvider).deleteReel(reel.id);
-            },
+            onPressed: () => _confirmDelete(context, ref),
           ),
         ],
       ),
@@ -272,6 +387,7 @@ class _ReelEditorDialogState extends ConsumerState<_ReelEditorDialog> {
   late bool _isPublished;
   double? _uploadProgress;
   bool _saving = false;
+  String? _validationError;
 
   @override
   void initState() {
@@ -291,12 +407,30 @@ class _ReelEditorDialogState extends ConsumerState<_ReelEditorDialog> {
       text: '${e?.durationSeconds ?? 30}',
     );
     _order = TextEditingController(text: '${e?.order ?? 0}');
-    _sourceType = e?.sourceType ?? ReelSourceType.storageMp4;
+    // Default to YouTube Shorts per Dec 2026 client direction.
+    _sourceType = e?.sourceType ?? ReelSourceType.youtubeShort;
     _isPublished = e?.isPublished ?? true;
+    _videoUrl.addListener(_onVideoUrlChanged);
+  }
+
+  void _onVideoUrlChanged() {
+    final raw = _videoUrl.text.trim();
+    if (_sourceType != ReelSourceType.youtubeShort &&
+        ReelItem.extractYouTubeShortId(raw) != null) {
+      setState(() {
+        _sourceType = ReelSourceType.youtubeShort;
+        _validationError = null;
+      });
+      return;
+    }
+    setState(() {
+      if (_validationError != null) _validationError = null;
+    });
   }
 
   @override
   void dispose() {
+    _videoUrl.removeListener(_onVideoUrlChanged);
     _titleAr.dispose();
     _titleEn.dispose();
     _captionAr.dispose();
@@ -373,12 +507,32 @@ class _ReelEditorDialogState extends ConsumerState<_ReelEditorDialog> {
   }
 
   Future<void> _save() async {
-    if (_titleAr.text.trim().isEmpty || _videoUrl.text.trim().isEmpty) return;
-    setState(() => _saving = true);
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
+    if (_titleAr.text.trim().isEmpty || _videoUrl.text.trim().isEmpty) {
+      setState(() {
+        _validationError = isAr
+            ? 'يرجى إدخال العنوان بالعربية ورابط الفيديو.'
+            : 'Please provide an Arabic title and video URL.';
+      });
+      return;
+    }
+    final ytId = _sourceType == ReelSourceType.youtubeShort
+        ? ReelItem.extractYouTubeShortId(_videoUrl.text)
+        : null;
+    if (_sourceType == ReelSourceType.youtubeShort && ytId == null) {
+      setState(() {
+        _validationError = isAr
+            ? 'يرجى لصق رابط YouTube Shorts صالح.'
+            : 'Please paste a valid YouTube Shorts or YouTube URL.';
+      });
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _validationError = null;
+    });
     try {
-      final ytId = _sourceType == ReelSourceType.youtubeShort
-          ? ReelItem.extractYouTubeShortId(_videoUrl.text)
-          : null;
       final effectiveThumb = _thumbUrl.text.trim().isNotEmpty
           ? _thumbUrl.text.trim()
           : (ytId != null ? ReelItem.defaultYouTubeThumbnail(ytId) : '');
@@ -417,6 +571,10 @@ class _ReelEditorDialogState extends ConsumerState<_ReelEditorDialog> {
   @override
   Widget build(BuildContext context) {
     final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
+    final extractedYtId = _sourceType == ReelSourceType.youtubeShort
+        ? ReelItem.extractYouTubeShortId(_videoUrl.text)
+        : null;
+
     return AlertDialog(
       title: Text(
         widget.existing == null
@@ -428,25 +586,32 @@ class _ReelEditorDialogState extends ConsumerState<_ReelEditorDialog> {
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               DropdownButtonFormField<ReelSourceType>(
                 initialValue: _sourceType,
+                isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Source Type',
                   border: OutlineInputBorder(),
                 ),
                 items: const [
                   DropdownMenuItem(
+                    value: ReelSourceType.youtubeShort,
+                    child: Text('YouTube Shorts URL (Recommended)'),
+                  ),
+                  DropdownMenuItem(
                     value: ReelSourceType.storageMp4,
                     child: Text('Direct MP4 (Firebase Storage <= 30MB)'),
                   ),
-                  DropdownMenuItem(
-                    value: ReelSourceType.youtubeShort,
-                    child: Text('YouTube Shorts URL'),
-                  ),
                 ],
                 onChanged: (v) {
-                  if (v != null) setState(() => _sourceType = v);
+                  if (v != null) {
+                    setState(() {
+                      _sourceType = v;
+                      _validationError = null;
+                    });
+                  }
                 },
               ),
               const SizedBox(height: 12),
@@ -459,6 +624,9 @@ class _ReelEditorDialogState extends ConsumerState<_ReelEditorDialog> {
                         labelText: _sourceType == ReelSourceType.youtubeShort
                             ? 'YouTube Shorts URL'
                             : 'MP4 Video URL',
+                        hintText: _sourceType == ReelSourceType.youtubeShort
+                            ? 'https://youtube.com/shorts/...'
+                            : null,
                         border: const OutlineInputBorder(),
                       ),
                     ),
@@ -473,6 +641,14 @@ class _ReelEditorDialogState extends ConsumerState<_ReelEditorDialog> {
                   ],
                 ],
               ),
+              if (_sourceType == ReelSourceType.youtubeShort &&
+                  _videoUrl.text.trim().isNotEmpty) ...[
+                const SizedBox(height: 10),
+                _YouTubePreviewBanner(
+                  videoId: extractedYtId,
+                  isAr: isAr,
+                ),
+              ],
               if (_uploadProgress != null) ...[
                 const SizedBox(height: 8),
                 LinearProgressIndicator(value: _uploadProgress),
@@ -587,6 +763,16 @@ class _ReelEditorDialogState extends ConsumerState<_ReelEditorDialog> {
                 onChanged: (v) => setState(() => _isPublished = v),
                 title: Text(isAr ? 'منشور للمستخدمين' : 'Published'),
               ),
+              if (_validationError != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  _validationError!,
+                  style: AppTypography.bodySmall.copyWith(
+                    color: AppColors.statusDanger,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -605,6 +791,99 @@ class _ReelEditorDialogState extends ConsumerState<_ReelEditorDialog> {
           child: Text(isAr ? 'حفظ' : 'Save'),
         ),
       ],
+    );
+  }
+}
+
+class _YouTubePreviewBanner extends StatelessWidget {
+  final String? videoId;
+  final bool isAr;
+
+  const _YouTubePreviewBanner({required this.videoId, required this.isAr});
+
+  @override
+  Widget build(BuildContext context) {
+    if (videoId == null) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: AppColors.statusDanger.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.error_outline_rounded,
+              size: 16,
+              color: AppColors.statusDanger,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                isAr
+                    ? 'لم يتم التعرف على رابط YouTube Shorts'
+                    : 'Unrecognized YouTube Shorts URL',
+                style: AppTypography.caption.copyWith(
+                  color: AppColors.statusDanger,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final thumbUrl = ReelItem.defaultYouTubeThumbnail(videoId!);
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.statusSuccess.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: AppColors.statusSuccess.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: CachedNetworkImage(
+              imageUrl: thumbUrl,
+              width: 44,
+              height: 60,
+              fit: BoxFit.cover,
+              errorWidget: (_, _, _) => const SizedBox(
+                width: 44,
+                height: 60,
+                child: Icon(Icons.play_circle_outline_rounded),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isAr ? 'رابط YouTube Shorts صالح' : 'Valid YouTube Short',
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.statusSuccess,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'ID: $videoId',
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

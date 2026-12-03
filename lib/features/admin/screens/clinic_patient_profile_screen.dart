@@ -15,6 +15,7 @@ import '../models/clinical_note.dart';
 import '../services/admin_chat_service.dart';
 import '../../therapists/providers/therapist_assignment_provider.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../widgets/patient_gamification_card.dart';
 
 // ── Pure-Dart helpers (top-level so they are unit-testable) ─────────────────
 
@@ -940,6 +941,12 @@ class _ClinicPatientProfileScreenState
                 // Full registration data — every field the user entered, so an
                 // admin can pick the right therapist and understand the case.
                 _buildProfileInfoCard(isDark, userData),
+                const SizedBox(height: 24),
+                PatientGamificationCard(
+                  userId: widget.userId,
+                  userData: userData,
+                  isDark: isDark,
+                ),
                 const SizedBox(height: 24),
                 _SectionCard(
                   title: 'Recent Activity',

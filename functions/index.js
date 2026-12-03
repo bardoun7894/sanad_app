@@ -3813,8 +3813,10 @@ exports.getAdminUsageInsights = functions
 // ============================================================================
 const { createMonthlyGamificationHandlers } = require('./lib/monthlyGamificationHandlers');
 const { createHookedRetentionHandlers } = require('./lib/hookedRetentionHandlers');
+const { createAdminGamificationHandlers } = require('./lib/adminGamificationHandlers');
 const monthlyGamificationHandlers = createMonthlyGamificationHandlers(db);
 const hookedRetentionHandlers = createHookedRetentionHandlers(db);
+const adminGamificationHandlers = createAdminGamificationHandlers(db);
 exports.startDailyChallenge = monthlyGamificationHandlers.startDailyChallenge;
 exports.completeDailyChallenge = monthlyGamificationHandlers.completeDailyChallenge;
 exports.equipMonthlyBadge = monthlyGamificationHandlers.equipMonthlyBadge;
@@ -3827,6 +3829,14 @@ exports.sendMorningChallengeReminders =
   hookedRetentionHandlers.sendMorningChallengeReminders;
 exports.sendGentleComebackNudges =
   hookedRetentionHandlers.sendGentleComebackNudges;
+exports.adminGetGamificationOverview =
+  adminGamificationHandlers.adminGetGamificationOverview;
+exports.adminAdjustUserGoldCoins =
+  adminGamificationHandlers.adminAdjustUserGoldCoins;
+exports.adminSeedMonthlyChallenges =
+  adminGamificationHandlers.adminSeedMonthlyChallenges;
+exports.adminTriggerMonthlyBadgeEvaluation =
+  adminGamificationHandlers.adminTriggerMonthlyBadgeEvaluation;
 
 // ============================================================================
 // Spec 009 — Community Comment, Reaction Digest & Official Post Notifications

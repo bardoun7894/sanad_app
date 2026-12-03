@@ -73,6 +73,8 @@
     {"collectionGroup": "reels", "queryScope": "COLLECTION", "fields": [{"fieldPath": "is_published", "order": "ASCENDING"}, {"fieldPath": "order", "order": "ASCENDING"}, {"fieldPath": "created_at", "order": "DESCENDING"}]}
   ],
   "fieldOverrides": [
-    {"collectionGroup": "mood_entries", "fieldPath": "date", "ttl": false, "indexes": [{"order": "ASCENDING", "queryScope": "COLLECTION"}, {"order": "DESCENDING", "queryScope": "COLLECTION"}, {"arrayConfig": "CONTAINS", "queryScope": "COLLECTION"}, {"order": "ASCENDING", "queryScope": "COLLECTION_GROUP"}, {"order": "DESCENDING", "queryScope": "COLLECTION_GROUP"}]}
+    {"collectionGroup": "mood_entries", "fieldPath": "date", "ttl": false, "indexes": [{"order": "ASCENDING", "queryScope": "COLLECTION"}, {"order": "DESCENDING", "queryScope": "COLLECTION"}, {"arrayConfig": "CONTAINS", "queryScope": "COLLECTION"}, {"order": "ASCENDING", "queryScope": "COLLECTION_GROUP"}, {"order": "DESCENDING", "queryScope": "COLLECTION_GROUP"}]},
+    {"collectionGroup": "monthly_challenge_logs", "fieldPath": "year_month", "ttl": false, "indexes": [{"order": "ASCENDING", "queryScope": "COLLECTION"}, {"order": "DESCENDING", "queryScope": "COLLECTION"}, {"order": "ASCENDING", "queryScope": "COLLECTION_GROUP"}]},
+    {"collectionGroup": "monthly_badges", "fieldPath": "year_month", "ttl": false, "indexes": [{"order": "ASCENDING", "queryScope": "COLLECTION"}, {"order": "DESCENDING", "queryScope": "COLLECTION"}, {"order": "ASCENDING", "queryScope": "COLLECTION_GROUP"}]}
   ]
 }

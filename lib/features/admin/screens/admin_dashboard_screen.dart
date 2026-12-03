@@ -6,12 +6,14 @@ import '../../../../core/l10n/language_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../chat/providers/handoff_provider.dart';
 import '../providers/activity_log_provider.dart';
+import '../providers/admin_gamification_provider.dart';
 import '../providers/admin_provider.dart';
 import '../providers/signup_failures_provider.dart';
 import '../widgets/dashboard/clinic_pulse_card.dart';
 import '../widgets/dashboard/crisis_alerts_panel.dart';
 import '../widgets/dashboard/dashboard_kpi_row.dart';
 import '../widgets/dashboard/dashboard_operational_cards.dart';
+import '../widgets/dashboard/gamification_retention_card.dart';
 import '../widgets/dashboard/risk_alerts_panel.dart';
 import '../widgets/dashboard/weekly_agenda.dart';
 import '../widgets/handoff_queue_widget.dart';
@@ -39,7 +41,7 @@ class AdminDashboardScreen extends ConsumerWidget {
           const SizedBox(height: 16),
 
           // 2. Quick Actions Pill Strip (2026 Bento pattern)
-          _buildQuickActionsStrip(context, isDark, s),
+          _buildQuickActionsStrip(context, isDark, isAr, s),
           const SizedBox(height: 20),
 
           // 3. Hero Bento KPI Row
@@ -118,6 +120,10 @@ class AdminDashboardScreen extends ConsumerWidget {
 
           // 6. Clinic Pulse & Content Breakdown (fl_chart Donut + Metric Bars)
           const ClinicPulseCard(),
+          const SizedBox(height: 20),
+
+          // 6b. Challenges, Gold Coins, Reels & Hooked Retention Health
+          const GamificationRetentionCard(),
           const SizedBox(height: 20),
 
           // 7. Bottom Operational Row (Signup Health + Recent Activity)
@@ -209,6 +215,7 @@ class AdminDashboardScreen extends ConsumerWidget {
             child: InkWell(
               onTap: () {
                 ref.invalidate(dashboardStatsProvider);
+                ref.invalidate(adminGamificationOverviewProvider);
                 ref.invalidate(recentActivityProvider);
                 ref.invalidate(incompleteProfilesProvider);
                 ref.invalidate(pendingHandoffsProvider);
@@ -301,7 +308,12 @@ class AdminDashboardScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildQuickActionsStrip(BuildContext context, bool isDark, S s) {
+  Widget _buildQuickActionsStrip(
+    BuildContext context,
+    bool isDark,
+    bool isAr,
+    S s,
+  ) {
     final actions = [
       (
         icon: Icons.person_add_alt_1_rounded,
@@ -314,6 +326,24 @@ class AdminDashboardScreen extends ConsumerWidget {
         label: s.scheduleSession,
         color: AppColors.statusSuccess,
         route: '/admin/bookings',
+      ),
+      (
+        icon: Icons.flag_rounded,
+        label: s.challenges,
+        color: const Color(0xFFD97706),
+        route: '/admin/cms/challenges',
+      ),
+      (
+        icon: Icons.smart_display_rounded,
+        label: isAr ? 'سند ريلز' : 'Sanad Reels',
+        color: const Color(0xFF8B5CF6),
+        route: '/admin/cms/reels',
+      ),
+      (
+        icon: Icons.verified_rounded,
+        label: isAr ? 'منشورات سند' : 'Official Posts',
+        color: const Color(0xFF0EA5E9),
+        route: '/admin/cms/official-posts',
       ),
       (
         icon: Icons.medical_services_rounded,

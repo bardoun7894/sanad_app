@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/l10n/language_provider.dart';
 import '../../providers/admin_content_provider.dart';
 import '../../models/cms_models.dart';
+import '../../widgets/monthly_challenges_admin_dialogs.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/glass_card.dart';
 
@@ -15,6 +17,8 @@ class ChallengesManagementScreen extends ConsumerStatefulWidget {
 
 class _ChallengesManagementScreenState
     extends ConsumerState<ChallengesManagementScreen> {
+  String _selectedMonthFilter = 'all';
+
   @override
   void initState() {
     super.initState();
@@ -23,11 +27,41 @@ class _ChallengesManagementScreenState
     );
   }
 
+  List<String> _extractMonths(List<DailyChallenge> challenges) {
+    final months = <String>{};
+    for (final c in challenges) {
+      final date = c.scheduledDate ?? '';
+      if (date.length >= 7) {
+        months.add(date.substring(0, 7));
+      }
+    }
+    final sorted = months.toList()..sort();
+    return sorted;
+  }
+
+  List<DailyChallenge> _filteredChallenges(List<DailyChallenge> challenges) {
+    if (_selectedMonthFilter == 'all') return challenges;
+    if (_selectedMonthFilter == 'unscheduled') {
+      return challenges
+          .where((c) => c.scheduledDate == null || c.scheduledDate!.isEmpty)
+          .toList();
+    }
+    return challenges
+        .where((c) => (c.scheduledDate ?? '').startsWith(_selectedMonthFilter))
+        .toList();
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(adminContentProvider);
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
     final theme = Theme.of(context);
     final textColor = theme.textTheme.bodyLarge?.color ?? Colors.white;
+    final months = _extractMonths(state.challenges);
+    final filtered = _filteredChallenges(state.challenges);
+    final unscheduledCount = state.challenges
+        .where((c) => c.scheduledDate == null || c.scheduledDate!.isEmpty)
+        .length;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -35,10 +69,22 @@ class _ChallengesManagementScreenState
         backgroundColor: Colors.transparent,
         elevation: 0,
         title: Text(
-          'Challenges Management',
-          style: TextStyle(color: textColor),
+          isAr ? 'إدارة التحديات الشهرية' : 'Challenges Management',
+          style: TextStyle(color: textColor, fontWeight: FontWeight.w700),
         ),
         actions: [
+          TextButton.icon(
+            onPressed: () =>
+                showSeedMonthlyChallengesDialog(context, ref, isAr: isAr),
+            icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+            label: Text(isAr ? 'توليد شهر' : 'Seed Month'),
+          ),
+          const SizedBox(width: 4),
+          TextButton.icon(
+            onPressed: () => showEvaluateBadgesDialog(context, ref, isAr: isAr),
+            icon: const Icon(Icons.military_tech_rounded, size: 18),
+            label: Text(isAr ? 'تقييم الأوسمة' : 'Evaluate Badges'),
+          ),
           IconButton(
             icon: Icon(Icons.refresh_rounded, color: textColor),
             onPressed: () =>
@@ -67,7 +113,7 @@ class _ChallengesManagementScreenState
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    'No challenges yet',
+                    isAr ? 'لا توجد تحديات بعد' : 'No challenges yet',
                     style: TextStyle(
                       color: textColor.withValues(alpha: 0.5),
                       fontSize: 16,
@@ -75,7 +121,9 @@ class _ChallengesManagementScreenState
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Tap + to add daily challenges',
+                    isAr
+                        ? 'استخدم «توليد شهر» أو زر + لإضافة تحديات يومية'
+                        : 'Use Seed Month or tap + to add daily challenges',
                     style: TextStyle(
                       color: textColor.withValues(alpha: 0.3),
                       fontSize: 14,
@@ -84,18 +132,85 @@ class _ChallengesManagementScreenState
                 ],
               ),
             )
-          : ReorderableListView.builder(
-              padding: const EdgeInsets.all(24),
-              itemCount: state.challenges.length,
-              onReorderItem: _onReorder,
-              itemBuilder: (context, index) {
-                final challenge = state.challenges[index];
-                return Padding(
-                  key: ValueKey(challenge.id),
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: _buildChallengeCard(challenge, textColor, index),
-                );
-              },
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
+                  child: Row(
+                    children: [
+                      ChoiceChip(
+                        label: Text(
+                          '${isAr ? 'الكل' : 'All'} (${state.challenges.length})',
+                        ),
+                        selected: _selectedMonthFilter == 'all',
+                        onSelected: (_) =>
+                            setState(() => _selectedMonthFilter = 'all'),
+                      ),
+                      for (final ym in months) ...[
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label: Text(
+                            '$ym (${state.challenges.where((c) => (c.scheduledDate ?? '').startsWith(ym)).length})',
+                          ),
+                          selected: _selectedMonthFilter == ym,
+                          onSelected: (_) =>
+                              setState(() => _selectedMonthFilter = ym),
+                        ),
+                      ],
+                      if (unscheduledCount > 0) ...[
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label: Text(
+                            '${isAr ? 'غير مجدول' : 'Unscheduled'} ($unscheduledCount)',
+                          ),
+                          selected: _selectedMonthFilter == 'unscheduled',
+                          onSelected: (_) => setState(
+                            () => _selectedMonthFilter = 'unscheduled',
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: _selectedMonthFilter == 'all'
+                      ? ReorderableListView.builder(
+                          padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                          itemCount: filtered.length,
+                          onReorderItem: _onReorder,
+                          itemBuilder: (context, index) {
+                            final challenge = filtered[index];
+                            return Padding(
+                              key: ValueKey(challenge.id),
+                              padding: const EdgeInsets.only(bottom: 16),
+                              child: _buildChallengeCard(
+                                challenge,
+                                textColor,
+                                index,
+                              ),
+                            );
+                          },
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                          itemCount: filtered.length,
+                          itemBuilder: (context, index) {
+                            final challenge = filtered[index];
+                            return Padding(
+                              key: ValueKey(challenge.id),
+                              padding: const EdgeInsets.only(bottom: 16),
+                              child: _buildChallengeCard(
+                                challenge,
+                                textColor,
+                                index,
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
             ),
     );
   }
@@ -418,7 +533,7 @@ class _ChallengesManagementScreenState
             ? challenge.weekArc
             : null;
     bool isActive = challenge?.isActive ?? true;
-    bool notifyUsers = true;
+    bool notifyUsers = false;
 
     showDialog(
       context: context,
