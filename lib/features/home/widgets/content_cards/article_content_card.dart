@@ -141,7 +141,7 @@ class ArticleContentCard extends StatelessWidget {
                   ),
 
                   // Reading time badge
-                  if (content.formattedDuration.isNotEmpty)
+                  if (content.localizedDuration(context).isNotEmpty)
                     Positioned(
                       top: 14,
                       left: 14,
@@ -164,7 +164,7 @@ class ArticleContentCard extends StatelessWidget {
                             ),
                             const SizedBox(width: 3),
                             Text(
-                              content.formattedDuration,
+                              content.localizedDuration(context),
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 10,
