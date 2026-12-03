@@ -9,22 +9,26 @@ import 'streak_provider.dart';
 class DailyChallengeState {
   final DailyChallenge? challenge;
   final bool isLoading;
+  final bool isSkipped;
   final String? error;
 
   const DailyChallengeState({
     this.challenge,
     this.isLoading = false,
+    this.isSkipped = false,
     this.error,
   });
 
   DailyChallengeState copyWith({
     DailyChallenge? challenge,
     bool? isLoading,
+    bool? isSkipped,
     String? error,
   }) {
     return DailyChallengeState(
       challenge: challenge ?? this.challenge,
       isLoading: isLoading ?? this.isLoading,
+      isSkipped: isSkipped ?? this.isSkipped,
       error: error,
     );
   }
@@ -184,12 +188,16 @@ class DailyChallengeNotifier extends StateNotifier<DailyChallengeState> {
     }
   }
 
-  /// Skip today's challenge (doesn't affect streak)
+  /// Skip today's challenge (doesn't affect streak or grant coins)
   void skipChallenge() {
     if (state.challenge == null) return;
-    state = DailyChallengeState(
-      challenge: state.challenge!.copyWith(isCompleted: true),
-    );
+    state = state.copyWith(isSkipped: true);
+  }
+
+  /// Restore a skipped challenge for today
+  void restoreSkippedChallenge() {
+    if (state.challenge == null) return;
+    state = state.copyWith(isSkipped: false);
   }
 
   /// Refresh the challenge
