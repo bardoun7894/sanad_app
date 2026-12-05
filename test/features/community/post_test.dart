@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sanad_app/core/services/notification_routing.dart';
 import 'package:sanad_app/features/community/models/post.dart';
 import 'package:sanad_app/features/community/providers/community_provider.dart';
+import 'package:sanad_app/features/community/repositories/community_repository.dart';
 import 'package:sanad_app/features/community/widgets/reaction_picker_pill.dart';
 
 void main() {
@@ -254,4 +256,48 @@ void main() {
       expect(PostCategoryData.getLabel(PostCategory.selfCare), 'Self Care');
     });
   });
+
+  group('CommunityNotifier.setCategory', () {
+    test('passing null clears selectedCategory back to All', () {
+      final container = ProviderContainer(
+        overrides: [
+          communityRepositoryProvider.overrideWithValue(_FakeCommunityRepo()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(communityProvider.notifier);
+      expect(container.read(communityProvider).selectedCategory, isNull);
+
+      notifier.setCategory(PostCategory.general);
+      expect(
+        container.read(communityProvider).selectedCategory,
+        PostCategory.general,
+      );
+
+      notifier.setCategory(PostCategory.anxiety);
+      expect(
+        container.read(communityProvider).selectedCategory,
+        PostCategory.anxiety,
+      );
+
+      // Tapping "All" ("الكل") passes null and must clear back to null.
+      notifier.setCategory(null);
+      expect(container.read(communityProvider).selectedCategory, isNull);
+
+      // Tapping the same category twice also toggles back to null.
+      notifier.setCategory(PostCategory.general);
+      notifier.setCategory(PostCategory.general);
+      expect(container.read(communityProvider).selectedCategory, isNull);
+    });
+  });
+}
+
+class _FakeCommunityRepo implements CommunityRepository {
+  @override
+  Stream<PostsQueryResult> getPostsStream({int limit = 30}) =>
+      const Stream.empty();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

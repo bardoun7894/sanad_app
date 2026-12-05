@@ -916,7 +916,7 @@ class _CategoryFilter extends StatelessWidget {
                 icon: PostCategoryData.getIcon(category),
                 isSelected: selectedCategory == category,
                 onTap: () => onCategorySelected(category),
-                color: PostCategoryData.getColor(category),
+                color: PostCategoryData.getIconColor(category),
                 isDark: isDark,
               ),
             );

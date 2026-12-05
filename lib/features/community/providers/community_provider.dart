@@ -238,7 +238,7 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
   }
 
   void setCategory(PostCategory? category) {
-    if (category == state.selectedCategory) {
+    if (category == null || category == state.selectedCategory) {
       state = state.copyWith(clearCategory: true);
     } else {
       state = state.copyWith(selectedCategory: category);
