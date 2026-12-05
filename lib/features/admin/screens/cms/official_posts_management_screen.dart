@@ -1,14 +1,12 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 import '../../../../core/l10n/language_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
-import '../../../auth/providers/auth_provider.dart';
 import '../../../community/models/post.dart';
 import '../../../community/repositories/community_repository.dart';
+import 'official_post_form_dialog.dart';
 
 final officialPostsAdminStreamProvider = StreamProvider.autoDispose<List<Post>>(
   (ref) {
@@ -139,7 +137,7 @@ class OfficialPostsManagementScreen extends ConsumerWidget {
   Future<void> _openCreateDialog(BuildContext context, WidgetRef ref) async {
     await showDialog<void>(
       context: context,
-      builder: (_) => const _CreateOfficialPostDialog(),
+      builder: (_) => const OfficialPostFormDialog(),
     );
   }
 }
@@ -157,6 +155,7 @@ class _OfficialPostAdminTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final strings = ref.watch(stringsProvider);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -209,11 +208,14 @@ class _OfficialPostAdminTile extends ConsumerWidget {
                       decoration: BoxDecoration(
                         color: PostCategoryData.getColor(
                           post.category,
-                        ).withValues(alpha: 0.14),
+                        ).withValues(alpha: 0.25),
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
-                        PostCategoryData.getLabel(post.category),
+                        PostCategoryData.getLabel(
+                          post.category,
+                          strings: strings,
+                        ),
                         style: AppTypography.caption.copyWith(
                           color: PostCategoryData.getIconColor(post.category),
                           fontWeight: FontWeight.w600,
@@ -264,246 +266,65 @@ class _OfficialPostAdminTile extends ConsumerWidget {
               ],
             ),
           ),
-          IconButton(
-            tooltip: isAr ? 'حذف' : 'Delete',
-            icon: const Icon(
-              Icons.delete_outline_rounded,
-              color: AppColors.statusDanger,
-            ),
-            onPressed: () async {
-              final ok = await showDialog<bool>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  title: Text(isAr ? 'حذف المنشور الرسمي' : 'Delete Post'),
-                  content: Text(
-                    isAr
-                        ? 'هل تريد حذف هذا المنشور نهائياً؟'
-                        : 'Delete this official post permanently?',
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, false),
-                      child: Text(isAr ? 'إلغاء' : 'Cancel'),
-                    ),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.statusDanger,
-                        foregroundColor: Colors.white,
-                      ),
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: Text(isAr ? 'حذف' : 'Delete'),
-                    ),
-                  ],
-                ),
-              );
-              if (ok == true) {
-                await ref.read(communityRepositoryProvider).deletePost(post.id);
-              }
-            },
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CreateOfficialPostDialog extends ConsumerStatefulWidget {
-  const _CreateOfficialPostDialog();
-
-  @override
-  ConsumerState<_CreateOfficialPostDialog> createState() =>
-      _CreateOfficialPostDialogState();
-}
-
-class _CreateOfficialPostDialogState
-    extends ConsumerState<_CreateOfficialPostDialog> {
-  final _contentController = TextEditingController();
-  final _imageUrlController = TextEditingController();
-  PostCategory _category = PostCategory.general;
-  bool _notifyUsers = true;
-  bool _isUploading = false;
-  bool _isSaving = false;
-
-  @override
-  void dispose() {
-    _contentController.dispose();
-    _imageUrlController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pickAndUploadImage() async {
-    final picker = ImagePicker();
-    final picked = await picker.pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1600,
-      imageQuality: 84,
-    );
-    if (picked == null) return;
-
-    setState(() => _isUploading = true);
-    try {
-      final bytes = await picked.readAsBytes();
-      final ext = picked.name.split('.').last.toLowerCase();
-      final safeExt = (ext == 'png' || ext == 'webp') ? ext : 'jpg';
-      final fileName =
-          'official_${DateTime.now().millisecondsSinceEpoch}.$safeExt';
-      final storageRef = FirebaseStorage.instance
-          .ref()
-          .child('community_official_images')
-          .child(fileName);
-      await storageRef.putData(
-        bytes,
-        SettableMetadata(contentType: 'image/$safeExt'),
-      );
-      final url = await storageRef.getDownloadURL();
-      if (mounted) {
-        _imageUrlController.text = url;
-        setState(() {});
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Image upload failed: $e')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isUploading = false);
-    }
-  }
-
-  Future<void> _publish() async {
-    final content = _contentController.text.trim();
-    if (content.isEmpty) return;
-
-    setState(() => _isSaving = true);
-    try {
-      final adminUid = ref.read(authProvider).user?.uid ?? 'sanad_official';
-      await ref.read(communityRepositoryProvider).addOfficialPost(
-        content: content,
-        category: _category,
-        adminUid: adminUid,
-        imageUrl: _imageUrlController.text.trim().isEmpty
-            ? null
-            : _imageUrlController.text.trim(),
-        notifyUsers: _notifyUsers,
-      );
-      if (mounted) Navigator.pop(context);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to publish: $e')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isSaving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
-    return AlertDialog(
-      title: Text(isAr ? 'نشر منشور رسمي' : 'Publish Official Post'),
-      content: SizedBox(
-        width: 520,
-        child: SingleChildScrollView(
-          child: Column(
+          Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              DropdownButtonFormField<PostCategory>(
-                initialValue: _category,
-                decoration: InputDecoration(
-                  labelText: isAr ? 'التصنيف' : 'Category',
-                  border: const OutlineInputBorder(),
+              IconButton(
+                tooltip: isAr ? 'تعديل المنشور' : 'Edit Post',
+                icon: const Icon(
+                  Icons.edit_outlined,
+                  color: AppColors.primary,
                 ),
-                items: PostCategory.values
-                    .map(
-                      (c) => DropdownMenuItem(
-                        value: c,
-                        child: Text(PostCategoryData.getLabel(c)),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => _category = v);
+                onPressed: () {
+                  showDialog<void>(
+                    context: context,
+                    builder: (_) => OfficialPostFormDialog(existingPost: post),
+                  );
                 },
               ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _contentController,
-                maxLines: 5,
-                decoration: InputDecoration(
-                  labelText: isAr ? 'محتوى المنشور' : 'Post Content',
-                  border: const OutlineInputBorder(),
+              IconButton(
+                tooltip: isAr ? 'حذف' : 'Delete',
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  color: AppColors.statusDanger,
                 ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _imageUrlController,
-                      decoration: InputDecoration(
-                        labelText: isAr
-                            ? 'رابط الصورة (اختياري)'
-                            : 'Image URL (optional)',
-                        border: const OutlineInputBorder(),
+                onPressed: () async {
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: Text(isAr ? 'حذف المنشور الرسمي' : 'Delete Post'),
+                      content: Text(
+                        isAr
+                            ? 'هل تريد حذف هذا المنشور نهائياً؟'
+                            : 'Delete this official post permanently?',
                       ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: Text(isAr ? 'إلغاء' : 'Cancel'),
+                        ),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.statusDanger,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () => Navigator.pop(ctx, true),
+                          child: Text(isAr ? 'حذف' : 'Delete'),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton.icon(
-                    onPressed: _isUploading ? null : _pickAndUploadImage,
-                    icon: _isUploading
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.upload_rounded, size: 18),
-                    label: Text(isAr ? 'رفع' : 'Upload'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _notifyUsers,
-                onChanged: (v) => setState(() => _notifyUsers = v),
-                title: Text(
-                  isAr
-                      ? 'إرسال إشعار لجميع المستخدمين'
-                      : 'Notify all users via push',
-                ),
+                  );
+                  if (ok == true) {
+                    await ref
+                        .read(communityRepositoryProvider)
+                        .deletePost(post.id);
+                  }
+                },
               ),
             ],
           ),
-        ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _isSaving ? null : () => Navigator.pop(context),
-          child: Text(isAr ? 'إلغاء' : 'Cancel'),
-        ),
-        ElevatedButton(
-          onPressed: _isSaving ? null : _publish,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.primary,
-            foregroundColor: Colors.white,
-          ),
-          child: _isSaving
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white,
-                  ),
-                )
-              : Text(isAr ? 'نشر الآن' : 'Publish'),
-        ),
-      ],
     );
   }
 }

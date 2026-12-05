@@ -69,6 +69,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   bool _isNudgeVisible = false;
   bool _hasShownMonthlyCelebration = false;
   final SubscriptionNudgeService _nudgeService = SubscriptionNudgeService();
+  final GlobalKey _walletHeaderKey = GlobalKey();
 
   @override
   void initState() {
@@ -291,14 +292,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-              // Enhanced Header with time-based greeting and streak
+              // Enhanced Header with time-based greeting, streak, and labeled 3D actions
               GreetingHeader(
                 userName: userName,
                 avatarUrl: avatarUrl,
                 notificationCount: notificationCount,
                 onNotificationTap: () => context.push(AppRoutes.notifications),
                 onJournalTap: () => context.push(AppRoutes.journal),
-                onReelsTap: () => context.push(AppRoutes.reels),
+                onWalletTap: () => context.push(AppRoutes.wallet),
+                walletIconKey: _walletHeaderKey,
                 onAvatarTap: () => context.push(AppRoutes.profile),
                 isPremium: isPremium,
                 subscriptionTier: ref.watch(subscriptionTierProvider),
@@ -349,6 +351,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
               // Daily Challenge Card (Primary daily Hooked trigger above the fold)
               DailyChallengeCard(
+                walletTargetKey: _walletHeaderKey,
                 onComplete: () {
                   // Check for new achievements after completing challenge
                   final streakData = ref.read(streakProvider);

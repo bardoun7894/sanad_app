@@ -16,21 +16,28 @@ import '../../engagement/models/challenge.dart';
 import '../../engagement/providers/challenge_provider.dart';
 import '../../gamification/providers/monthly_gamification_provider.dart';
 import '../../gamification/widgets/coin_reward_dialog.dart';
+import '../../gamification/widgets/flying_coin_overlay.dart';
 import 'daily_challenge_subwidgets.dart';
 
 /// Soft-Glass Daily Challenge Card with server-verified 10-hour completion lock,
 /// optional My Journal deep-link verification, honest self-confirmation, and
-/// Sanad Gold Coin reward celebration.
+/// Sanad Gold Coin flight-to-wallet reward celebration.
 class DailyChallengeCard extends ConsumerStatefulWidget {
   final VoidCallback? onComplete;
+  final GlobalKey? walletTargetKey;
 
-  const DailyChallengeCard({super.key, this.onComplete});
+  const DailyChallengeCard({
+    super.key,
+    this.onComplete,
+    this.walletTargetKey,
+  });
 
   @override
   ConsumerState<DailyChallengeCard> createState() => _DailyChallengeCardState();
 }
 
 class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
+  final GlobalKey _completeButtonKey = GlobalKey();
   Timer? _countdownTimer;
   bool _playedUnlockCue = false;
   bool _selfConfirmed = false;
@@ -371,6 +378,7 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
     }
 
     return FilledButton.icon(
+      key: _completeButtonKey,
       onPressed: !canComplete
           ? null
           : () async {
@@ -393,6 +401,27 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
               widget.onComplete?.call();
 
               if (!context.mounted) return;
+
+              // Fly 3D metallic gold coins from the challenge button into the
+              // header Wallet icon, triggering its catch bounce & chime.
+              await launchFlyingGoldCoin(
+                context: context,
+                sourceKey: _completeButtonKey,
+                targetKey: widget.walletTargetKey,
+                coinCount: 3,
+                onLand: () {
+                  if (!mounted) return;
+                  ref.read(walletCoinLandSignalProvider.notifier).state++;
+                  ref
+                      .read(sanadSoundServiceProvider)
+                      .play(SanadSoundCue.celebrate);
+                },
+              );
+
+              if (!context.mounted) return;
+              await Future<void>.delayed(const Duration(milliseconds: 220));
+              if (!context.mounted) return;
+
               final latestSummary =
                   ref.read(monthlyGamificationProvider).summary;
               final totalCoins = latestSummary.goldCoins > currentCoins

@@ -181,6 +181,25 @@ class CommunityRepository {
     return doc.id;
   }
 
+  /// Admin-only: updates an existing official Sanad Therapy post's content,
+  /// category tag, and optional imageUrl (deletes image_url when cleared).
+  Future<void> updateOfficialPost({
+    required String postId,
+    required String content,
+    required PostCategory category,
+    String? imageUrl,
+  }) async {
+    final trimmedImage = imageUrl?.trim();
+    await _firestore.collection('posts').doc(postId).update({
+      'content': content.trim(),
+      'category': category.name,
+      'image_url': (trimmedImage != null && trimmedImage.isNotEmpty)
+          ? trimmedImage
+          : FieldValue.delete(),
+      'updated_at': FieldValue.serverTimestamp(),
+    });
+  }
+
   Future<void> deletePost(String postId) async {
     await _firestore.collection('posts').doc(postId).delete();
   }
