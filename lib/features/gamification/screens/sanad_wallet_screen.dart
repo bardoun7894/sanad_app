@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/l10n/coaching_wording.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../../core/services/sanad_sound_service.dart';
 import '../../../core/theme/app_typography.dart';
@@ -94,8 +95,8 @@ class SanadWalletScreen extends ConsumerWidget {
                     children: [
                       Text(
                         isArabic
-                            ? 'تكسب عملة سند ذهبية واحدة مقابل كل تحدٍّ يومي تُنجزه. ستتمكن قريباً من استبدال عملاتك بخصومات على الجلسات ومزايا حصرية داخل التطبيق.'
-                            : 'Earn 1 Sanad Gold Coin for every daily challenge you complete. Soon you will be able to redeem your coins for session discounts and exclusive perks.',
+                            ? 'تكسب عملة سند ذهبية واحدة مقابل كل تحدٍّ يومي تُنجزه لتتبع تقدّمك نحو مزايا الجلسات والأوسمة الشهرية.'
+                            : 'Earn 1 Sanad Gold Coin for every daily challenge you complete to track your progress toward session perks and monthly badges.',
                         style: AppTypography.bodySmall.copyWith(
                           color: secondaryText,
                           height: 1.5,
@@ -125,9 +126,11 @@ class SanadWalletScreen extends ConsumerWidget {
                       _RewardTierRow(
                         coinsRequired: 60,
                         currentCoins: summary.goldCoins,
-                        title: isArabic
-                            ? 'جلسة دعم نفسي مميزة'
-                            : 'Complimentary Wellness Session',
+                        title: CoachingWording.any(
+                          isArabic
+                              ? 'جلسة دعم نفسي مميزة'
+                              : 'Complimentary Wellness Session',
+                        ),
                         isArabic: isArabic,
                         isDark: isDark,
                       ),
@@ -301,13 +304,16 @@ class _RewardTierRow extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: goldColor.withValues(alpha: 0.16),
+                  color: (reached ? const Color(0xFF059669) : goldColor)
+                      .withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
-                  isArabic ? 'قريباً' : 'Soon',
+                  reached
+                      ? (isArabic ? 'مؤهّل' : 'Eligible')
+                      : (isArabic ? 'قيد التقدم' : 'In Progress'),
                   style: AppTypography.caption.copyWith(
-                    color: goldColor,
+                    color: reached ? const Color(0xFF059669) : goldColor,
                     fontWeight: FontWeight.w800,
                     fontSize: 10,
                   ),
