@@ -6,14 +6,18 @@ import 'package:go_router/go_router.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../../core/services/sanad_sound_service.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/sanad_motion.dart';
 import '../../../core/theme/soft_glass_tokens.dart';
+import '../../../core/widgets/glass_card.dart';
 import '../../../routes/app_routes.dart';
 import '../models/reel_item.dart';
 import '../providers/reels_provider.dart';
 
-/// Horizontal Soft-Glass strip of 9:16 Sanad Reels cards placed on HomeScreen
-/// below Daily Challenge & Mood Check-in. Collapses cleanly when empty.
-class HomeReelsStrip extends ConsumerWidget {
+/// Full-width Soft-Glass Sanad Reels showcase card placed in the Home screen's
+/// media discovery section (above Blog / Podcast / Sanad Tube). Renders a
+/// balanced edge-to-edge card for 1 reel and a smooth full-width carousel with
+/// pill dots when multiple reels exist. Collapses cleanly when empty.
+class HomeReelsStrip extends ConsumerStatefulWidget {
   final List<ReelItem>? reelsOverride;
   final void Function(ReelItem reel)? onOpenReel;
   final VoidCallback? onSeeAll;
@@ -26,26 +30,46 @@ class HomeReelsStrip extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (reelsOverride != null) {
-      return _buildStrip(context, ref, reelsOverride!);
+  ConsumerState<HomeReelsStrip> createState() => _HomeReelsStripState();
+}
+
+class _HomeReelsStripState extends ConsumerState<HomeReelsStrip> {
+  final PageController _pageController = PageController();
+  int _activeIndex = 0;
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.reelsOverride != null) {
+      return _buildSection(context, widget.reelsOverride!);
     }
 
     final reelsAsync = ref.watch(publishedReelsProvider);
     return reelsAsync.when(
       loading: () => const SizedBox.shrink(),
       error: (_, _) => const SizedBox.shrink(),
-      data: (reels) => _buildStrip(context, ref, reels),
+      data: (reels) => _buildSection(context, reels),
     );
   }
 
-  Widget _buildStrip(
-    BuildContext context,
-    WidgetRef ref,
-    List<ReelItem> reels,
-  ) {
+  void _handleOpenReel(BuildContext context, ReelItem reel) {
+    ref.read(sanadSoundServiceProvider).play(SanadSoundCue.tap);
+    if (widget.onOpenReel != null) {
+      widget.onOpenReel!(reel);
+    } else {
+      context.push('${AppRoutes.reels}?id=${reel.id}');
+    }
+  }
+
+  Widget _buildSection(BuildContext context, List<ReelItem> reels) {
     if (reels.isEmpty) return const SizedBox.shrink();
 
+    final visibleReels = reels.length > 10 ? reels.sublist(0, 10) : reels;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final tokens = SoftGlassTokens.of(context);
     final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
@@ -99,8 +123,8 @@ class HomeReelsStrip extends ConsumerWidget {
               TextButton(
                 onPressed: () {
                   ref.read(sanadSoundServiceProvider).play(SanadSoundCue.tap);
-                  if (onSeeAll != null) {
-                    onSeeAll!();
+                  if (widget.onSeeAll != null) {
+                    widget.onSeeAll!();
                   } else {
                     context.push(AppRoutes.reels);
                   }
@@ -117,164 +141,288 @@ class HomeReelsStrip extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 12),
-        SizedBox(
-          height: 196,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
+        if (visibleReels.length == 1)
+          Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            itemCount: reels.length > 10 ? 10 : reels.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 12),
-            itemBuilder: (context, index) {
-              final reel = reels[index];
-              return _ReelThumbCard(
-                reel: reel,
-                onTap: () {
-                  ref.read(sanadSoundServiceProvider).play(SanadSoundCue.tap);
-                  if (onOpenReel != null) {
-                    onOpenReel!(reel);
-                  } else {
-                    context.push('${AppRoutes.reels}?id=${reel.id}');
-                  }
-                },
-              );
-            },
+            child: _FeaturedReelCard(
+              reel: visibleReels.first,
+              isAr: isAr,
+              isDark: isDark,
+              onTap: () => _handleOpenReel(context, visibleReels.first),
+            ),
+          )
+        else ...[
+          SizedBox(
+            height: 158,
+            child: PageView.builder(
+              controller: _pageController,
+              physics: const BouncingScrollPhysics(),
+              itemCount: visibleReels.length,
+              onPageChanged: (index) {
+                if (_activeIndex != index) {
+                  setState(() => _activeIndex = index);
+                }
+              },
+              itemBuilder: (context, index) {
+                final reel = visibleReels[index];
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: _FeaturedReelCard(
+                    reel: reel,
+                    isAr: isAr,
+                    isDark: isDark,
+                    onTap: () => _handleOpenReel(context, reel),
+                  ),
+                );
+              },
+            ),
           ),
-        ),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(visibleReels.length, (i) {
+              final selected = i == _activeIndex;
+              return AnimatedContainer(
+                duration: SanadMotion.reduceMotion(context)
+                    ? Duration.zero
+                    : SanadMotion.micro,
+                curve: SanadMotion.calmOut,
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                width: selected ? 20 : 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: selected
+                      ? tokens.tealPrimary
+                      : tokens.tealPrimary.withValues(alpha: 0.25),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              );
+            }),
+          ),
+        ],
       ],
     );
   }
 }
 
-class _ReelThumbCard extends StatelessWidget {
+class _FeaturedReelCard extends StatelessWidget {
   final ReelItem reel;
+  final bool isAr;
+  final bool isDark;
   final VoidCallback onTap;
 
-  const _ReelThumbCard({required this.reel, required this.onTap});
+  const _FeaturedReelCard({
+    required this.reel,
+    required this.isAr,
+    required this.isDark,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final tokens = SoftGlassTokens.of(context);
     final thumbUrl = reel.effectiveThumbnailUrl;
+    final caption = reel.localizedCaption(context);
+    final primaryText = isDark ? Colors.white : const Color(0xFF0F2933);
+    final secondaryText = isDark ? Colors.white70 : const Color(0xFF4F6B75);
 
-    return GestureDetector(
+    return GlassCard(
+      padding: const EdgeInsets.all(12),
+      borderRadius: 24,
       onTap: onTap,
-      child: Container(
-        width: 118,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: tokens.glassBorder, width: 1.1),
-          boxShadow: [
-            BoxShadow(
-              color: tokens.glassShadow,
-              blurRadius: 12,
-              offset: const Offset(0, 5),
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(19),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (thumbUrl.isNotEmpty)
-                CachedNetworkImage(
-                  imageUrl: thumbUrl,
-                  fit: BoxFit.cover,
-                  placeholder: (_, _) => Container(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          // 9:16 vertical preview thumbnail framed cleanly inside the card
+          SizedBox(
+            width: 94,
+            height: 132,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (thumbUrl.isNotEmpty)
+                    CachedNetworkImage(
+                      imageUrl: thumbUrl,
+                      fit: BoxFit.cover,
+                      placeholder: (_, _) => DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: tokens.tealHeroGradient,
+                        ),
+                      ),
+                      errorWidget: (_, _, _) => DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: tokens.tealHeroGradient,
+                        ),
+                      ),
+                    )
+                  else
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: tokens.tealHeroGradient,
+                      ),
+                    ),
+                  DecoratedBox(
                     decoration: BoxDecoration(
-                      gradient: tokens.tealHeroGradient,
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black.withValues(alpha: 0.10),
+                          Colors.transparent,
+                          Colors.black.withValues(alpha: 0.55),
+                        ],
+                      ),
                     ),
                   ),
-                  errorWidget: (_, _, _) => Container(
-                    decoration: BoxDecoration(
-                      gradient: tokens.tealHeroGradient,
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.30),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.72),
+                          width: 1.2,
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.play_arrow_rounded,
+                        color: Colors.white,
+                        size: 22,
+                      ),
                     ),
                   ),
-                )
-              else
-                Container(
-                  decoration: BoxDecoration(gradient: tokens.tealHeroGradient),
-                ),
-
-              // Scrim for crisp white caption legibility
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.black.withValues(alpha: 0.14),
-                      Colors.transparent,
-                      Colors.black.withValues(alpha: 0.72),
-                    ],
+                  PositionedDirectional(
+                    bottom: 6,
+                    end: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.56),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        reel.formattedDuration,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
-
-              // Duration chip
-              PositionedDirectional(
-                top: 8,
-                end: 8,
-                child: Container(
+            ),
+          ),
+          const SizedBox(width: 14),
+          // Editorial details & watch CTA
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
+                    horizontal: 9,
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.48),
+                    color: tokens.tealPrimary.withValues(alpha: 0.13),
                     borderRadius: BorderRadius.circular(999),
                   ),
-                  child: Text(
-                    reel.formattedDuration,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.play_circle_outline_rounded,
+                        size: 13,
+                        color: tokens.tealPrimary,
+                      ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          reel.localizedCategory(context),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.caption.copyWith(
+                            color: tokens.tealPrimary,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-
-              // Center frosted play pill
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.28),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.65),
-                    ),
-                  ),
-                  child: const Icon(
-                    Icons.play_arrow_rounded,
-                    color: Colors.white,
-                    size: 24,
-                  ),
-                ),
-              ),
-
-              // Bottom title
-              PositionedDirectional(
-                start: 9,
-                end: 9,
-                bottom: 9,
-                child: Text(
+                const SizedBox(height: 8),
+                Text(
                   reel.localizedTitle(context),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTypography.caption.copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                    height: 1.25,
+                  style: AppTypography.labelLarge.copyWith(
+                    color: primaryText,
+                    fontWeight: FontWeight.w800,
+                    height: 1.35,
                   ),
                 ),
-              ),
-            ],
+                if (caption.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    caption,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.caption.copyWith(
+                      color: secondaryText,
+                      height: 1.3,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        gradient: tokens.tealHeroGradient,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.play_arrow_rounded,
+                            color: Colors.white,
+                            size: 16,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            isAr ? 'شاهد الآن' : 'Watch Now',
+                            style: AppTypography.caption.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

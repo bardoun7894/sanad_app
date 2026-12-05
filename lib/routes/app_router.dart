@@ -1168,79 +1168,77 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
 
     return GestureDetector(
       onTap: () => _onTabSelected(2),
-      child: Transform.translate(
-        offset: const Offset(0, -16),
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            AnimatedContainer(
-              duration: SanadMotion.reduceMotion(context)
-                  ? Duration.zero
-                  : SanadMotion.micro,
-              curve: SanadMotion.calmOut,
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [tokens.tealPrimary, tokens.tealDeep],
-                ),
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: tokens.tealPrimary.withValues(
-                      alpha: isActive ? 0.45 : 0.30,
-                    ),
-                    offset: const Offset(0, 6),
-                    blurRadius: isActive ? 20 : 14,
-                  ),
-                ],
-                border: Border.all(
-                  color: tokens.glassHighlight,
-                  width: 2.5,
-                ),
+      behavior: HitTestBehavior.opaque,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          AnimatedContainer(
+            duration: SanadMotion.reduceMotion(context)
+                ? Duration.zero
+                : SanadMotion.micro,
+            curve: SanadMotion.calmOut,
+            width: 50,
+            height: 50,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [tokens.tealPrimary, tokens.tealDeep],
               ),
-              child: Icon(
-                isActive
-                    ? Icons.chat_bubble_rounded
-                    : Icons.chat_bubble_outline_rounded,
-                size: 26,
-                color: Colors.white,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: tokens.tealPrimary.withValues(
+                    alpha: isActive ? 0.42 : 0.26,
+                  ),
+                  offset: const Offset(0, 4),
+                  blurRadius: isActive ? 16 : 12,
+                ),
+              ],
+              border: Border.all(
+                color: tokens.glassHighlight,
+                width: 2.2,
               ),
             ),
-            if (unreadCount > 0)
-              Positioned(
-                top: -2,
-                right: -2,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5),
-                  constraints: const BoxConstraints(
-                    minWidth: 20,
-                    minHeight: 20,
+            child: Icon(
+              isActive
+                  ? Icons.chat_bubble_rounded
+                  : Icons.chat_bubble_outline_rounded,
+              size: 24,
+              color: Colors.white,
+            ),
+          ),
+          if (unreadCount > 0)
+            Positioned(
+              top: -3,
+              right: -3,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                constraints: const BoxConstraints(
+                  minWidth: 19,
+                  minHeight: 19,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEF4444),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: isDark ? const Color(0xFF14222B) : Colors.white,
+                    width: 2,
                   ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEF4444),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: isDark ? const Color(0xFF14222B) : Colors.white,
-                      width: 2,
-                    ),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    unreadCount > 9 ? '9+' : '$unreadCount',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      height: 1,
-                    ),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  unreadCount > 9 ? '9+' : '$unreadCount',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    height: 1,
                   ),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }

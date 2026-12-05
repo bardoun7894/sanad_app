@@ -199,35 +199,32 @@ class _CenterAddButtonState extends State<_CenterAddButton>
             child: child,
           );
         },
-        child: Transform.translate(
-          offset: const Offset(0, -16),
-          child: Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [tokens.tealPrimary, tokens.tealDeep],
-              ),
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: tokens.tealPrimary.withValues(alpha: 0.34),
-                  offset: const Offset(0, 6),
-                  blurRadius: 18,
-                ),
-              ],
-              border: Border.all(
-                color: tokens.glassHighlight,
-                width: 2.5,
-              ),
+        child: Container(
+          width: 50,
+          height: 50,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [tokens.tealPrimary, tokens.tealDeep],
             ),
-            child: const Icon(
-              Icons.add_rounded,
-              size: 28,
-              color: Colors.white,
+            shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                color: tokens.tealPrimary.withValues(alpha: 0.28),
+                offset: const Offset(0, 4),
+                blurRadius: 14,
+              ),
+            ],
+            border: Border.all(
+              color: tokens.glassHighlight,
+              width: 2.2,
             ),
+          ),
+          child: const Icon(
+            Icons.add_rounded,
+            size: 26,
+            color: Colors.white,
           ),
         ),
       ),

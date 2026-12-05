@@ -77,11 +77,17 @@ class ReactionSummaryBar extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 6),
-        Text(
-          '$totalCount',
-          style: AppTypography.caption.copyWith(
-            color: isDark ? Colors.white70 : const Color(0xFF4F6B75),
-            fontWeight: FontWeight.w600,
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 160),
+          transitionBuilder: (child, animation) =>
+              FadeTransition(opacity: animation, child: child),
+          child: Text(
+            '$totalCount',
+            key: ValueKey<int>(totalCount),
+            style: AppTypography.caption.copyWith(
+              color: isDark ? Colors.white70 : const Color(0xFF4F6B75),
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ],

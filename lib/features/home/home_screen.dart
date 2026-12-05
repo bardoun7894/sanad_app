@@ -374,11 +374,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 onTap: () => context.push(AppRoutes.therapists),
               ),
 
-              const SizedBox(height: AppTheme.spacingXl),
-
-              // Sanad Reels Horizontal Discovery Strip (collapses cleanly when empty)
-              const HomeReelsStrip(),
-
               const SizedBox(height: AppTheme.spacing2xl),
 
               // Daily Quote Card with Data
@@ -469,6 +464,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     ),
                     error: (error, stackTrace) => const SizedBox.shrink(),
                   ),
+
+              const SizedBox(height: AppTheme.spacing2xl),
+
+              // Sanad Reels Featured Soft-Glass Section (leads Media Discovery)
+              const HomeReelsStrip(),
 
               const SizedBox(height: AppTheme.spacing2xl),
 

@@ -130,9 +130,11 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
           final userBookmarks = results[1] as Set<String>;
 
           final updatedPosts = posts.map((post) {
+            final pendingDelta = state.pendingCommentsFor(post.id).length;
             return post.copyWith(
               userReactions: userReactions[post.id] ?? {},
               isBookmarked: userBookmarks.contains(post.id),
+              commentsCount: post.commentsCount + pendingDelta,
             );
           }).toList();
 
@@ -144,9 +146,16 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
             hasMorePosts: posts.length >= _pageSize,
           );
         } else {
+          final updatedPosts = posts.map((post) {
+            final pendingDelta = state.pendingCommentsFor(post.id).length;
+            if (pendingDelta == 0) return post;
+            return post.copyWith(
+              commentsCount: post.commentsCount + pendingDelta,
+            );
+          }).toList();
           if (!mounted) return;
           state = state.copyWith(
-            posts: posts,
+            posts: updatedPosts,
             isLoading: false,
             lastDocument: lastDoc,
             hasMorePosts: posts.length >= _pageSize,
@@ -250,7 +259,11 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
     PostCategory category, {
     bool isAnonymous = false,
   }) async {
-    state = state.copyWith(isLoading: true, clearError: true);
+    if (state.posts.isEmpty) {
+      state = state.copyWith(isLoading: true, clearError: true);
+    } else {
+      state = state.copyWith(clearError: true);
+    }
     try {
       final currentUser = _ref.read(currentUserProvider);
       final badgeTier = _ref

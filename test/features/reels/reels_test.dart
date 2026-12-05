@@ -7,6 +7,7 @@ import 'package:sanad_app/features/reels/models/reel_item.dart';
 import 'package:sanad_app/features/reels/screens/reels_player_screen.dart';
 import 'package:sanad_app/features/reels/services/youtube_shorts_feed_service.dart';
 import 'package:sanad_app/features/reels/widgets/home_reels_strip.dart';
+import 'package:sanad_app/features/reels/widgets/youtube_short_surface.dart';
 
 void main() {
   final sampleReels = [
@@ -225,5 +226,51 @@ void main() {
       expect(merged, hasLength(2));
       expect(merged.map((r) => r.id).toList(), ['fs_1', 'yt_ABC12345678']);
     });
+
+    testWidgets(
+      'HomeReelsStrip renders full-width featured card without PageView for 1 reel and Watch Now CTA',
+      (tester) async {
+        ReelItem? tapped;
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: ThemeData(extensions: [SoftGlassTokens.light]),
+              home: Scaffold(
+                body: HomeReelsStrip(
+                  reelsOverride: [sampleReels.first],
+                  onOpenReel: (r) => tapped = r,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.byType(PageView), findsNothing);
+        expect(find.text('Calm Breathing Exercise'), findsOneWidget);
+        expect(find.text('شاهد الآن'), findsOneWidget);
+        await tester.tap(find.text('شاهد الآن'));
+        expect(tapped?.id, 'reel-1');
+      },
+    );
+
+    test(
+      'YouTubeShortSurfaceState.buildEmbedHtml enforces sanadtherapy.com origin and referrer policy',
+      () {
+        final html = YouTubeShortSurfaceState.buildEmbedHtml(
+          videoId: 'RKl28WPX3Cs',
+          isMuted: false,
+        );
+        expect(
+          html,
+          contains('<meta name="referrer" content="strict-origin-when-cross-origin">'),
+        );
+        expect(html, contains("origin: 'https://sanadtherapy.com'"));
+        expect(html, contains("widget_referrer: 'https://sanadtherapy.com'"));
+        expect(html, contains('https://www.youtube.com/iframe_api'));
+        expect(html, contains("videoId: 'RKl28WPX3Cs'"));
+        expect(html, contains('SanadReelBridge.postMessage'));
+      },
+    );
   });
 }

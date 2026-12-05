@@ -29,6 +29,7 @@ import 'repositories/community_repository.dart';
 import 'services/community_safety_service.dart';
 import 'widgets/create_post_sheet.dart';
 import 'widgets/post_card.dart';
+import 'widgets/post_card_interactions.dart';
 import 'widgets/post_comments_sheet.dart';
 
 // Search query provider
@@ -188,9 +189,12 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
+      barrierColor: kCommunitySheetBarrierColor,
+      sheetAnimationStyle: kCommunitySheetAnimationStyle,
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
         child: Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
@@ -301,7 +305,10 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
+      barrierColor: kCommunitySheetBarrierColor,
+      sheetAnimationStyle: kCommunitySheetAnimationStyle,
       builder: (_) => CreatePostSheet(
         onPost: (content, category, isAnonymous) {
           ref
@@ -477,21 +484,25 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                     }
                   },
                   children: [
-                    _buildFeedList(
-                      state: state,
-                      posts: peoplePosts,
-                      controller: _peopleScrollController,
-                      isOfficialFeed: false,
-                      s: s,
-                      isArabic: isArabic,
+                    _KeepAliveFeedTab(
+                      child: _buildFeedList(
+                        state: state,
+                        posts: peoplePosts,
+                        controller: _peopleScrollController,
+                        isOfficialFeed: false,
+                        s: s,
+                        isArabic: isArabic,
+                      ),
                     ),
-                    _buildFeedList(
-                      state: state,
-                      posts: officialPosts,
-                      controller: _officialScrollController,
-                      isOfficialFeed: true,
-                      s: s,
-                      isArabic: isArabic,
+                    _KeepAliveFeedTab(
+                      child: _buildFeedList(
+                        state: state,
+                        posts: officialPosts,
+                        controller: _officialScrollController,
+                        isOfficialFeed: true,
+                        s: s,
+                        isArabic: isArabic,
+                      ),
                     ),
                   ],
                 ),
@@ -500,9 +511,17 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
           ),
         ),
       ),
-      floatingActionButton: activeIndex == 0
-          ? Padding(
-              padding: const EdgeInsets.only(bottom: 92),
+      floatingActionButton: Padding(
+        padding: const EdgeInsets.only(bottom: 92),
+        child: IgnorePointer(
+          ignoring: activeIndex != 0,
+          child: AnimatedScale(
+            scale: activeIndex == 0 ? 1.0 : 0.85,
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            child: AnimatedOpacity(
+              opacity: activeIndex == 0 ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 180),
               child: FloatingActionButton.extended(
                 onPressed: () => _showCreatePostSheet(context),
                 backgroundColor: AppColors.primary,
@@ -516,8 +535,10 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                   ),
                 ),
               ),
-            )
-          : null,
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -594,6 +615,9 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
       },
       color: AppColors.primary,
       child: ListView.builder(
+        key: PageStorageKey<String>(
+          isOfficialFeed ? 'community_official_feed' : 'community_people_feed',
+        ),
         controller: controller,
         physics: const AlwaysScrollableScrollPhysics(
           parent: BouncingScrollPhysics(),
@@ -621,6 +645,7 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
 
           final post = posts[postIndex];
           return PostCard(
+            key: ValueKey<String>(post.id),
             post: post,
             onReaction: (type) {
               ref
@@ -636,6 +661,27 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
         },
       ),
     );
+  }
+}
+
+class _KeepAliveFeedTab extends StatefulWidget {
+  final Widget child;
+
+  const _KeepAliveFeedTab({required this.child});
+
+  @override
+  State<_KeepAliveFeedTab> createState() => _KeepAliveFeedTabState();
+}
+
+class _KeepAliveFeedTabState extends State<_KeepAliveFeedTab>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }
 
