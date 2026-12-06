@@ -1,9 +1,14 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hive/hive.dart';
 import 'package:sanad_app/core/theme/app_theme.dart';
 import 'package:sanad_app/core/l10n/language_provider.dart';
 import 'package:sanad_app/features/home/widgets/greeting_header.dart';
+import 'package:sanad_app/features/mood/widgets/mood_selector.dart';
+import 'package:sanad_app/features/home/widgets/home_book_therapist_card.dart';
+import 'package:sanad_app/features/home/widgets/daily_challenge_card.dart';
 import 'package:sanad_app/features/home/home_screen.dart';
 import 'package:sanad_app/features/home/providers/home_provider.dart';
 import 'package:sanad_app/features/home/providers/recommendation_provider.dart';
@@ -15,7 +20,6 @@ import 'package:sanad_app/features/mood/providers/mood_tracker_provider.dart';
 import 'package:sanad_app/features/mood/models/mood_entry.dart';
 import 'package:sanad_app/features/mood/repositories/mood_repository.dart';
 import 'package:sanad_app/features/engagement/models/streak_data.dart';
-import 'package:sanad_app/features/engagement/models/challenge.dart';
 import 'package:sanad_app/features/engagement/providers/streak_provider.dart';
 import 'package:sanad_app/features/engagement/providers/challenge_provider.dart';
 import 'package:sanad_app/features/notifications/models/app_notification.dart';
@@ -239,6 +243,20 @@ void main() {
   });
 
   group('U3: Primary card presence on HomeScreen', () {
+    late Directory hiveTempDir;
+
+    setUpAll(() {
+      hiveTempDir = Directory.systemTemp.createTempSync('sanad_home_test_');
+      Hive.init(hiveTempDir.path);
+    });
+
+    tearDownAll(() async {
+      await Hive.close();
+      if (hiveTempDir.existsSync()) {
+        hiveTempDir.deleteSync(recursive: true);
+      }
+    });
+
     testWidgets('displays prominent card to book session with specialist', (tester) async {
       await tester.binding.setSurfaceSize(const Size(800, 1600));
       addTearDown(() async => await tester.binding.setSurfaceSize(null));
@@ -277,6 +295,12 @@ void main() {
 
       expect(find.text('احجز جلسة مع أخصائي'), findsOneWidget);
       expect(find.text('7، 8، 9 مساءً بتوقيت السودان'), findsOneWidget);
+
+      final moodY = tester.getTopLeft(find.byType(MoodSelector)).dy;
+      final bookY = tester.getTopLeft(find.byType(HomeBookTherapistCard)).dy;
+      final challengeY = tester.getTopLeft(find.byType(DailyChallengeCard)).dy;
+      expect(bookY, greaterThan(moodY));
+      expect(bookY, lessThan(challengeY));
     });
   });
 

@@ -349,7 +349,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
               const SizedBox(height: AppTheme.spacing2xl),
 
-              // Daily Challenge Card (Primary daily Hooked trigger above the fold)
+              // Primary specialist booking card
+              HomeBookTherapistCard(
+                title: s.bookSpecialistTitle,
+                subtitle: s.bookSpecialistSubtitle,
+                buttonText: s.bookSession,
+                isDark: isDark,
+                onTap: () => context.push(AppRoutes.therapists),
+              ),
+
+              const SizedBox(height: AppTheme.spacing2xl),
+
+              // Daily Challenge Card
               DailyChallengeCard(
                 walletTargetKey: _walletHeaderKey,
                 onComplete: () {
@@ -361,17 +372,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         : null,
                   );
                 },
-              ),
-
-              const SizedBox(height: AppTheme.spacing2xl),
-
-              // Primary specialist booking card
-              HomeBookTherapistCard(
-                title: s.bookSpecialistTitle,
-                subtitle: s.bookSpecialistSubtitle,
-                buttonText: s.bookSession,
-                isDark: isDark,
-                onTap: () => context.push(AppRoutes.therapists),
               ),
 
               const SizedBox(height: AppTheme.spacing2xl),
@@ -408,8 +408,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
               const SizedBox(height: AppTheme.spacingSm),
 
-              // Mood-Based Recommendations — one article + one exercise + one
-              // podcast + one video, redrawn every 10 minutes.
+              // Mood-Based Recommendations — one article + one exercise,
+              // redrawn on each rotation window.
               ref
                   .watch(moodBasedRecommendationsProvider)
                   .when(
