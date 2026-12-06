@@ -119,6 +119,18 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
         final lastDoc = result.lastDocument;
 
         final currentUser = _ref.read(currentUserProvider);
+        final existingCounts = {
+          for (final existing in state.posts) existing.id: existing.commentsCount,
+        };
+        int resolvedCommentCount(Post post) {
+          final hasInFlight = state
+              .pendingCommentsFor(post.id)
+              .any((c) => c.isPending && !c.failed);
+          if (!hasInFlight) return post.commentsCount;
+          final existing = existingCounts[post.id] ?? post.commentsCount;
+          return post.commentsCount > existing ? post.commentsCount : existing;
+        }
+
         if (currentUser != null && posts.isNotEmpty) {
           final postIds = posts.map((p) => p.id).toList();
           final results = await Future.wait([
@@ -130,11 +142,10 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
           final userBookmarks = results[1] as Set<String>;
 
           final updatedPosts = posts.map((post) {
-            final pendingDelta = state.pendingCommentsFor(post.id).length;
             return post.copyWith(
               userReactions: userReactions[post.id] ?? {},
               isBookmarked: userBookmarks.contains(post.id),
-              commentsCount: post.commentsCount + pendingDelta,
+              commentsCount: resolvedCommentCount(post),
             );
           }).toList();
 
@@ -147,11 +158,9 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
           );
         } else {
           final updatedPosts = posts.map((post) {
-            final pendingDelta = state.pendingCommentsFor(post.id).length;
-            if (pendingDelta == 0) return post;
-            return post.copyWith(
-              commentsCount: post.commentsCount + pendingDelta,
-            );
+            final count = resolvedCommentCount(post);
+            if (count == post.commentsCount) return post;
+            return post.copyWith(commentsCount: count);
           }).toList();
           if (!mounted) return;
           state = state.copyWith(
@@ -421,7 +430,16 @@ class CommunityNotifier extends StateNotifier<CommunityState> {
         if (c.clientTempId != tempId) return c;
         return c.copyWith(isPending: false, failed: true);
       }).toList(growable: false);
-      state = state.copyWith(pendingCommentsByPost: errored);
+      final revertedPosts = state.posts.map((p) {
+        if (p.id != postId) return p;
+        return p.copyWith(
+          commentsCount: p.commentsCount > 0 ? p.commentsCount - 1 : 0,
+        );
+      }).toList();
+      state = state.copyWith(
+        posts: revertedPosts,
+        pendingCommentsByPost: errored,
+      );
       return false;
     }
   }

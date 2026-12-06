@@ -353,16 +353,19 @@ class YouTubeShortSurfaceState extends State<YouTubeShortSurface> {
       );
     }
 
+    final showFallback =
+        kIsWeb || _hasEmbedError || (widget.isActive && _webController == null);
+
     return Stack(
       fit: StackFit.expand,
       children: [
         ReelPosterBackdrop(reel: widget.reel),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.42),
+        if (showFallback) ...[
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.42),
+            ),
           ),
-        ),
-        if (kIsWeb || _hasEmbedError || _webController == null)
           Center(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -441,6 +444,7 @@ class YouTubeShortSurfaceState extends State<YouTubeShortSurface> {
               ),
             ),
           ),
+        ],
       ],
     );
   }

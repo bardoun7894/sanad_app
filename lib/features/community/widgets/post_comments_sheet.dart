@@ -153,7 +153,7 @@ class _PostCommentsSheetState extends ConsumerState<_PostCommentsSheet> {
     return DraggableScrollableSheet(
       controller: _sheetController,
       initialChildSize: 0.72,
-      minChildSize: 0.35,
+      minChildSize: 0.50,
       maxChildSize: 0.94,
       snap: true,
       snapSizes: const [0.72, 0.94],

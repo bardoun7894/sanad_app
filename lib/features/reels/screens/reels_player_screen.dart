@@ -42,6 +42,7 @@ class _ReelsPlayerScreenState extends ConsumerState<ReelsPlayerScreen>
   ReelPlayerPool? _pool;
   String _poolSignature = '';
   int _currentPage = 0;
+  bool _isAppForeground = true;
   final Set<String> _countedViews = {};
 
   @override
@@ -63,8 +64,14 @@ class _ReelsPlayerScreenState extends ConsumerState<ReelsPlayerScreen>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
+      if (_isAppForeground && mounted) {
+        setState(() => _isAppForeground = false);
+      }
       _pool?.pauseAll();
     } else if (state == AppLifecycleState.resumed) {
+      if (!_isAppForeground && mounted) {
+        setState(() => _isAppForeground = true);
+      }
       _pool?.resumeCurrentIfAllowed();
     }
   }
@@ -197,7 +204,7 @@ class _ReelsPlayerScreenState extends ConsumerState<ReelsPlayerScreen>
               return _ReelPage(
                 reel: reels[index],
                 index: index,
-                isActive: index == _currentPage,
+                isActive: index == _currentPage && _isAppForeground,
                 pool: _pool!,
                 isAr: isAr,
               );

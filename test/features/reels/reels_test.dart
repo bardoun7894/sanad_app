@@ -284,5 +284,28 @@ void main() {
         expect(html, contains('SanadReelBridge.postMessage'));
       },
     );
+
+    testWidgets(
+      'inactive YouTubeShortSurface shows clean poster without Watch on YouTube flash',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: YouTubeShortSurface(
+                reel: sampleReels[1],
+                isAr: true,
+                isActive: false,
+                isMuted: false,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.byType(ReelPosterBackdrop), findsOneWidget);
+        expect(find.text('مشاهدة على يوتيوب'), findsNothing);
+        expect(find.text('Watch on YouTube'), findsNothing);
+      },
+    );
   });
 }
