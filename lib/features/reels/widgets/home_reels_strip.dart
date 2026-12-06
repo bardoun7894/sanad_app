@@ -6,7 +6,6 @@ import 'package:go_router/go_router.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../../core/services/sanad_sound_service.dart';
 import '../../../core/theme/app_typography.dart';
-import '../../../core/theme/sanad_motion.dart';
 import '../../../core/theme/soft_glass_tokens.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../routes/app_routes.dart';
@@ -14,10 +13,10 @@ import '../models/reel_item.dart';
 import '../providers/reels_provider.dart';
 
 /// Full-width Soft-Glass Sanad Reels showcase card placed in the Home screen's
-/// media discovery section (above Blog / Podcast / Sanad Tube). Renders a
-/// balanced edge-to-edge card for 1 reel and a smooth full-width carousel with
-/// pill dots when multiple reels exist. Collapses cleanly when empty.
-class HomeReelsStrip extends ConsumerStatefulWidget {
+/// media discovery section (above Blog / Podcast / Sanad Tube). Always renders
+/// a single storefront card highlighting the latest uploaded Reel and its
+/// description; tapping opens the full-screen vertical-swipe Reels player.
+class HomeReelsStrip extends ConsumerWidget {
   final List<ReelItem>? reelsOverride;
   final void Function(ReelItem reel)? onOpenReel;
   final VoidCallback? onSeeAll;
@@ -30,46 +29,36 @@ class HomeReelsStrip extends ConsumerStatefulWidget {
   });
 
   @override
-  ConsumerState<HomeReelsStrip> createState() => _HomeReelsStripState();
-}
-
-class _HomeReelsStripState extends ConsumerState<HomeReelsStrip> {
-  final PageController _pageController = PageController();
-  int _activeIndex = 0;
-
-  @override
-  void dispose() {
-    _pageController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (widget.reelsOverride != null) {
-      return _buildSection(context, widget.reelsOverride!);
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (reelsOverride != null) {
+      return _buildSection(context, ref, reelsOverride!);
     }
 
     final reelsAsync = ref.watch(publishedReelsProvider);
     return reelsAsync.when(
       loading: () => const SizedBox.shrink(),
       error: (_, _) => const SizedBox.shrink(),
-      data: (reels) => _buildSection(context, reels),
+      data: (reels) => _buildSection(context, ref, reels),
     );
   }
 
-  void _handleOpenReel(BuildContext context, ReelItem reel) {
+  void _handleOpenReel(BuildContext context, WidgetRef ref, ReelItem reel) {
     ref.read(sanadSoundServiceProvider).play(SanadSoundCue.tap);
-    if (widget.onOpenReel != null) {
-      widget.onOpenReel!(reel);
+    if (onOpenReel != null) {
+      onOpenReel!(reel);
     } else {
       context.push('${AppRoutes.reels}?id=${reel.id}');
     }
   }
 
-  Widget _buildSection(BuildContext context, List<ReelItem> reels) {
+  Widget _buildSection(
+    BuildContext context,
+    WidgetRef ref,
+    List<ReelItem> reels,
+  ) {
     if (reels.isEmpty) return const SizedBox.shrink();
 
-    final visibleReels = reels.length > 10 ? reels.sublist(0, 10) : reels;
+    final latestReel = reels.first;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final tokens = SoftGlassTokens.of(context);
     final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
@@ -123,8 +112,8 @@ class _HomeReelsStripState extends ConsumerState<HomeReelsStrip> {
               TextButton(
                 onPressed: () {
                   ref.read(sanadSoundServiceProvider).play(SanadSoundCue.tap);
-                  if (widget.onSeeAll != null) {
-                    widget.onSeeAll!();
+                  if (onSeeAll != null) {
+                    onSeeAll!();
                   } else {
                     context.push(AppRoutes.reels);
                   }
@@ -141,65 +130,15 @@ class _HomeReelsStripState extends ConsumerState<HomeReelsStrip> {
           ),
         ),
         const SizedBox(height: 12),
-        if (visibleReels.length == 1)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: _FeaturedReelCard(
-              reel: visibleReels.first,
-              isAr: isAr,
-              isDark: isDark,
-              onTap: () => _handleOpenReel(context, visibleReels.first),
-            ),
-          )
-        else ...[
-          SizedBox(
-            height: 158,
-            child: PageView.builder(
-              controller: _pageController,
-              physics: const BouncingScrollPhysics(),
-              itemCount: visibleReels.length,
-              onPageChanged: (index) {
-                if (_activeIndex != index) {
-                  setState(() => _activeIndex = index);
-                }
-              },
-              itemBuilder: (context, index) {
-                final reel = visibleReels[index];
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: _FeaturedReelCard(
-                    reel: reel,
-                    isAr: isAr,
-                    isDark: isDark,
-                    onTap: () => _handleOpenReel(context, reel),
-                  ),
-                );
-              },
-            ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: _FeaturedReelCard(
+            reel: latestReel,
+            isAr: isAr,
+            isDark: isDark,
+            onTap: () => _handleOpenReel(context, ref, latestReel),
           ),
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: List.generate(visibleReels.length, (i) {
-              final selected = i == _activeIndex;
-              return AnimatedContainer(
-                duration: SanadMotion.reduceMotion(context)
-                    ? Duration.zero
-                    : SanadMotion.micro,
-                curve: SanadMotion.calmOut,
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                width: selected ? 20 : 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: selected
-                      ? tokens.tealPrimary
-                      : tokens.tealPrimary.withValues(alpha: 0.25),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              );
-            }),
-          ),
-        ],
+        ),
       ],
     );
   }
@@ -222,7 +161,10 @@ class _FeaturedReelCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = SoftGlassTokens.of(context);
     final thumbUrl = reel.effectiveThumbnailUrl;
-    final caption = reel.localizedCaption(context);
+    final caption = reel
+        .localizedCaption(context)
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
     final primaryText = isDark ? Colors.white : const Color(0xFF0F2933);
     final secondaryText = isDark ? Colors.white70 : const Color(0xFF4F6B75);
 
@@ -362,7 +304,7 @@ class _FeaturedReelCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Text(
                   reel.localizedTitle(context),
                   maxLines: 2,
@@ -370,22 +312,22 @@ class _FeaturedReelCard extends StatelessWidget {
                   style: AppTypography.labelLarge.copyWith(
                     color: primaryText,
                     fontWeight: FontWeight.w800,
-                    height: 1.35,
+                    height: 1.32,
                   ),
                 ),
                 if (caption.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(
                     caption,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.caption.copyWith(
                       color: secondaryText,
-                      height: 1.3,
+                      height: 1.35,
                     ),
                   ),
                 ],
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Row(
                   children: [
                     Container(

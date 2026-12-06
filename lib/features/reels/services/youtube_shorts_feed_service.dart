@@ -131,21 +131,46 @@ class YouTubeShortsFeedService {
   }
 
   /// Merges Admin-curated Firestore reels with live YouTube Shorts from the
-  /// Sanad channel, deduplicating by YouTube video ID so CMS metadata always
-  /// takes precedence when both exist.
+  /// Sanad channel, deduplicating by YouTube video ID so CMS metadata takes
+  /// precedence while preserving YouTube descriptions/upload timestamps, and
+  /// sorting newest-first so the latest uploaded Short always appears first.
   static List<ReelItem> mergeReels({
     required List<ReelItem> firestoreReels,
     required List<ReelItem> youtubeShorts,
   }) {
+    final ytById = <String, ReelItem>{};
+    for (final yt in youtubeShorts) {
+      final ytId = yt.youtubeVideoId;
+      if (ytId != null && ytId.isNotEmpty) {
+        ytById.putIfAbsent(ytId, () => yt);
+      }
+    }
+
     final seenYtIds = <String>{};
     final merged = <ReelItem>[];
 
     for (final r in firestoreReels) {
-      merged.add(r);
       final ytId = r.youtubeVideoId;
       if (ytId != null && ytId.isNotEmpty) {
         seenYtIds.add(ytId);
+        final ytMatch = ytById[ytId];
+        if (ytMatch != null) {
+          merged.add(
+            r.copyWith(
+              caption: r.caption.trim().isNotEmpty ? r.caption : ytMatch.caption,
+              captionEn: r.captionEn.trim().isNotEmpty
+                  ? r.captionEn
+                  : ytMatch.captionEn,
+              thumbnailUrl: r.thumbnailUrl.trim().isNotEmpty
+                  ? r.thumbnailUrl
+                  : ytMatch.thumbnailUrl,
+              createdAt: ytMatch.createdAt,
+            ),
+          );
+          continue;
+        }
       }
+      merged.add(r);
     }
 
     for (final yt in youtubeShorts) {
@@ -154,6 +179,12 @@ class YouTubeShortsFeedService {
       if (ytId != null) seenYtIds.add(ytId);
       merged.add(yt);
     }
+
+    merged.sort((a, b) {
+      final byDate = b.createdAt.compareTo(a.createdAt);
+      if (byDate != 0) return byDate;
+      return a.order.compareTo(b.order);
+    });
 
     return merged;
   }

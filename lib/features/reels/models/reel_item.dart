@@ -56,6 +56,44 @@ class ReelItem {
     required this.createdAt,
   });
 
+  ReelItem copyWith({
+    String? id,
+    String? title,
+    String? titleEn,
+    String? caption,
+    String? captionEn,
+    String? videoUrl,
+    ReelSourceType? sourceType,
+    String? thumbnailUrl,
+    int? durationSeconds,
+    String? category,
+    String? categoryEn,
+    bool? isPublished,
+    int? order,
+    int? viewsCount,
+    int? likesCount,
+    DateTime? createdAt,
+  }) {
+    return ReelItem(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      titleEn: titleEn ?? this.titleEn,
+      caption: caption ?? this.caption,
+      captionEn: captionEn ?? this.captionEn,
+      videoUrl: videoUrl ?? this.videoUrl,
+      sourceType: sourceType ?? this.sourceType,
+      thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
+      durationSeconds: durationSeconds ?? this.durationSeconds,
+      category: category ?? this.category,
+      categoryEn: categoryEn ?? this.categoryEn,
+      isPublished: isPublished ?? this.isPublished,
+      order: order ?? this.order,
+      viewsCount: viewsCount ?? this.viewsCount,
+      likesCount: likesCount ?? this.likesCount,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
   bool get isYouTubeShort => sourceType == ReelSourceType.youtubeShort;
 
   String? get youtubeVideoId =>

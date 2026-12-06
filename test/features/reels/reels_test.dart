@@ -192,43 +192,53 @@ void main() {
       );
     });
 
-    test('mergeReels deduplicates YouTube video IDs already in Firestore', () {
-      final firestoreReels = [
-        ReelItem(
-          id: 'fs_1',
-          title: 'Firestore Custom Title',
-          videoUrl: 'https://www.youtube.com/shorts/RKl28WPX3Cs',
-          sourceType: ReelSourceType.youtubeShort,
-          createdAt: DateTime(2026, 12, 1),
-        ),
-      ];
-      final youtubeReels = [
-        ReelItem(
-          id: 'yt_RKl28WPX3Cs',
-          title: 'Duplicate From YouTube',
-          videoUrl: 'https://www.youtube.com/shorts/RKl28WPX3Cs',
-          sourceType: ReelSourceType.youtubeShort,
-          createdAt: DateTime(2026, 12, 1),
-        ),
-        ReelItem(
-          id: 'yt_ABC12345678',
-          title: 'Brand New Short',
-          videoUrl: 'https://www.youtube.com/shorts/ABC12345678',
-          sourceType: ReelSourceType.youtubeShort,
-          createdAt: DateTime(2026, 12, 2),
-        ),
-      ];
+    test(
+      'mergeReels deduplicates by YouTube ID, backfills caption, and orders newest Short first',
+      () {
+        final firestoreReels = [
+          ReelItem(
+            id: 'fs_1',
+            title: 'Firestore Custom Title',
+            caption: '',
+            videoUrl: 'https://www.youtube.com/shorts/RKl28WPX3Cs',
+            sourceType: ReelSourceType.youtubeShort,
+            createdAt: DateTime(2026, 12, 5),
+          ),
+        ];
+        final youtubeReels = [
+          ReelItem(
+            id: 'yt_RKl28WPX3Cs',
+            title: 'Duplicate From YouTube',
+            caption: 'وصف من يوتيوب للريل الأول',
+            videoUrl: 'https://www.youtube.com/shorts/RKl28WPX3Cs',
+            sourceType: ReelSourceType.youtubeShort,
+            createdAt: DateTime(2026, 12, 1),
+          ),
+          ReelItem(
+            id: 'yt_ABC12345678',
+            title: 'Brand New Short',
+            caption: 'أحدث وصف للريل الجديد',
+            videoUrl: 'https://www.youtube.com/shorts/ABC12345678',
+            sourceType: ReelSourceType.youtubeShort,
+            createdAt: DateTime(2026, 12, 2),
+          ),
+        ];
 
-      final merged = YouTubeShortsFeedService.mergeReels(
-        firestoreReels: firestoreReels,
-        youtubeShorts: youtubeReels,
-      );
-      expect(merged, hasLength(2));
-      expect(merged.map((r) => r.id).toList(), ['fs_1', 'yt_ABC12345678']);
-    });
+        final merged = YouTubeShortsFeedService.mergeReels(
+          firestoreReels: firestoreReels,
+          youtubeShorts: youtubeReels,
+        );
+        expect(merged, hasLength(2));
+        // Brand New Short (Dec 2) must appear ahead of older matched Short (Dec 1).
+        expect(merged.map((r) => r.id).toList(), ['yt_ABC12345678', 'fs_1']);
+        // Matched Firestore reel preserves its custom title and inherits YouTube caption.
+        expect(merged[1].title, 'Firestore Custom Title');
+        expect(merged[1].caption, 'وصف من يوتيوب للريل الأول');
+      },
+    );
 
     testWidgets(
-      'HomeReelsStrip renders full-width featured card without PageView for 1 reel and Watch Now CTA',
+      'HomeReelsStrip always renders a single latest-reel card without PageView even with multiple reels',
       (tester) async {
         ReelItem? tapped;
         await tester.pumpWidget(
@@ -237,7 +247,7 @@ void main() {
               theme: ThemeData(extensions: [SoftGlassTokens.light]),
               home: Scaffold(
                 body: HomeReelsStrip(
-                  reelsOverride: [sampleReels.first],
+                  reelsOverride: sampleReels,
                   onOpenReel: (r) => tapped = r,
                 ),
               ),
@@ -248,6 +258,8 @@ void main() {
 
         expect(find.byType(PageView), findsNothing);
         expect(find.text('Calm Breathing Exercise'), findsOneWidget);
+        expect(find.text('Breathe slowly for one minute'), findsOneWidget);
+        expect(find.text('Quick Stress Reset'), findsNothing);
         expect(find.text('شاهد الآن'), findsOneWidget);
         await tester.tap(find.text('شاهد الآن'));
         expect(tapped?.id, 'reel-1');
