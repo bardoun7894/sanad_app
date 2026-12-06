@@ -1,73 +1,70 @@
 'use strict';
 
-const REACTION_DIGEST_COOLDOWN_MS = 60 * 60 * 1000; // 60 minutes
+// Instant delivery for community reactions (no 60-minute suppression window).
+const REACTION_DIGEST_COOLDOWN_MS = 0;
 
 /**
- * Pure notification decision helpers for Spec 009 (Community Redesign).
+ * Pure notification decision helpers for Sanad Community notifications.
+ * Notifications are always delivered privately to `postAuthorId` only
+ * (never exposing identity on anonymous posts).
  */
 function shouldNotifyOnComment({
   postAuthorId,
   commentAuthorId,
-  isPostAnonymous,
-  isOfficialReply,
 }) {
   if (!postAuthorId) return false;
   if (postAuthorId === commentAuthorId) return false;
-  // Official Sanad replies can still notify even if post was anonymous
-  // because notifications are delivered privately to postAuthorId only.
-  if (isPostAnonymous && !isOfficialReply) return false;
   return true;
 }
 
 function buildCommentNotification({
   postId,
   commentAuthorName,
-  content,
   isOfficialReply,
 }) {
-  const snippet = String(content || '').trim();
-  const preview = snippet.length > 72 ? `${snippet.slice(0, 72)}...` : snippet;
   if (isOfficialReply) {
     return {
       title: 'رد رسمي من سند ثيرابي',
-      body: preview || 'رد فريق سند ثيرابي على منشورك.',
+      body: 'قام فريق سند ثيرابي بالتعليق على منشورك في سند ثيرابي، اضغط لمراجعة التفاعلات على منشورك',
       type: 'community_official_reply',
       route: `/community?postId=${postId}`,
     };
   }
-  const actor = String(commentAuthorName || 'عضو في المجتمع').trim();
+  const actor = String(commentAuthorName || 'عضو في المجتمع').trim() || 'عضو في المجتمع';
   return {
     title: 'تعليق جديد على منشورك',
-    body: `${actor}: ${preview}`,
+    body: `قام ${actor} بالتعليق على منشورك في سند ثيرابي، اضغط لمراجعة التفاعلات على منشورك`,
     type: 'community_comment',
     route: `/community?postId=${postId}`,
   };
 }
 
-function shouldSendReactionDigest({
+function shouldNotifyOnReaction({
   postAuthorId,
   reactorId,
-  isPostAnonymous,
-  lastDigestSentAtMs,
-  nowMs,
 }) {
   if (!postAuthorId) return false;
   if (postAuthorId === reactorId) return false;
-  if (isPostAnonymous) return false;
-  if (
-    typeof lastDigestSentAtMs === 'number' &&
-    nowMs - lastDigestSentAtMs < REACTION_DIGEST_COOLDOWN_MS
-  ) {
-    return false;
-  }
   return true;
 }
 
-function buildReactionNotification({ postId, reactorName }) {
-  const actor = String(reactorName || 'عضو في المجتمع').trim();
+// Backward-compatible alias for older callers/tests.
+function shouldSendReactionDigest({
+  postAuthorId,
+  reactorId,
+}) {
+  return shouldNotifyOnReaction({ postAuthorId, reactorId });
+}
+
+function buildReactionNotification({ postId, reactorName, reactionType }) {
+  const actor = String(reactorName || 'عضو في المجتمع').trim() || 'عضو في المجتمع';
+  const normalizedType = String(reactionType || 'like').trim().toLowerCase();
+  const isLike = normalizedType === '' || normalizedType === 'like';
   return {
-    title: 'تفاعل جديد مع منشورك',
-    body: `تفاعل ${actor} مع منشورك في المجتمع.`,
+    title: isLike ? 'إعجاب جديد بمنشورك' : 'تفاعل جديد مع منشورك',
+    body: isLike
+      ? `قام ${actor} بالإعجاب بمنشورك في سند ثيرابي، اضغط لمراجعة التفاعلات على منشورك`
+      : `قام ${actor} بالتفاعل مع منشورك في سند ثيرابي، اضغط لمراجعة التفاعلات على منشورك`,
     type: 'community_reaction',
     route: `/community?postId=${postId}`,
   };
@@ -88,6 +85,7 @@ module.exports = {
   REACTION_DIGEST_COOLDOWN_MS,
   shouldNotifyOnComment,
   buildCommentNotification,
+  shouldNotifyOnReaction,
   shouldSendReactionDigest,
   buildReactionNotification,
   buildOfficialPostNotification,

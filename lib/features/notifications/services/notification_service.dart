@@ -312,9 +312,7 @@ class NotificationService {
           if (reactorId != null) 'reactor_id': reactorId,
           'is_comment': isComment,
         },
-        // Route to general community screen (no specific post detail route)
-        // The community screen can potentially scroll to the specific post if needed
-        actionRoute: '/community',
+        actionRoute: '/community?postId=$postId',
       ),
     );
   }

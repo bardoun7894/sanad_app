@@ -21,15 +21,13 @@ class PostsQueryResult {
 
 class CommunityRepository {
   final FirebaseFirestore _firestore;
-  final NotificationService _notificationService;
   final ActivityLogService _activityLogService;
 
   CommunityRepository({
     required NotificationService notificationService,
     FirebaseFirestore? firestore,
     ActivityLogService? activityLogService,
-  }) : _notificationService = notificationService,
-       _firestore = firestore ?? FirebaseFirestore.instance,
+  }) : _firestore = firestore ?? FirebaseFirestore.instance,
        _activityLogService = activityLogService ?? ActivityLogService();
 
   /// Stream posts with pagination limit
@@ -238,32 +236,6 @@ class CommunityRepository {
       'updated_at': FieldValue.serverTimestamp(),
     });
     await batch.commit();
-
-    // Best-effort client-side notification fallback alongside Cloud Function trigger.
-    try {
-      final postDoc = await postRef.get();
-      if (postDoc.exists) {
-        final postAuthorId = postDoc.data()?['author_id'] as String?;
-        final isAnonymous = postDoc.data()?['is_anonymous'] as bool? ?? false;
-        if (postAuthorId != null &&
-            postAuthorId != authorId &&
-            (!isAnonymous || isOfficialReply)) {
-          await _notificationService.createCommunityNotification(
-            userId: postAuthorId,
-            title: isOfficialReply
-                ? 'رد رسمي من سند ثيرابي'
-                : 'تعليق جديد على منشورك',
-            body:
-                '${isOfficialReply ? 'سند ثيرابي' : authorName}: ${content.length > 60 ? '${content.substring(0, 60)}...' : content}',
-            postId: postId,
-            commenterId: authorId,
-            isComment: true,
-          );
-        }
-      }
-    } catch (e) {
-      debugPrint('Client comment notification fallback skipped: $e');
-    }
   }
 
   /// Admin-only convenience wrapper for "الرد كسند ثيرابي".
@@ -325,9 +297,12 @@ class CommunityRepository {
         return;
       }
 
+      final trimmedReactorName = reactorName?.trim();
       tx.update(postRef, {'reactions': currentReactions});
       tx.set(userReactionRef, {
         'reactions': currentUserList,
+        if (trimmedReactorName != null && trimmedReactorName.isNotEmpty)
+          'reactor_name': trimmedReactorName,
         'updated_at': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
     });

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:share_plus/share_plus.dart';
 import '../../../core/config/store_profile.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../../core/services/sanad_sound_service.dart';
@@ -11,6 +10,7 @@ import '../../../core/widgets/glass_card.dart';
 import '../models/post.dart';
 import '../services/community_safety_service.dart';
 import 'content_safety_menu.dart';
+import 'post_card_action_bar.dart';
 import 'post_card_interactions.dart';
 import 'reaction_picker_pill.dart';
 
@@ -23,6 +23,7 @@ class PostCard extends ConsumerStatefulWidget {
   final VoidCallback onBookmark;
   final VoidCallback onComment;
   final VoidCallback? onTap;
+  final ValueNotifier<String?>? activeReactionPickerPostId;
 
   const PostCard({
     super.key,
@@ -31,14 +32,84 @@ class PostCard extends ConsumerStatefulWidget {
     required this.onBookmark,
     required this.onComment,
     this.onTap,
+    this.activeReactionPickerPostId,
   });
 
   @override
   ConsumerState<PostCard> createState() => _PostCardState();
 }
 
-class _PostCardState extends ConsumerState<PostCard> {
-  bool _showReactionPicker = false;
+class _PostCardState extends ConsumerState<PostCard>
+    with SingleTickerProviderStateMixin {
+  bool _localShowReactionPicker = false;
+  late final AnimationController _reactionPopController;
+  late final Animation<double> _reactionPopScale;
+
+  bool get _showReactionPicker =>
+      widget.activeReactionPickerPostId != null
+      ? widget.activeReactionPickerPostId!.value == widget.post.id
+      : _localShowReactionPicker;
+
+  void _setShowReactionPicker(bool show) {
+    final shared = widget.activeReactionPickerPostId;
+    if (shared != null) {
+      shared.value = show ? widget.post.id : null;
+      return;
+    }
+    if (_localShowReactionPicker == show) return;
+    setState(() => _localShowReactionPicker = show);
+  }
+
+  void _onSharedPickerChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _triggerReactionPop() {
+    _reactionPopController.forward(from: 0.0);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.activeReactionPickerPostId?.addListener(_onSharedPickerChanged);
+    _reactionPopController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+    );
+    _reactionPopScale = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.0, end: 1.24).chain(
+          CurveTween(curve: Curves.easeOutCubic),
+        ),
+        weight: 45,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.24, end: 1.0).chain(
+          CurveTween(curve: Curves.easeOutBack),
+        ),
+        weight: 55,
+      ),
+    ]).animate(_reactionPopController);
+  }
+
+  @override
+  void didUpdateWidget(covariant PostCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.activeReactionPickerPostId !=
+        widget.activeReactionPickerPostId) {
+      oldWidget.activeReactionPickerPostId?.removeListener(
+        _onSharedPickerChanged,
+      );
+      widget.activeReactionPickerPostId?.addListener(_onSharedPickerChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.activeReactionPickerPostId?.removeListener(_onSharedPickerChanged);
+    _reactionPopController.dispose();
+    super.dispose();
+  }
 
   String _formatTime(DateTime dateTime, S s) {
     final now = DateTime.now();
@@ -83,7 +154,7 @@ class _PostCardState extends ConsumerState<PostCard> {
                 : null,
             onTap: () {
               if (_showReactionPicker) {
-                setState(() => _showReactionPicker = false);
+                _setShowReactionPicker(false);
                 return;
               }
               widget.onTap?.call();
@@ -262,140 +333,21 @@ class _PostCardState extends ConsumerState<PostCard> {
                 Divider(height: 1, color: tokens.glassBorder),
 
                 // Facebook-style Action Bar: React / Comment / Share
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  child: Row(
-                    children: [
-                      // React button (tap = quick like/toggle, long-press = 6-reaction pill)
-                      Expanded(
-                        child: TactileActionScale(
-                          child: GestureDetector(
-                            onLongPress: () {
-                              HapticFeedback.mediumImpact();
-                              ref
-                                  .read(sanadSoundServiceProvider)
-                                  .play(SanadSoundCue.tap);
-                              setState(
-                                () => _showReactionPicker =
-                                    !_showReactionPicker,
-                              );
-                            },
-                            child: TextButton.icon(
-                              onPressed: () {
-                                if (_showReactionPicker) {
-                                  setState(() => _showReactionPicker = false);
-                                  return;
-                                }
-                                HapticFeedback.lightImpact();
-                                final target =
-                                    primaryReaction ?? ReactionType.like;
-                                ref
-                                    .read(sanadSoundServiceProvider)
-                                    .play(SanadSoundCue.reaction);
-                                widget.onReaction(target);
-                              },
-                              icon: AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 180),
-                                transitionBuilder: (child, anim) =>
-                                    ScaleTransition(scale: anim, child: child),
-                                child: primaryReaction != null
-                                    ? ReactionSvgIcon(
-                                        key: ValueKey<ReactionType>(
-                                          primaryReaction,
-                                        ),
-                                        type: primaryReaction,
-                                        size: 19,
-                                      )
-                                    : Icon(
-                                        Icons.thumb_up_outlined,
-                                        key: const ValueKey<String>('none'),
-                                        size: 18,
-                                        color: secondaryText,
-                                      ),
-                              ),
-                              label: AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 160),
-                                child: Text(
-                                  primaryReaction != null
-                                      ? ReactionData.getLabel(
-                                          primaryReaction,
-                                          isArabic: isArabic,
-                                        )
-                                      : (isArabic ? 'تفاعل' : 'React'),
-                                  key: ValueKey<String>(
-                                    primaryReaction?.name ?? 'react',
-                                  ),
-                                  style: AppTypography.caption.copyWith(
-                                    color: primaryReaction != null
-                                        ? ReactionData.getColor(primaryReaction)
-                                        : secondaryText,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      // Comment button
-                      Expanded(
-                        child: TactileActionScale(
-                          child: TextButton.icon(
-                            onPressed: () {
-                              HapticFeedback.selectionClick();
-                              ref
-                                  .read(sanadSoundServiceProvider)
-                                  .play(SanadSoundCue.tap);
-                              widget.onComment();
-                            },
-                            icon: Icon(
-                              Icons.chat_bubble_outline_rounded,
-                              size: 18,
-                              color: secondaryText,
-                            ),
-                            label: Text(
-                              isArabic ? 'تعليق' : 'Comment',
-                              style: AppTypography.caption.copyWith(
-                                color: secondaryText,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      // Share button
-                      Expanded(
-                        child: TactileActionScale(
-                          child: TextButton.icon(
-                            onPressed: () {
-                              HapticFeedback.selectionClick();
-                              ref
-                                  .read(sanadSoundServiceProvider)
-                                  .play(SanadSoundCue.tap);
-                              SharePlus.instance.share(
-                                ShareParams(text: post.content),
-                              );
-                            },
-                            icon: Icon(
-                              Icons.share_outlined,
-                              size: 18,
-                              color: secondaryText,
-                            ),
-                            label: Text(
-                              isArabic ? 'مشاركة' : 'Share',
-                              style: AppTypography.caption.copyWith(
-                                color: secondaryText,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                PostCardActionBar(
+                  post: post,
+                  primaryReaction: primaryReaction,
+                  isArabic: isArabic,
+                  secondaryText: secondaryText,
+                  showReactionPicker: _showReactionPicker,
+                  reactionPopScale: _reactionPopScale,
+                  onTogglePicker: () =>
+                      _setShowReactionPicker(!_showReactionPicker),
+                  onDismissPicker: () => _setShowReactionPicker(false),
+                  onQuickReaction: (target) {
+                    _triggerReactionPop();
+                    widget.onReaction(target);
+                  },
+                  onComment: widget.onComment,
                 ),
               ],
             ),
@@ -427,7 +379,8 @@ class _PostCardState extends ConsumerState<PostCard> {
                       isArabic: isArabic,
                       onSelect: (type) {
                         HapticFeedback.lightImpact();
-                        setState(() => _showReactionPicker = false);
+                        _setShowReactionPicker(false);
+                        _triggerReactionPop();
                         ref
                             .read(sanadSoundServiceProvider)
                             .play(SanadSoundCue.reaction);

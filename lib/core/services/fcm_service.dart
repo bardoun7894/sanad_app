@@ -1,5 +1,6 @@
 import 'notification_routing.dart';
 import 'dart:async';
+import 'dart:convert';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -475,19 +476,27 @@ class FCMService {
     }
   }
 
-  /// Encode payload to string
+  /// Encode payload to string (JSON so URLs with ?, =, & stay intact)
   String _encodePayload(Map<String, dynamic> payload) {
-    return payload.entries.map((e) => '${e.key}=${e.value}').join('&');
+    return jsonEncode(payload);
   }
 
-  /// Decode payload from string
+  /// Decode payload from string (supports JSON and legacy k=v&k2=v2)
   Map<String, dynamic> _decodePayload(String? payload) {
     if (payload == null || payload.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(payload);
+      if (decoded is Map) {
+        return Map<String, dynamic>.from(decoded);
+      }
+    } catch (_) {
+      // Fallback for legacy payloads
+    }
     final map = <String, dynamic>{};
     for (final part in payload.split('&')) {
-      final kv = part.split('=');
-      if (kv.length == 2) {
-        map[kv[0]] = kv[1];
+      final eqIndex = part.indexOf('=');
+      if (eqIndex > 0) {
+        map[part.substring(0, eqIndex)] = part.substring(eqIndex + 1);
       }
     }
     return map;

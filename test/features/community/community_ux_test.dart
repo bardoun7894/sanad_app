@@ -25,6 +25,7 @@ void main() {
     content: 'A supportive community post',
     category: PostCategory.general,
     createdAt: DateTime(2026, 12, 5, 10, 0),
+    reactions: const {ReactionType.like: 3},
     commentsCount: 1,
   );
 
@@ -37,39 +38,42 @@ void main() {
     ),
   ];
 
-  testWidgets(
-    'showPostCommentsSheet opens with DraggableScrollableSheet, displays comments, and dismisses via close icon',
-    (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            communityRepositoryProvider.overrideWithValue(
-              _FakeCommentsCommunityRepo(),
-            ),
-            postCommentsProvider(
-              samplePost.id,
-            ).overrideWith((ref) => Stream.value(sampleComments)),
-          ],
-          child: MaterialApp(
-            theme: ThemeData(extensions: [SoftGlassTokens.light]),
-            home: Scaffold(
-              body: Builder(
-                builder: (context) => ElevatedButton(
-                  onPressed: () => showPostCommentsSheet(context, samplePost),
-                  child: const Text('Open Comments'),
-                ),
-              ),
+  Widget buildHarness() {
+    return ProviderScope(
+      overrides: [
+        communityRepositoryProvider.overrideWithValue(
+          _FakeCommentsCommunityRepo(),
+        ),
+        postCommentsProvider(
+          samplePost.id,
+        ).overrideWith((ref) => Stream.value(sampleComments)),
+      ],
+      child: MaterialApp(
+        theme: ThemeData(extensions: [SoftGlassTokens.light]),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showPostCommentsSheet(context, samplePost),
+              child: const Text('Open Comments'),
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
+
+  testWidgets(
+    'showPostCommentsSheet opens with Facebook-style sheet, displays comments & reactions, and dismisses via close icon',
+    (tester) async {
+      await tester.pumpWidget(buildHarness());
 
       await tester.tap(find.text('Open Comments'));
       await tester.pumpAndSettle();
 
-      expect(find.byType(DraggableScrollableSheet), findsOneWidget);
+      expect(find.byKey(kCommentsSheetSurfaceKey), findsOneWidget);
       expect(find.byType(CommunityCommentTile), findsOneWidget);
       expect(find.text('Great reflection, thank you!'), findsOneWidget);
+      expect(find.text('3'), findsOneWidget);
 
       // Verify ListView is present and uses onDrag keyboard dismiss behavior
       final listView = tester.widget<ListView>(find.byType(ListView));
@@ -81,7 +85,62 @@ void main() {
       // Dismiss cleanly via close button
       await tester.tap(find.byIcon(Icons.close_rounded));
       await tester.pumpAndSettle();
-      expect(find.byType(DraggableScrollableSheet), findsNothing);
+      expect(find.byKey(kCommentsSheetSurfaceKey), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'showPostCommentsSheet dismisses smoothly on header swipe-down and snaps back on tiny drag',
+    (tester) async {
+      await tester.pumpWidget(buildHarness());
+
+      await tester.tap(find.text('Open Comments'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(kCommentsSheetSurfaceKey), findsOneWidget);
+
+      // Small accidental drag (<22% height) snaps back and keeps sheet open
+      await tester.drag(
+        find.byKey(kCommentsSheetHeaderKey),
+        const Offset(0, 40),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(kCommentsSheetSurfaceKey), findsOneWidget);
+
+      // Deliberate downward swipe on header dismisses sheet cleanly
+      await tester.drag(
+        find.byKey(kCommentsSheetHeaderKey),
+        const Offset(0, 260),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(kCommentsSheetSurfaceKey), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'showPostCommentsSheet dismisses smoothly on list-top pull-down and outside backdrop tap',
+    (tester) async {
+      await tester.pumpWidget(buildHarness());
+
+      // 1. Pull down from top of comments list dismisses sheet
+      await tester.tap(find.text('Open Comments'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(kCommentsSheetSurfaceKey), findsOneWidget);
+
+      await tester.drag(
+        find.text('Great reflection, thank you!'),
+        const Offset(0, 280),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(kCommentsSheetSurfaceKey), findsNothing);
+
+      // 2. Tap on dimmed backdrop outside sheet dismisses sheet
+      await tester.tap(find.text('Open Comments'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(kCommentsSheetSurfaceKey), findsOneWidget);
+
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+      expect(find.byKey(kCommentsSheetSurfaceKey), findsNothing);
     },
   );
 

@@ -6,16 +6,26 @@ const {
   REACTION_DIGEST_COOLDOWN_MS,
   shouldNotifyOnComment,
   buildCommentNotification,
+  shouldNotifyOnReaction,
   shouldSendReactionDigest,
   buildReactionNotification,
   buildOfficialPostNotification,
 } = require('../lib/communityNotifications');
 
-test('shouldNotifyOnComment skips self-comments and anonymous posts unless official reply', () => {
+test('shouldNotifyOnComment skips self-comments and notifies author for normal & anonymous posts', () => {
   assert.equal(
     shouldNotifyOnComment({
       postAuthorId: 'u1',
       commentAuthorId: 'u1',
+      isPostAnonymous: false,
+      isOfficialReply: false,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldNotifyOnComment({
+      postAuthorId: '',
+      commentAuthorId: 'u2',
       isPostAnonymous: false,
       isOfficialReply: false,
     }),
@@ -28,7 +38,7 @@ test('shouldNotifyOnComment skips self-comments and anonymous posts unless offic
       isPostAnonymous: true,
       isOfficialReply: false,
     }),
-    false,
+    true,
   );
   assert.equal(
     shouldNotifyOnComment({
@@ -41,7 +51,7 @@ test('shouldNotifyOnComment skips self-comments and anonymous posts unless offic
   );
 });
 
-test('buildCommentNotification distinguishes official Sanad Therapy replies', () => {
+test('buildCommentNotification produces exact Sanad Therapy Arabic wording and deep link', () => {
   const official = buildCommentNotification({
     postId: 'p1',
     commentAuthorName: 'Sanad Therapy',
@@ -50,6 +60,11 @@ test('buildCommentNotification distinguishes official Sanad Therapy replies', ()
   });
   assert.equal(official.type, 'community_official_reply');
   assert.match(official.title, /سند ثيرابي/);
+  assert.equal(
+    official.body,
+    'قام فريق سند ثيرابي بالتعليق على منشورك في سند ثيرابي، اضغط لمراجعة التفاعلات على منشورك',
+  );
+  assert.equal(official.route, '/community?postId=p1');
 
   const normal = buildCommentNotification({
     postId: 'p1',
@@ -58,36 +73,64 @@ test('buildCommentNotification distinguishes official Sanad Therapy replies', ()
     isOfficialReply: false,
   });
   assert.equal(normal.type, 'community_comment');
-  assert.match(normal.body, /سارة/);
+  assert.equal(
+    normal.body,
+    'قام سارة بالتعليق على منشورك في سند ثيرابي، اضغط لمراجعة التفاعلات على منشورك',
+  );
+  assert.equal(normal.route, '/community?postId=p1');
 });
 
-test('shouldSendReactionDigest enforces 60-minute throttle and skips anonymous/self', () => {
-  const now = 1_700_000_000_000;
+test('shouldNotifyOnReaction delivers instantly for other users (including anonymous posts) and skips self', () => {
+  assert.equal(REACTION_DIGEST_COOLDOWN_MS, 0);
   assert.equal(
-    shouldSendReactionDigest({
+    shouldNotifyOnReaction({
       postAuthorId: 'u1',
-      reactorId: 'u2',
-      isPostAnonymous: false,
-      lastDigestSentAtMs: now - 10 * 60 * 1000,
-      nowMs: now,
+      reactorId: 'u1',
     }),
     false,
+  );
+  assert.equal(
+    shouldNotifyOnReaction({
+      postAuthorId: 'u1',
+      reactorId: 'u2',
+    }),
+    true,
   );
   assert.equal(
     shouldSendReactionDigest({
       postAuthorId: 'u1',
       reactorId: 'u2',
-      isPostAnonymous: false,
-      lastDigestSentAtMs: now - REACTION_DIGEST_COOLDOWN_MS - 1,
-      nowMs: now,
+      isPostAnonymous: true,
+      lastDigestSentAtMs: Date.now() - 1000,
+      nowMs: Date.now(),
     }),
     true,
   );
 });
 
-test('buildReactionNotification and buildOfficialPostNotification include deep links', () => {
-  const r = buildReactionNotification({ postId: 'p42', reactorName: 'أحمد' });
-  assert.equal(r.route, '/community?postId=p42');
+test('buildReactionNotification differentiates like vs other reactions and includes deep link', () => {
+  const likeNotif = buildReactionNotification({
+    postId: 'p42',
+    reactorName: 'أحمد',
+    reactionType: 'like',
+  });
+  assert.equal(likeNotif.route, '/community?postId=p42');
+  assert.equal(likeNotif.type, 'community_reaction');
+  assert.equal(
+    likeNotif.body,
+    'قام أحمد بالإعجاب بمنشورك في سند ثيرابي، اضغط لمراجعة التفاعلات على منشورك',
+  );
+
+  const supportNotif = buildReactionNotification({
+    postId: 'p42',
+    reactorName: 'منى',
+    reactionType: 'support',
+  });
+  assert.equal(supportNotif.route, '/community?postId=p42');
+  assert.equal(
+    supportNotif.body,
+    'قام منى بالتفاعل مع منشورك في سند ثيرابي، اضغط لمراجعة التفاعلات على منشورك',
+  );
 
   const o = buildOfficialPostNotification({
     postId: 'p99',

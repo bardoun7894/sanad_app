@@ -52,8 +52,16 @@ class CommunityScreen extends ConsumerStatefulWidget {
 class _CommunityScreenState extends ConsumerState<CommunityScreen> {
   final ScrollController _peopleScrollController = ScrollController();
   final ScrollController _officialScrollController = ScrollController();
+  final ValueNotifier<String?> _activeReactionPickerPostId =
+      ValueNotifier<String?>(null);
   late final PageController _pageController;
   String? _handledDeepLinkPostId;
+
+  void _dismissReactionPicker() {
+    if (_activeReactionPickerPostId.value != null) {
+      _activeReactionPickerPostId.value = null;
+    }
+  }
 
   CommunityFeedTab? _parseInitialTab(String? rawTab) {
     final normalized = rawTab?.trim().toLowerCase();
@@ -125,7 +133,12 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
     }
 
     target ??= await ref.read(communityRepositoryProvider).getPostById(postId);
-    if (!mounted || target == null) return;
+    if (!mounted || target == null) {
+      if (_handledDeepLinkPostId == postId) {
+        _handledDeepLinkPostId = null;
+      }
+      return;
+    }
 
     final targetTabIndex = target.isOfficial ? 1 : 0;
     final targetTab = target.isOfficial
@@ -143,18 +156,24 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
       );
     }
 
-    showPostCommentsSheet(context, target);
+    _dismissReactionPicker();
+    await showPostCommentsSheet(context, target);
+    if (mounted && _handledDeepLinkPostId == postId) {
+      _handledDeepLinkPostId = null;
+    }
   }
 
   @override
   void dispose() {
     _peopleScrollController.dispose();
     _officialScrollController.dispose();
+    _activeReactionPickerPostId.dispose();
     _pageController.dispose();
     super.dispose();
   }
 
   void _onScroll(ScrollController controller) {
+    _dismissReactionPicker();
     if (!controller.hasClients) return;
     if (controller.position.pixels >=
         controller.position.maxScrollExtent - 200) {
@@ -166,6 +185,7 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
   }
 
   void _switchTab(int index) {
+    _dismissReactionPicker();
     final tab = index == 1 ? CommunityFeedTab.official : CommunityFeedTab.people;
     ref.read(communityProvider.notifier).setActiveTab(tab);
     ref.read(sanadSoundServiceProvider).play(SanadSoundCue.glide);
@@ -332,7 +352,8 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
       if (!allowed) return;
     }
     if (!context.mounted) return;
-    showPostCommentsSheet(context, post);
+    _dismissReactionPicker();
+    await showPostCommentsSheet(context, post);
   }
 
   List<Post> _applyVisibilityAndSearch(
@@ -473,6 +494,7 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                 child: PageView(
                   controller: _pageController,
                   onPageChanged: (index) {
+                    _dismissReactionPicker();
                     final tab = index == 1
                         ? CommunityFeedTab.official
                         : CommunityFeedTab.people;
@@ -647,6 +669,7 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
           return PostCard(
             key: ValueKey<String>(post.id),
             post: post,
+            activeReactionPickerPostId: _activeReactionPickerPostId,
             onReaction: (type) {
               ref
                   .read(communityProvider.notifier)

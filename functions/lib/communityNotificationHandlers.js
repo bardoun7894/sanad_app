@@ -5,7 +5,7 @@ const functions = require('firebase-functions');
 const {
   shouldNotifyOnComment,
   buildCommentNotification,
-  shouldSendReactionDigest,
+  shouldNotifyOnReaction,
   buildReactionNotification,
   buildOfficialPostNotification,
 } = require('./communityNotifications');
@@ -14,6 +14,29 @@ const {
   shouldDeliverPush,
   extractUserFcmTokens,
 } = require('./hookedRetention');
+
+const HIGH_PRIORITY_DELIVERY_OPTIONS = {
+  // HIGH priority so Android delivers immediately instead of holding in Doze,
+  // matching the high-importance 'sanad_chat_channel' created in fcm_service.dart.
+  android: {
+    priority: 'high',
+    notification: {
+      sound: 'default',
+      channelId: 'sanad_chat_channel',
+    },
+  },
+  apns: {
+    headers: {
+      'apns-priority': '10',
+      'apns-push-type': 'alert',
+    },
+    payload: {
+      aps: {
+        sound: 'default',
+      },
+    },
+  },
+};
 
 async function sendUserFcm(db, userId, payload) {
   try {
@@ -39,17 +62,21 @@ async function sendUserFcm(db, userId, payload) {
       post_id: String(payload.postId || ''),
     };
 
+    const baseMessage = {
+      notification: { title: payload.title, body: payload.body },
+      data: dataPayload,
+      ...HIGH_PRIORITY_DELIVERY_OPTIONS,
+    };
+
     if (tokens.length === 1) {
       await admin.messaging().send({
         token: tokens[0],
-        notification: { title: payload.title, body: payload.body },
-        data: dataPayload,
+        ...baseMessage,
       });
     } else {
       await admin.messaging().sendEachForMulticast({
         tokens,
-        notification: { title: payload.title, body: payload.body },
-        data: dataPayload,
+        ...baseMessage,
       });
     }
   } catch (err) {
@@ -113,9 +140,14 @@ function createCommunityNotificationHandlers(db) {
     .onWrite(async (change, context) => {
       if (!change.after.exists) return null;
       const beforeList = (change.before.exists && change.before.data().reactions) || [];
-      const afterList = change.after.data().reactions || [];
-      // Only notify when a reaction was added (not removed).
-      if (afterList.length <= beforeList.length) return null;
+      const afterData = change.after.data() || {};
+      const afterList = Array.isArray(afterData.reactions) ? afterData.reactions : [];
+
+      // Only notify when a new reaction was added (ignore removals/toggles off).
+      const beforeSet = new Set(beforeList);
+      const addedReactions = afterList.filter((r) => !beforeSet.has(r));
+      if (addedReactions.length === 0) return null;
+      const addedReactionType = addedReactions[addedReactions.length - 1];
 
       const postId = context.params.postId;
       const reactorId = context.params.reactorId;
@@ -124,28 +156,33 @@ function createCommunityNotificationHandlers(db) {
       if (!postDoc.exists) return null;
       const post = postDoc.data() || {};
 
-      const nowMs = Date.now();
-      const lastDigestMs = post.last_reaction_digest_ms || null;
       if (
-        !shouldSendReactionDigest({
+        !shouldNotifyOnReaction({
           postAuthorId: post.author_id,
           reactorId,
-          isPostAnonymous: post.is_anonymous === true,
-          lastDigestSentAtMs: lastDigestMs,
-          nowMs,
         })
       ) {
         return null;
       }
 
-      const reactorDoc = await db.collection('users').doc(reactorId).get();
-      const reactorName = reactorDoc.exists
-        ? reactorDoc.data().display_name || reactorDoc.data().name
-        : null;
+      let reactorName =
+        typeof afterData.reactor_name === 'string' && afterData.reactor_name.trim().length > 0
+          ? afterData.reactor_name.trim()
+          : null;
+      if (!reactorName) {
+        const reactorDoc = await db.collection('users').doc(reactorId).get();
+        reactorName = reactorDoc.exists
+          ? reactorDoc.data().display_name || reactorDoc.data().name
+          : null;
+      }
 
-      const payload = buildReactionNotification({ postId, reactorName });
-      const batch = db.batch();
-      batch.set(db.collection('notifications').doc(), {
+      const payload = buildReactionNotification({
+        postId,
+        reactorName,
+        reactionType: addedReactionType,
+      });
+
+      await db.collection('notifications').add({
         user_id: post.author_id,
         title: payload.title,
         body: payload.body,
@@ -158,11 +195,10 @@ function createCommunityNotificationHandlers(db) {
           action_route: payload.route,
           post_id: postId,
           reactor_id: reactorId,
+          reaction_type: String(addedReactionType || 'like'),
         },
         created_at: admin.firestore.FieldValue.serverTimestamp(),
       });
-      batch.update(postRef, { last_reaction_digest_ms: nowMs });
-      await batch.commit();
 
       await sendUserFcm(db, post.author_id, { ...payload, postId });
       return null;
@@ -191,6 +227,7 @@ function createCommunityNotificationHandlers(db) {
             route: payload.route,
             post_id: postId,
           },
+          ...HIGH_PRIORITY_DELIVERY_OPTIONS,
         });
       } catch (err) {
         console.warn('onOfficialSanadPostCreated topic FCM skipped:', err.message);
