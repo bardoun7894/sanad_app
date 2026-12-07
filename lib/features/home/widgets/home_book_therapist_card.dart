@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
+import 'home_card_motion.dart';
 
-/// Primary specialist booking banner card aligned with Home's horizontal margin grid.
+/// Primary specialist booking hero: deep-teal surface, illustration, white CTA.
 class HomeBookTherapistCard extends StatelessWidget {
   final String title;
   final String subtitle;
@@ -21,181 +22,238 @@ class HomeBookTherapistCard extends StatelessWidget {
     required this.onTap,
   });
 
+  static const _teal = Color(0xFF0C5A67);
+
   @override
   Widget build(BuildContext context) {
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final ar = Localizations.maybeLocaleOf(context)?.languageCode != 'en';
+    final radius = BorderRadius.circular(24);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingXl),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(22),
-          child: Ink(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: AlignmentDirectional.topStart,
-                end: AlignmentDirectional.bottomEnd,
-                colors: isDark
-                    ? const [Color(0xFF182C38), Color(0xFF101D26)]
-                    : const [Color(0xFFFFFFFF), Color(0xFFEFF8FA)],
-              ),
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(
-                color: AppColors.primary.withValues(alpha: isDark ? 0.34 : 0.22),
-                width: 1.2,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: isDark
-                      ? Colors.black.withValues(alpha: 0.34)
-                      : const Color(0xFF0C5A67).withValues(alpha: 0.08),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(21),
-              child: Stack(
-                children: [
-                  PositionedDirectional(
-                    top: -34,
-                    end: -26,
-                    child: IgnorePointer(
-                      child: Container(
-                        width: 136,
-                        height: 136,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: RadialGradient(
-                            colors: [
-                              AppColors.primary.withValues(
-                                alpha: isDark ? 0.18 : 0.11,
-                              ),
-                              Colors.transparent,
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
+      child: HomeEntrance(
+        delay: const Duration(milliseconds: 60),
+        child: HomePressScale(
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                onTap();
+              },
+              borderRadius: radius,
+              child: Ink(
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  gradient: LinearGradient(
+                    begin: AlignmentDirectional.topStart,
+                    end: AlignmentDirectional.bottomEnd,
+                    colors: isDark
+                        ? const [Color(0xFF0F6B7B), Color(0xFF083F49)]
+                        : const [Color(0xFF138397), _teal],
                   ),
-                  Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                  boxShadow: [
+                    BoxShadow(
+                      color: _teal.withValues(alpha: isDark ? 0.45 : 0.28),
+                      blurRadius: 24,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: radius,
+                  child: Stack(
+                    children: [
+                      const PositionedDirectional(
+                        top: -60,
+                        start: -40,
+                        child: _Glow(size: 180, alpha: 0.10),
+                      ),
+                      const PositionedDirectional(
+                        bottom: -50,
+                        end: 60,
+                        child: _Glow(size: 120, alpha: 0.07),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(18),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Container(
-                              width: 48,
-                              height: 48,
-                              decoration: BoxDecoration(
-                                gradient: const LinearGradient(
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                  colors: [
-                                    Color(0xFF1594AC),
-                                    Color(0xFF0E768A),
-                                  ],
-                                ),
-                                borderRadius: BorderRadius.circular(15),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: const Color(0xFF1594AC)
-                                        .withValues(alpha: 0.28),
-                                    blurRadius: 10,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ],
-                              ),
-                              child: const Icon(
-                                Icons.calendar_month_rounded,
-                                color: Colors.white,
-                                size: 24,
-                              ),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Expanded(child: _copy(ar)),
+                                const SizedBox(width: 12),
+                                const _Illustration(),
+                              ],
                             ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    title,
-                                    style: AppTypography.headingSmall.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                      color: isDark
-                                          ? Colors.white
-                                          : const Color(0xFF0C222D),
-                                      fontSize: 16,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    subtitle,
-                                    style: AppTypography.bodySmall.copyWith(
-                                      color: isDark
-                                          ? const Color(0xFFA6BCC8)
-                                          : const Color(0xFF4B6472),
-                                      fontWeight: FontWeight.w500,
-                                      height: 1.35,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                            const SizedBox(height: 16),
+                            _cta(),
                           ],
                         ),
-                        const SizedBox(height: 16),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF1594AC), Color(0xFF0E768A)],
-                            ),
-                            borderRadius: BorderRadius.circular(14),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFF1594AC)
-                                    .withValues(alpha: 0.26),
-                                blurRadius: 12,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                buttonText,
-                                style: AppTypography.labelLarge.copyWith(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 14.5,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Icon(
-                                isRtl
-                                    ? Icons.arrow_back_rounded
-                                    : Icons.arrow_forward_rounded,
-                                size: 17,
-                                color: Colors.white,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _copy(bool ar) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: const BoxDecoration(
+                  color: Color(0xFF5EE0A0),
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                ar ? 'أخصائيون معتمدون' : 'Verified specialists',
+                style: AppTypography.labelSmall.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          title,
+          style: AppTypography.headingSmall.copyWith(
+            color: Colors.white,
+            fontWeight: FontWeight.w800,
+            fontSize: 18,
+            height: 1.3,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Icon(
+              Icons.schedule_rounded,
+              size: 14,
+              color: Colors.white.withValues(alpha: 0.8),
+            ),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                subtitle,
+                style: AppTypography.bodySmall.copyWith(
+                  color: Colors.white.withValues(alpha: 0.88),
+                  fontWeight: FontWeight.w500,
+                  height: 1.35,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _cta() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.12),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            buttonText,
+            style: AppTypography.labelLarge.copyWith(
+              color: _teal,
+              fontWeight: FontWeight.w800,
+              fontSize: 14.5,
+            ),
+          ),
+          const SizedBox(width: 8),
+          const HomeArrowNudge(color: _teal),
+        ],
+      ),
+    );
+  }
+}
+
+class _Illustration extends StatelessWidget {
+  const _Illustration();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 92,
+      height: 92,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.22),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(19),
+        child: KenBurnsImage(
+          child: Image.asset(
+            'assets/images/supportive_companion.jpg',
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => const ColoredBox(
+              color: Color(0xFF1594AC),
+              child: Icon(Icons.support_agent_rounded, color: Colors.white),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Glow extends StatelessWidget {
+  const _Glow({required this.size, required this.alpha});
+
+  final double size;
+  final double alpha;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(
+            colors: [
+              Colors.white.withValues(alpha: alpha),
+              Colors.transparent,
+            ],
           ),
         ),
       ),

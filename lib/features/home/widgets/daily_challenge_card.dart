@@ -6,10 +6,8 @@ import '../../../core/l10n/language_provider.dart';
 import '../../../core/services/sanad_sound_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/sanad_motion.dart';
 import '../../../core/theme/soft_glass_tokens.dart';
-import '../../../core/widgets/glass_card.dart';
 import '../../../routes/app_routes.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../engagement/models/challenge.dart';
@@ -17,7 +15,9 @@ import '../../engagement/providers/challenge_provider.dart';
 import '../../gamification/providers/monthly_gamification_provider.dart';
 import '../../gamification/widgets/coin_reward_dialog.dart';
 import '../../gamification/widgets/flying_coin_overlay.dart';
+import 'daily_challenge_polish.dart';
 import 'daily_challenge_subwidgets.dart';
+import 'home_card_motion.dart';
 
 /// Soft-Glass Daily Challenge Card with server-verified 10-hour completion lock,
 /// optional My Journal deep-link verification, honest self-confirmation, and
@@ -26,11 +26,7 @@ class DailyChallengeCard extends ConsumerStatefulWidget {
   final VoidCallback? onComplete;
   final GlobalKey? walletTargetKey;
 
-  const DailyChallengeCard({
-    super.key,
-    this.onComplete,
-    this.walletTargetKey,
-  });
+  const DailyChallengeCard({super.key, this.onComplete, this.walletTargetKey});
 
   @override
   ConsumerState<DailyChallengeCard> createState() => _DailyChallengeCardState();
@@ -154,7 +150,10 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
     }
 
     final primaryText = isDark ? Colors.white : const Color(0xFF0F2933);
-    final secondaryText = isDark ? Colors.white70 : const Color(0xFF4F6B75);
+    final secondaryText = isDark ? Colors.white70 : const Color(0xFF6B5634);
+    final description = ChallengeDescription.parse(
+      challenge.localizedDescription(context),
+    );
 
     return AnimatedSwitcher(
       duration: reduceMotion ? Duration.zero : SanadMotion.standard,
@@ -162,140 +161,150 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
       child: Padding(
         key: ValueKey('challenge_active_${challenge.id}_$isActive'),
         padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingXl),
-        child: GlassCard(
-          padding: const EdgeInsets.all(16),
-          borderColor: isReady
-              ? tokens.tealPrimary.withValues(alpha: 0.7)
-              : null,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header row
-              DailyChallengeHeaderRow(
-                progress: isActive ? progress : 0.0,
-                accentColor: isReady ? tokens.tealPrimary : challenge.color,
-                icon: challenge.icon,
-                eyebrow: s.dailyChallenge,
-                title: challenge.localizedTitle(context),
-                monthProgress:
-                    '${gamification.summary.currentMonthCompleted}/${gamification.summary.currentMonthTotalDays}',
-                primaryText: primaryText,
-                onOpenBadges: () {
-                  ref.read(sanadSoundServiceProvider).play(SanadSoundCue.tap);
-                  context.push(AppRoutes.badges);
-                },
-              ),
-
-              const SizedBox(height: 12),
-              Text(
-                challenge.localizedDescription(context),
-                style: AppTypography.bodySmall.copyWith(
-                  color: secondaryText,
-                  height: 1.45,
-                ),
-              ),
-
-              // Journal deep-link step when this challenge involves writing in My Journal
-              if (isActive && requiresJournal) ...[
-                const SizedBox(height: 12),
-                DailyChallengeJournalGate(
-                  isArabic: isArabic,
+        child: HomeEntrance(
+          delay: const Duration(milliseconds: 120),
+          child: ChallengeWarmSurface(
+            isDark: isDark,
+            highlight: isReady,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ChallengeHero(
+                  progress: isActive ? progress : 0.0,
+                  accentColor: isReady ? tokens.tealPrimary : challenge.color,
+                  icon: challenge.icon,
+                  eyebrow: s.dailyChallenge,
+                  title: challenge.localizedTitle(context),
+                  subtitle: description.dayLine,
+                  completed: gamification.summary.currentMonthCompleted,
+                  total: gamification.summary.currentMonthTotalDays,
                   isDark: isDark,
-                  hasVisited: hasVisitedJournal,
-                  onOpenJournal: () {
+                  isArabic: isArabic,
+                  onOpenBadges: () {
                     ref.read(sanadSoundServiceProvider).play(SanadSoundCue.tap);
-                    ref
-                        .read(monthlyGamificationProvider.notifier)
-                        .recordJournalVisit(challenge.id);
-                    context.push(AppRoutes.journal);
+                    context.push(AppRoutes.badges);
                   },
                 ),
-              ],
 
-            if (isActive && !isReady) ...[
-              const SizedBox(height: 12),
-              DailyChallengeLockBanner(
-                text: isArabic
-                    ? 'يُفعّل زر "تم الإنجاز" بعد مرور 10 ساعات من بدء التحدي (${_formatRemaining(remaining, isArabic: true)})'
-                    : 'Completion unlocks 10 hours after starting (${_formatRemaining(remaining, isArabic: false)})',
-                primaryText: primaryText,
-              ),
-            ],
-
-            // Honest self-confirmation checkbox once timer & journal gate are satisfied
-            if (isActive && isReady && journalGateSatisfied) ...[
-              const SizedBox(height: 12),
-              DailyChallengeConfirmTile(
-                value: _selfConfirmed,
-                isArabic: isArabic,
-                primaryText: primaryText,
-                onChanged: (v) {
-                  ref.read(sanadSoundServiceProvider).play(SanadSoundCue.tap);
-                  setState(() => _selfConfirmed = v);
-                },
-              ),
-            ],
-
-            if (friendlyError != null) ...[
-              const SizedBox(height: 10),
-              DailyChallengeNoticeBanner(
-                message: friendlyError,
-                isDark: isDark,
-              ),
-            ],
-
-            const SizedBox(height: 14),
-
-            // Primary Action Row
-            Row(
-              children: [
-                Expanded(
-                  child: _buildPrimaryButton(
-                    context: context,
-                    isArabic: isArabic,
-                    isGuest: user == null || user.isGuest,
-                    isStarted: isActive,
-                    isReady: isReady,
-                    journalGateSatisfied: journalGateSatisfied,
-                    hasVisitedJournal: hasVisitedJournal,
-                    isBusy: gamification.isBusy || challengeState.isLoading,
-                    accentColor: tokens.tealPrimary,
-                    challengeId: challenge.id,
-                    todayDateId: todayLog?.dateId,
-                    currentCoins: gamification.summary.goldCoins,
-                    completedThisMonth:
-                        gamification.summary.currentMonthCompleted,
-                    totalMonthDays: gamification.summary.currentMonthTotalDays,
-                  ),
+                const SizedBox(height: 14),
+                ChallengeDescriptionView(
+                  description: description,
+                  isDark: isDark,
                 ),
-                if (!isActive) ...[
-                  const SizedBox(width: 10),
-                  OutlinedButton(
-                    onPressed: () {
+
+                // Journal deep-link step when this challenge involves writing in My Journal
+                if (isActive && requiresJournal) ...[
+                  const SizedBox(height: 12),
+                  DailyChallengeJournalGate(
+                    isArabic: isArabic,
+                    isDark: isDark,
+                    hasVisited: hasVisitedJournal,
+                    onOpenJournal: () {
                       ref
                           .read(sanadSoundServiceProvider)
                           .play(SanadSoundCue.tap);
-                      ref.read(dailyChallengeProvider.notifier).skipChallenge();
+                      ref
+                          .read(monthlyGamificationProvider.notifier)
+                          .recordJournalVisit(challenge.id);
+                      context.push(AppRoutes.journal);
                     },
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: secondaryText,
-                      side: BorderSide(color: tokens.glassBorder),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    child: Text(s.skipChallenge),
                   ),
                 ],
+
+                if (isActive && !isReady) ...[
+                  const SizedBox(height: 12),
+                  DailyChallengeLockBanner(
+                    text: isArabic
+                        ? 'يُفعّل زر "تم الإنجاز" بعد مرور 10 ساعات من بدء التحدي (${_formatRemaining(remaining, isArabic: true)})'
+                        : 'Completion unlocks 10 hours after starting (${_formatRemaining(remaining, isArabic: false)})',
+                    primaryText: primaryText,
+                  ),
+                ],
+
+                // Honest self-confirmation checkbox once timer & journal gate are satisfied
+                if (isActive && isReady && journalGateSatisfied) ...[
+                  const SizedBox(height: 12),
+                  DailyChallengeConfirmTile(
+                    value: _selfConfirmed,
+                    isArabic: isArabic,
+                    primaryText: primaryText,
+                    onChanged: (v) {
+                      ref
+                          .read(sanadSoundServiceProvider)
+                          .play(SanadSoundCue.tap);
+                      setState(() => _selfConfirmed = v);
+                    },
+                  ),
+                ],
+
+                if (friendlyError != null) ...[
+                  const SizedBox(height: 10),
+                  DailyChallengeNoticeBanner(
+                    message: friendlyError,
+                    isDark: isDark,
+                  ),
+                ],
+
+                const SizedBox(height: 14),
+
+                // Primary Action Row
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildPrimaryButton(
+                        context: context,
+                        isArabic: isArabic,
+                        isGuest: user == null || user.isGuest,
+                        isStarted: isActive,
+                        isReady: isReady,
+                        journalGateSatisfied: journalGateSatisfied,
+                        hasVisitedJournal: hasVisitedJournal,
+                        isBusy: gamification.isBusy || challengeState.isLoading,
+                        accentColor: tokens.tealPrimary,
+                        challengeId: challenge.id,
+                        todayDateId: todayLog?.dateId,
+                        currentCoins: gamification.summary.goldCoins,
+                        completedThisMonth:
+                            gamification.summary.currentMonthCompleted,
+                        totalMonthDays:
+                            gamification.summary.currentMonthTotalDays,
+                      ),
+                    ),
+                    if (!isActive) ...[
+                      const SizedBox(width: 10),
+                      OutlinedButton(
+                        onPressed: () {
+                          ref
+                              .read(sanadSoundServiceProvider)
+                              .play(SanadSoundCue.tap);
+                          ref
+                              .read(dailyChallengeProvider.notifier)
+                              .skipChallenge();
+                        },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: secondaryText,
+                          side: BorderSide(
+                            color: isDark
+                                ? Colors.white24
+                                : const Color(0xFFE6D3AE),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: Text(s.skipChallenge),
+                      ),
+                    ],
+                  ],
+                ),
               ],
             ),
-          ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -391,9 +400,7 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
                   );
               if (!ok || !context.mounted) return;
 
-              ref
-                  .read(sanadSoundServiceProvider)
-                  .play(SanadSoundCue.complete);
+              ref.read(sanadSoundServiceProvider).play(SanadSoundCue.complete);
               // Keep legacy provider in sync for local session state.
               await ref
                   .read(dailyChallengeProvider.notifier)
@@ -422,8 +429,9 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
               await Future<void>.delayed(const Duration(milliseconds: 220));
               if (!context.mounted) return;
 
-              final latestSummary =
-                  ref.read(monthlyGamificationProvider).summary;
+              final latestSummary = ref
+                  .read(monthlyGamificationProvider)
+                  .summary;
               final totalCoins = latestSummary.goldCoins > currentCoins
                   ? latestSummary.goldCoins
                   : currentCoins + 1;
