@@ -3,10 +3,10 @@
 const admin = require('firebase-admin');
 const functions = require('firebase-functions');
 const {
-  TEN_HOURS_MS,
   getDaysInMonth,
   computeBadgeTier,
   evaluateCompletionWindow,
+  resolveLockMs,
   computeNextStreak,
   isWithinQuietHours,
   formatLocalDateKeys,
@@ -41,15 +41,17 @@ function createMonthlyGamificationHandlers(db) {
       .doc(uid)
       .collection('monthly_challenge_logs')
       .doc(dateKey);
+    // Lock length follows the admin dashboard's duration_minutes.
+    const chSnap = await db.collection('daily_challenges').doc(challengeId).get();
+    const lockMinutes = chSnap.exists ? chSnap.data().duration_minutes ?? 5 : null;
+    const lockMs = resolveLockMs(lockMinutes);
 
     const result = await db.runTransaction(async (tx) => {
       const existing = await tx.get(logRef);
       if (existing.exists) {
         const d = existing.data();
         const startedAtMs = d.started_at ? d.started_at.toMillis() : now.getTime();
-        const unlockAtMs = d.unlock_at
-          ? d.unlock_at.toMillis()
-          : startedAtMs + TEN_HOURS_MS;
+        const unlockAtMs = startedAtMs + lockMs;
         return {
           status: d.status || 'started',
           dateKey,
@@ -62,7 +64,7 @@ function createMonthlyGamificationHandlers(db) {
       }
 
       const startedAtMs = now.getTime();
-      const unlockAtMs = startedAtMs + TEN_HOURS_MS;
+      const unlockAtMs = startedAtMs + lockMs;
       const startedTs = admin.firestore.Timestamp.fromMillis(startedAtMs);
       const unlockTs = admin.firestore.Timestamp.fromMillis(unlockAtMs);
 
@@ -74,6 +76,7 @@ function createMonthlyGamificationHandlers(db) {
         status: 'started',
         started_at: startedTs,
         unlock_at: unlockTs,
+        lock_minutes: Math.round(lockMs / 60000),
         tz_offset_minutes: tzOffsetMinutes,
         ready_notified: false,
         updated_at: admin.firestore.FieldValue.serverTimestamp(),
@@ -136,12 +139,17 @@ function createMonthlyGamificationHandlers(db) {
       }
 
       const startedAtMs = log.started_at ? log.started_at.toMillis() : 0;
-      const check = evaluateCompletionWindow({ startedAtMs, nowMs: now.getTime() });
+      const chId = String(log.challenge_id || '');
+      const chSnap = chId ? await tx.get(db.collection('daily_challenges').doc(chId)) : null;
+      const lockMs = resolveLockMs(
+        chSnap && chSnap.exists ? chSnap.data().duration_minutes ?? 5 : log.lock_minutes
+      );
+      const check = evaluateCompletionWindow({ startedAtMs, nowMs: now.getTime(), lockMs });
       if (!check.ok) {
         if (check.reason === 'locked_10h') {
           throw new functions.https.HttpsError(
             'failed-precondition',
-            'Challenge completion unlocks 10 hours after starting',
+            'Challenge completion is still locked',
             {
               reason: 'locked_10h',
               remainingMs: check.remainingMs,
@@ -458,7 +466,7 @@ function createMonthlyGamificationHandlers(db) {
     });
 
   /**
-   * Runs every 30 minutes to notify users whose 10-hour verification timer
+   * Runs every 30 minutes to notify users whose challenge verification timer
    * just unlocked, respecting local quiet hours (22:00 - 07:59) and user
    * notification preferences.
    */
@@ -501,8 +509,8 @@ function createMonthlyGamificationHandlers(db) {
             user_id: uid,
             title: 'تحديك اليومي جاهز للتأكيد',
             title_en: 'Your daily challenge is ready to confirm',
-            body: 'مضت 10 ساعات على بدء تحدي اليوم. يمكنك تأكيد إنجازك الآن.',
-            body_en: '10 hours have passed. Ready to confirm today\'s challenge?',
+            body: 'انتهت مدة تحدي اليوم. يمكنك تأكيد إنجازك الآن.',
+            body_en: 'Your challenge time is up. Ready to confirm today\'s challenge?',
             type: 'challenge_ready',
             is_read: false,
             push_fcm: true,

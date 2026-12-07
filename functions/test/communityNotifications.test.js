@@ -6,6 +6,8 @@ const {
   REACTION_DIGEST_COOLDOWN_MS,
   shouldNotifyOnComment,
   buildCommentNotification,
+  selectCoCommenterRecipients,
+  buildCoCommentNotification,
   shouldNotifyOnReaction,
   shouldSendReactionDigest,
   buildReactionNotification,
@@ -138,4 +140,27 @@ test('buildReactionNotification differentiates like vs other reactions and inclu
   });
   assert.equal(o.route, '/community?tab=official&postId=p99');
   assert.equal(o.type, 'official_sanad_post');
+});
+
+test('selectCoCommenterRecipients dedupes and skips post author + new commenter', () => {
+  const ids = selectCoCommenterRecipients({
+    commentAuthorIds: ['a', 'b', 'a', 'author', 'me', '', null, 'c'],
+    postAuthorId: 'author',
+    commentAuthorId: 'me',
+  });
+  assert.deepEqual(ids, ['a', 'b', 'c']);
+  assert.deepEqual(
+    selectCoCommenterRecipients({ commentAuthorIds: ['x', 'y', 'z'], limit: 2 }),
+    ['x', 'y']
+  );
+  assert.deepEqual(selectCoCommenterRecipients({ commentAuthorIds: undefined }), []);
+});
+
+test('buildCoCommentNotification names the commenter and routes to the post', () => {
+  const n = buildCoCommentNotification({ postId: 'p1', commentAuthorName: 'سارة' });
+  assert.equal(n.type, 'community_comment');
+  assert.equal(n.route, '/community?postId=p1');
+  assert.match(n.body, /سارة/);
+  const official = buildCoCommentNotification({ postId: 'p1', isOfficialReply: true });
+  assert.match(official.body, /فريق سند ثيرابي/);
 });

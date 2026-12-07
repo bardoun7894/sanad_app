@@ -8,6 +8,7 @@ const {
   getDaysInMonth,
   computeBadgeTier,
   evaluateCompletionWindow,
+  resolveLockMs,
   computeNextStreak,
   isWithinQuietHours,
   getPreviousYearMonth,
@@ -126,4 +127,25 @@ test('quiet hours and previous month helpers work accurately', () => {
   assert.equal(isWithinQuietHours(21), false);
   assert.equal(getPreviousYearMonth('2026-01'), '2025-12');
   assert.equal(getPreviousYearMonth('2026-12'), '2026-11');
+});
+
+test('resolveLockMs follows dashboard duration_minutes with 10h fallback and 23h cap', () => {
+  assert.equal(resolveLockMs(60), 60 * 60 * 1000);
+  assert.equal(resolveLockMs('15'), 15 * 60 * 1000);
+  assert.equal(resolveLockMs(0), TEN_HOURS_MS);
+  assert.equal(resolveLockMs(null), TEN_HOURS_MS);
+  assert.equal(resolveLockMs('abc'), TEN_HOURS_MS);
+  assert.equal(resolveLockMs(5000), 23 * 60 * 60 * 1000);
+});
+
+test('evaluateCompletionWindow honours a custom lockMs', () => {
+  const start = Date.UTC(2026, 11, 7, 8, 0, 0);
+  const lockMs = resolveLockMs(60);
+  const early = evaluateCompletionWindow({ startedAtMs: start, nowMs: start + 59 * 60000, lockMs });
+  assert.equal(early.ok, false);
+  assert.equal(early.reason, 'locked_10h');
+  assert.equal(early.remainingMs, 60000);
+  assert.equal(early.unlockAtMs, start + lockMs);
+  const ready = evaluateCompletionWindow({ startedAtMs: start, nowMs: start + lockMs, lockMs });
+  assert.equal(ready.ok, true);
 });

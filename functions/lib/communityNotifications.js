@@ -39,6 +39,41 @@ function buildCommentNotification({
   };
 }
 
+/**
+ * People who already commented on the post (excluding the new comment's
+ * author and the post author, who gets the dedicated notification).
+ */
+function selectCoCommenterRecipients({
+  commentAuthorIds,
+  postAuthorId,
+  commentAuthorId,
+  limit = 50,
+}) {
+  const out = [];
+  const seen = new Set([postAuthorId, commentAuthorId].filter(Boolean));
+  for (const raw of commentAuthorIds || []) {
+    const id = typeof raw === 'string' ? raw.trim() : '';
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+function buildCoCommentNotification({ postId, commentAuthorName, isOfficialReply }) {
+  const fallback = 'عضو في المجتمع';
+  const actor = isOfficialReply
+    ? 'فريق سند ثيرابي'
+    : String(commentAuthorName || fallback).trim() || fallback;
+  return {
+    title: 'تعليق جديد على منشور علّقت عليه',
+    body: `قام ${actor} بالتعليق على منشور شاركت فيه بتعليقك في سند ثيرابي، اضغط لمتابعة النقاش`,
+    type: 'community_comment',
+    route: `/community?postId=${postId}`,
+  };
+}
+
 function shouldNotifyOnReaction({
   postAuthorId,
   reactorId,
@@ -85,6 +120,8 @@ module.exports = {
   REACTION_DIGEST_COOLDOWN_MS,
   shouldNotifyOnComment,
   buildCommentNotification,
+  selectCoCommenterRecipients,
+  buildCoCommentNotification,
   shouldNotifyOnReaction,
   shouldSendReactionDigest,
   buildReactionNotification,

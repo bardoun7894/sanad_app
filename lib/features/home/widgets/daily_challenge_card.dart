@@ -12,6 +12,7 @@ import '../../../routes/app_routes.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../engagement/models/challenge.dart';
 import '../../engagement/providers/challenge_provider.dart';
+import '../../gamification/models/challenge_lock.dart';
 import '../../gamification/providers/monthly_gamification_provider.dart';
 import '../../gamification/widgets/coin_reward_dialog.dart';
 import '../../gamification/widgets/flying_coin_overlay.dart';
@@ -86,7 +87,13 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
       _selfConfirmed = false;
     }
 
-    final todayLog = gamification.todayLog;
+    // Demo fallbacks have no dashboard doc, so the server keeps 10h for them.
+    final lock = ChallengeLock.fromMinutes(
+      challenge.id.startsWith('demo_') ? null : challenge.durationMinutes,
+    );
+    final lockAr = ChallengeLock.label(lock, isArabic: true);
+    final lockEn = ChallengeLock.label(lock, isArabic: false);
+    final todayLog = gamification.todayLog?.withLock(lock);
     final now = DateTime.now();
 
     final isCompleted =
@@ -215,8 +222,8 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
                   const SizedBox(height: 12),
                   DailyChallengeLockBanner(
                     text: isArabic
-                        ? 'يُفعّل زر "تم الإنجاز" بعد مرور 10 ساعات من بدء التحدي (${_formatRemaining(remaining, isArabic: true)})'
-                        : 'Completion unlocks 10 hours after starting (${_formatRemaining(remaining, isArabic: false)})',
+                        ? 'يُفعّل زر "تم الإنجاز" بعد مرور $lockAr من بدء التحدي (${_formatRemaining(remaining, isArabic: true)})'
+                        : 'Completion unlocks $lockEn after starting (${_formatRemaining(remaining, isArabic: false)})',
                     primaryText: primaryText,
                   ),
                 ],
@@ -263,6 +270,7 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
                         accentColor: tokens.tealPrimary,
                         challengeId: challenge.id,
                         todayDateId: todayLog?.dateId,
+                        lockLabel: isArabic ? lockAr : lockEn,
                         currentCoins: gamification.summary.goldCoins,
                         completedThisMonth:
                             gamification.summary.currentMonthCompleted,
@@ -321,6 +329,7 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
     required Color accentColor,
     required String challengeId,
     required String? todayDateId,
+    required String lockLabel,
     required int currentCoins,
     required int completedThisMonth,
     required int totalMonthDays,
@@ -370,8 +379,8 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
     final String buttonLabel;
     if (!isReady) {
       buttonLabel = isArabic
-          ? 'بانتظار مرور 10 ساعات'
-          : 'Unlocks After 10 Hours';
+          ? 'بانتظار مرور $lockLabel'
+          : 'Unlocks after $lockLabel';
     } else if (!journalGateSatisfied) {
       buttonLabel = isArabic
           ? 'افتح مذكرتي أولاً للإنجاز'

@@ -5,6 +5,8 @@ const functions = require('firebase-functions');
 const {
   shouldNotifyOnComment,
   buildCommentNotification,
+  selectCoCommenterRecipients,
+  buildCoCommentNotification,
   shouldNotifyOnReaction,
   buildReactionNotification,
   buildOfficialPostNotification,
@@ -84,6 +86,26 @@ async function sendUserFcm(db, userId, payload) {
   }
 }
 
+function notificationDoc(userId, payload, postId, commentId, isOfficialReply) {
+  return {
+    user_id: userId,
+    title: payload.title,
+    body: payload.body,
+    type: payload.type,
+    is_read: false,
+    action_route: payload.route,
+    route: payload.route,
+    data: {
+      type: payload.type,
+      action_route: payload.route,
+      post_id: postId,
+      comment_id: commentId,
+      is_official_reply: isOfficialReply,
+    },
+    created_at: admin.firestore.FieldValue.serverTimestamp(),
+  };
+}
+
 function createCommunityNotificationHandlers(db) {
   const onCommunityCommentCreated = functions.firestore
     .document('posts/{postId}/comments/{commentId}')
@@ -95,43 +117,57 @@ function createCommunityNotificationHandlers(db) {
       const post = postDoc.data() || {};
 
       const isOfficialReply = comment.is_official_reply === true;
-      if (
-        !shouldNotifyOnComment({
-          postAuthorId: post.author_id,
-          commentAuthorId: comment.author_id,
-          isPostAnonymous: post.is_anonymous === true,
+      const commentId = context.params.commentId;
+      const notifyPostAuthor = shouldNotifyOnComment({
+        postAuthorId: post.author_id,
+        commentAuthorId: comment.author_id,
+      });
+
+      if (notifyPostAuthor) {
+        const payload = buildCommentNotification({
+          postId,
+          commentAuthorName: comment.author_name,
           isOfficialReply,
-        })
-      ) {
-        return null;
+        });
+        await db.collection('notifications').add(
+          notificationDoc(post.author_id, payload, postId, commentId, isOfficialReply)
+        );
+        await sendUserFcm(db, post.author_id, { ...payload, postId });
       }
 
-      const payload = buildCommentNotification({
+      // Also tell everyone else who already commented on this post.
+      const others = await db
+        .collection('posts')
+        .doc(postId)
+        .collection('comments')
+        .select('author_id')
+        .limit(500)
+        .get();
+      const recipients = selectCoCommenterRecipients({
+        commentAuthorIds: others.docs
+          .filter((d) => d.id !== commentId)
+          .map((d) => d.get('author_id')),
+        postAuthorId: post.author_id,
+        commentAuthorId: comment.author_id,
+      });
+      if (recipients.length === 0) return null;
+
+      const coPayload = buildCoCommentNotification({
         postId,
         commentAuthorName: comment.author_name,
-        content: comment.content,
         isOfficialReply,
       });
-
-      await db.collection('notifications').add({
-        user_id: post.author_id,
-        title: payload.title,
-        body: payload.body,
-        type: payload.type,
-        is_read: false,
-        action_route: payload.route,
-        route: payload.route,
-        data: {
-          type: payload.type,
-          action_route: payload.route,
-          post_id: postId,
-          comment_id: context.params.commentId,
-          is_official_reply: isOfficialReply,
-        },
-        created_at: admin.firestore.FieldValue.serverTimestamp(),
-      });
-
-      await sendUserFcm(db, post.author_id, { ...payload, postId });
+      const batch = db.batch();
+      for (const uid of recipients) {
+        batch.set(
+          db.collection('notifications').doc(),
+          notificationDoc(uid, coPayload, postId, commentId, isOfficialReply)
+        );
+      }
+      await batch.commit();
+      await Promise.all(
+        recipients.map((uid) => sendUserFcm(db, uid, { ...coPayload, postId }))
+      );
       return null;
     });
 

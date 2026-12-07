@@ -50,21 +50,35 @@ function computeBadgeTier(completedDays, totalDays) {
 }
 
 /**
- * Server-authoritative 10-hour verification gate + 24-hour completion grace window.
- * Rejects clock-tampering attempts where elapsed server time < 10 hours.
+ * Completion lock length in ms for a challenge, driven by the admin
+ * dashboard's `duration_minutes`. Falls back to 10 hours when unset, and is
+ * capped at 23 hours so it always opens inside the 24-hour window.
  */
-function evaluateCompletionWindow({ startedAtMs, nowMs }) {
+function resolveLockMs(durationMinutes) {
+  const minutes = Number(durationMinutes);
+  if (!Number.isFinite(minutes) || minutes <= 0) return TEN_HOURS_MS;
+  return Math.min(Math.round(minutes * 60 * 1000), 23 * 60 * 60 * 1000);
+}
+
+/**
+ * Server-authoritative verification gate + 24-hour completion grace window.
+ * Rejects clock-tampering attempts where elapsed server time < lockMs.
+ */
+function evaluateCompletionWindow({ startedAtMs, nowMs, lockMs = TEN_HOURS_MS }) {
   const start = Number(startedAtMs);
   const now = Number(nowMs);
+  const lock = Number.isFinite(Number(lockMs)) && Number(lockMs) >= 0
+    ? Number(lockMs)
+    : TEN_HOURS_MS;
   if (!Number.isFinite(start) || !Number.isFinite(now)) {
-    return { ok: false, reason: 'invalid_timestamp', remainingMs: TEN_HOURS_MS };
+    return { ok: false, reason: 'invalid_timestamp', remainingMs: lock };
   }
 
   const elapsedMs = now - start;
-  const unlockAtMs = start + TEN_HOURS_MS;
+  const unlockAtMs = start + lock;
   const expiresAtMs = start + TWENTY_FOUR_HOURS_MS;
 
-  if (elapsedMs < TEN_HOURS_MS) {
+  if (elapsedMs < lock) {
     return {
       ok: false,
       reason: 'locked_10h',
@@ -232,6 +246,7 @@ module.exports = {
   getDaysInMonth,
   computeBadgeTier,
   evaluateCompletionWindow,
+  resolveLockMs,
   computeNextStreak,
   isWithinQuietHours,
   formatLocalDateKeys,

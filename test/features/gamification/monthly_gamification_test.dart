@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sanad_app/features/gamification/models/challenge_lock.dart';
 import 'package:sanad_app/features/gamification/models/monthly_gamification_models.dart';
 import 'package:sanad_app/features/gamification/services/badge_share_service.dart';
 import 'package:sanad_app/features/gamification/widgets/badge_avatar_frame.dart';
@@ -78,6 +79,18 @@ void main() {
       expect(log.isExpiredAt(at25h), isTrue);
       expect(log.isReadyToCompleteAt(at25h), isFalse);
     });
+
+    test('withLock follows the dashboard duration (60 min)', () {
+      final hourLog = log.withLock(ChallengeLock.fromMinutes(60));
+      final at30m = start.add(const Duration(minutes: 30));
+      expect(hourLog.isReadyToCompleteAt(at30m), isFalse);
+      expect(hourLog.unlockProgress(at30m), closeTo(0.5, 0.001));
+      expect(hourLog.remainingToUnlock(at30m), const Duration(minutes: 30));
+      expect(
+        hourLog.isReadyToCompleteAt(start.add(const Duration(hours: 1))),
+        isTrue,
+      );
+    });
   });
 
   group('BadgeShareService & BadgeAvatarFrame', () {
@@ -112,6 +125,34 @@ void main() {
         ),
       );
       expect(find.text('S'), findsOneWidget);
+    });
+  });
+
+  group('ChallengeLock', () {
+    test('fromMinutes falls back to 10h and caps at 23h', () {
+      expect(ChallengeLock.fromMinutes(null), const Duration(hours: 10));
+      expect(ChallengeLock.fromMinutes(0), const Duration(hours: 10));
+      expect(ChallengeLock.fromMinutes(15), const Duration(minutes: 15));
+      expect(ChallengeLock.fromMinutes(5000), const Duration(hours: 23));
+    });
+
+    test('label uses Arabic number agreement', () {
+      String ar(int m) =>
+          ChallengeLock.label(Duration(minutes: m), isArabic: true);
+      expect(ar(60), 'ساعة');
+      expect(ar(120), 'ساعتين');
+      expect(ar(600), '10 ساعات');
+      expect(ar(15), '15 دقيقة');
+      expect(ar(5), '5 دقائق');
+      expect(ar(90), '90 دقيقة');
+      expect(
+        ChallengeLock.label(const Duration(hours: 1), isArabic: false),
+        '1 hour',
+      );
+      expect(
+        ChallengeLock.label(const Duration(minutes: 15), isArabic: false),
+        '15 minutes',
+      );
     });
   });
 }

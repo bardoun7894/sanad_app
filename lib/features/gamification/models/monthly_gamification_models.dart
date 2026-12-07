@@ -285,6 +285,17 @@ class MonthlyChallengeLog {
     );
   }
 
+  /// Re-derives [unlockAt] from the challenge's current dashboard lock.
+  MonthlyChallengeLog withLock(Duration lock) => MonthlyChallengeLog(
+        dateId: dateId,
+        yearMonth: yearMonth,
+        challengeId: challengeId,
+        status: status,
+        startedAt: startedAt,
+        unlockAt: startedAt?.add(lock) ?? unlockAt,
+        completedAt: completedAt,
+      );
+
   bool get isCompleted => status == DailyChallengeLogStatus.completed;
   bool get isStarted => status == DailyChallengeLogStatus.started;
 
@@ -306,12 +317,14 @@ class MonthlyChallengeLog {
     return !now.isBefore(unlockAt!);
   }
 
-  /// Returns 0.0..1.0 progress across the 10-hour verification window.
+  /// Returns 0.0..1.0 progress across the verification lock window.
   double unlockProgress(DateTime now) {
     if (isCompleted) return 1.0;
     if (!isStarted || startedAt == null) return 0.0;
     final elapsedMs = now.difference(startedAt!).inMilliseconds;
-    final totalMs = MonthlyGamificationMath.tenHours.inMilliseconds;
+    final totalMs = (unlockAt?.difference(startedAt!) ??
+            MonthlyGamificationMath.tenHours)
+        .inMilliseconds;
     if (elapsedMs <= 0) return 0.0;
     if (elapsedMs >= totalMs) return 1.0;
     return elapsedMs / totalMs;

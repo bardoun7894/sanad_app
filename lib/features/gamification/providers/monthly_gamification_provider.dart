@@ -26,8 +26,8 @@ String friendlyGamificationErrorMessage(
     case 'failed-precondition':
     case 'locked_10h':
       return isArabic
-          ? 'يُفتح زر الإنجاز بعد مرور 10 ساعات من بدء التحدي'
-          : 'Completion unlocks 10 hours after starting';
+          ? 'يُفتح زر الإنجاز بعد انتهاء مدة التحدي'
+          : 'Completion unlocks once the challenge time is up';
     case 'deadline-exceeded':
     case 'expired_24h':
       return isArabic
