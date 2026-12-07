@@ -150,7 +150,7 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
     }
 
     final primaryText = isDark ? Colors.white : const Color(0xFF0F2933);
-    final secondaryText = isDark ? Colors.white70 : const Color(0xFF6B5634);
+    final secondaryText = isDark ? Colors.white70 : const Color(0xFF4F6B75);
     final description = ChallengeDescription.parse(
       challenge.localizedDescription(context),
     );
@@ -286,7 +286,7 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
                           side: BorderSide(
                             color: isDark
                                 ? Colors.white24
-                                : const Color(0xFFE6D3AE),
+                                : const Color(0xFFC9E1E7),
                           ),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 14,

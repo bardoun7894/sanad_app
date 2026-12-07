@@ -50,7 +50,7 @@ class HomeBookTherapistCard extends StatelessWidget {
                     end: AlignmentDirectional.bottomEnd,
                     colors: isDark
                         ? const [Color(0xFF0F6B7B), Color(0xFF083F49)]
-                        : const [Color(0xFF138397), _teal],
+                        : const [Color(0xFF117A8D), _teal],
                   ),
                   boxShadow: [
                     BoxShadow(
@@ -121,7 +121,7 @@ class HomeBookTherapistCard extends StatelessWidget {
                 width: 7,
                 height: 7,
                 decoration: const BoxDecoration(
-                  color: Color(0xFF5EE0A0),
+                  color: Color(0xFF22C55E),
                   shape: BoxShape.circle,
                 ),
               ),

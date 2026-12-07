@@ -17,11 +17,11 @@ class ExerciseContentCard extends StatelessWidget {
     kindIcon: Icons.spa_rounded,
     kindAr: 'تمرين',
     kindEn: 'Exercise',
-    accent: Color(0xFF2F7D5B),
+    accent: Color(0xFF117A8D),
     ctaAr: 'ابدأ الآن',
     ctaEn: 'Start now',
     ctaIcon: Icons.play_arrow_rounded,
-    ctaBg: Color(0xFF2F7D5B),
+    ctaBg: Color(0xFF117A8D),
     ctaFg: Colors.white,
     fallbackAsset: 'assets/images/community_support.jpg',
   );

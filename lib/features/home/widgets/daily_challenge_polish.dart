@@ -5,10 +5,10 @@ import '../../../core/theme/app_typography.dart';
 import 'daily_challenge_subwidgets.dart' show kChallengeGoldCoinAsset;
 import 'home_card_motion.dart';
 
-const _amber = Color(0xFFB7791F);
-const _sand = Color(0xFFF1E2C6);
+const _brand = Color(0xFF117A8D); // AppColors.primary
+const _sand = Color(0xFFD6E9EE); // primary tint
 
-/// Warm sand surface for the active daily challenge.
+/// Brand teal surface for the active daily challenge.
 class ChallengeWarmSurface extends StatelessWidget {
   const ChallengeWarmSurface({
     super.key,
@@ -31,14 +31,14 @@ class ChallengeWarmSurface extends StatelessWidget {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: isDark
-              ? const [Color(0xFF2A2418), Color(0xFF1C1912)]
-              : const [Color(0xFFFFF9EF), Color(0xFFFFFDF9)],
+              ? const [Color(0xFF172934), Color(0xFF101D26)]
+              : const [Color(0xFFFFFFFF), Color(0xFFEFF8FA)],
         ),
         border: Border.all(
           color: highlight
               ? const Color(0xFF117A8D).withValues(alpha: 0.7)
               : isDark
-              ? _amber.withValues(alpha: 0.3)
+              ? _brand.withValues(alpha: 0.3)
               : _sand,
           width: highlight ? 1.4 : 1,
         ),
@@ -46,7 +46,7 @@ class ChallengeWarmSurface extends StatelessWidget {
           BoxShadow(
             color: isDark
                 ? Colors.black.withValues(alpha: 0.35)
-                : _amber.withValues(alpha: 0.10),
+                : const Color(0xFF0C5A67).withValues(alpha: 0.08),
             blurRadius: 22,
             offset: const Offset(0, 10),
           ),
@@ -89,8 +89,8 @@ class ChallengeHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final strong = isDark ? Colors.white : const Color(0xFF2B2213);
-    final soft = isDark ? Colors.white70 : const Color(0xFF7A6646);
+    final strong = isDark ? Colors.white : const Color(0xFF0C222D);
+    final soft = isDark ? Colors.white70 : const Color(0xFF5D7685);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -105,7 +105,7 @@ class ChallengeHero extends StatelessWidget {
                   Text(
                     eyebrow,
                     style: AppTypography.caption.copyWith(
-                      color: _amber,
+                      color: _brand,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -150,7 +150,7 @@ class ChallengeHero extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF59E0B).withValues(alpha: 0.16),
+                  color: _brand.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Row(
@@ -166,8 +166,8 @@ class ChallengeHero extends StatelessWidget {
                       '$completed/$total',
                       style: AppTypography.caption.copyWith(
                         color: isDark
-                            ? const Color(0xFFFBBF24)
-                            : const Color(0xFF92400E),
+                            ? const Color(0xFF7AD7E6)
+                            : const Color(0xFF0C5A67),
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -180,10 +180,10 @@ class ChallengeHero extends StatelessWidget {
         const SizedBox(height: 8),
         HomeAnimatedBar(
           value: total <= 0 ? 0 : completed / total,
-          color: _amber,
+          color: _brand,
           trackColor: isDark
               ? Colors.white.withValues(alpha: 0.1)
-              : const Color(0xFFF3E6CC),
+              : const Color(0xFFE3F0F3),
         ),
       ],
     );
@@ -342,7 +342,7 @@ class ChallengeDescriptionView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final body = AppTypography.bodySmall.copyWith(
-      color: isDark ? Colors.white70 : const Color(0xFF4A3F2C),
+      color: isDark ? Colors.white70 : const Color(0xFF4B6472),
       height: 1.55,
     );
     if (!description.structured) {
@@ -369,12 +369,12 @@ class ChallengeDescriptionView extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Icon(_iconFor(b.key), size: 15, color: _amber),
+                    Icon(_iconFor(b.key), size: 15, color: _brand),
                     const SizedBox(width: 5),
                     Text(
                       b.key,
                       style: AppTypography.caption.copyWith(
-                        color: _amber,
+                        color: _brand,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
