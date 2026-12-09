@@ -6,6 +6,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../../core/providers/system_settings_provider.dart';
+import '../../../core/utils/link_text_parser.dart';
 import '../../admin/services/admin_chat_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../subscription/providers/subscription_provider.dart';
@@ -667,7 +668,7 @@ class _MessageBubble extends StatelessWidget {
                     const SizedBox(height: 6),
                 ],
                 if (message.content.isNotEmpty && message.content != '📷')
-                  Text(
+                  LinkifiedText(
                     message.content,
                     style: AppTypography.bodyMedium.copyWith(
                       color: isFromUser
@@ -676,6 +677,9 @@ class _MessageBubble extends StatelessWidget {
                       fontSize: 15,
                       height: 1.4,
                     ),
+                    linkColor: isFromUser
+                        ? const Color(0xFFBAE6FD)
+                        : AppColors.primary,
                   ),
                 const SizedBox(height: 4),
                 Text(

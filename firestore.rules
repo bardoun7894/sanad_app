@@ -755,6 +755,21 @@ service cloud.firestore {
       }
     }
 
+    // User Journey Telemetry — screen visits and dwell time per app section
+    // Authenticated users can only create events tagged with their own uid;
+    // only admins can read or clean up journey analytics.
+    match /user_journey_events/{eventId} {
+      allow create: if isAuthenticated() &&
+        request.resource.data.uid == request.auth.uid &&
+        request.resource.data.section is string &&
+        request.resource.data.section.size() > 0 &&
+        request.resource.data.section.size() <= 40 &&
+        request.resource.data.duration_seconds is number &&
+        request.resource.data.duration_seconds >= 1 &&
+        request.resource.data.duration_seconds <= 3600;
+      allow read, update, delete: if isAdmin();
+    }
+
     // Default Deny
     match /{document=**} {
       allow read, write: if false;

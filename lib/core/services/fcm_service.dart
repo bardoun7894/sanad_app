@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter/foundation.dart';
 import 'app_config.dart';
+import '../utils/link_text_parser.dart';
 
 // Platform check that works on web
 bool get _isAndroid =>
@@ -531,6 +532,14 @@ class FCMService {
     final postId = data['postId'] as String? ?? data['post_id'] as String?;
     final actionRoute =
         (data['action_route'] ?? data['route']) as String?;
+    final linkUrl =
+        (data['link_url'] ?? data['linkUrl']) as String?;
+
+    if (linkUrl != null && linkUrl.trim().isNotEmpty) {
+      debugPrint('FCM Navigate: launching external link $linkUrl');
+      launchSafeUrl(linkUrl);
+      return;
+    }
 
     if (_navigatorKey?.currentState == null) {
       debugPrint('FCM Navigate Error: Navigator key not set');

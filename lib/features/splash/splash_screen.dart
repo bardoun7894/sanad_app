@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:math';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -9,6 +11,8 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../routes/app_routes.dart';
 import '../../features/auth/providers/auth_provider.dart';
+import 'seasonal_splash_overlay.dart';
+import 'seasonal_splash_service.dart';
 
 const String _onboardingBoxName = 'onboarding_box';
 const String _onboardingCompletedKey = 'onboarding_completed';
@@ -26,6 +30,11 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   double _scrollProgress = 0.0;
   bool _isNavigating = false;
   bool _showOnboarding = false; // Controls logo -> onboarding transition
+
+  // Seasonal Pre-Splash (admin-controlled, shown before regular splash).
+  SeasonalSplashConfig? _seasonalConfig;
+  bool _showingSeasonalSplash = false;
+  Completer<void>? _seasonalDismissCompleter;
 
   // Animation controllers
   late AnimationController _logoController;
@@ -124,7 +133,58 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     }
   }
 
+  void _dismissSeasonalSplash() {
+    final completer = _seasonalDismissCompleter;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+  }
+
+  Future<void> _maybeShowSeasonalPreSplash() async {
+    try {
+      final config = await SeasonalSplashService().resolveActiveConfig();
+      if (!mounted || config == null) return;
+
+      // Warm the image with a short timeout so a broken/offline image never
+      // stalls app startup.
+      final provider = CachedNetworkImageProvider(config.imageUrl);
+      try {
+        await precacheImage(provider, context)
+            .timeout(const Duration(milliseconds: 2200));
+      } catch (e) {
+        debugPrint('Seasonal pre-splash image precache skipped: $e');
+        return;
+      }
+      if (!mounted) return;
+
+      final completer = Completer<void>();
+      _seasonalDismissCompleter = completer;
+
+      setState(() {
+        _seasonalConfig = config;
+        _showingSeasonalSplash = true;
+      });
+
+      await Future.any([
+        Future.delayed(Duration(seconds: config.durationSeconds)),
+        completer.future,
+      ]);
+
+      if (!mounted) return;
+      setState(() {
+        _showingSeasonalSplash = false;
+      });
+    } catch (e) {
+      debugPrint('Seasonal pre-splash error: $e');
+    }
+  }
+
   void _startAnimations() async {
+    // 1. Show admin-configured seasonal pre-splash first (if active).
+    await _maybeShowSeasonalPreSplash();
+    if (!mounted) return;
+
+    // 2. Start regular Sanad fixed splash animation.
     _logoController.forward();
 
     // Check if user has already completed onboarding using Hive
@@ -276,6 +336,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
   @override
   void dispose() {
+    _dismissSeasonalSplash();
     _pageController.removeListener(_onScroll);
     _pageController.dispose();
     _logoController.dispose();
@@ -302,12 +363,26 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     final s = ref.watch(stringsProvider);
     final size = MediaQuery.of(context).size;
 
-    // Show logo loading screen first, then onboarding
-    if (!_showOnboarding) {
-      return _buildLogoLoadingScreen(isDark, s, size);
+    final Widget activeChild;
+    if (_showingSeasonalSplash && _seasonalConfig != null) {
+      activeChild = SeasonalSplashOverlay(
+        key: const ValueKey('seasonal_pre_splash'),
+        config: _seasonalConfig!,
+        skipLabel: s.skip,
+        onDismiss: _dismissSeasonalSplash,
+      );
+    } else if (!_showOnboarding) {
+      activeChild = _buildLogoLoadingScreen(isDark, s, size);
+    } else {
+      activeChild = _buildOnboardingScreen(isDark, s, size);
     }
 
-    return _buildOnboardingScreen(isDark, s, size);
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 450),
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeIn,
+      child: activeChild,
+    );
   }
 
   Widget _buildLogoLoadingScreen(bool isDark, dynamic s, Size size) {

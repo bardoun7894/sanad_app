@@ -116,11 +116,13 @@ import '../features/reels/screens/reels_player_screen.dart';
 import '../features/admin/screens/cms/reels_management_screen.dart';
 import '../features/admin/screens/clinic_report_viewer_screen.dart';
 import '../features/admin/screens/ai_analytics_screen.dart';
+import '../features/admin/screens/user_journey_screen.dart';
 import '../features/admin/screens/mood_feed_screen.dart';
 import '../features/common/screens/maintenance_screen.dart';
 import '../features/common/screens/force_update_screen.dart';
 import '../core/providers/system_settings_provider.dart';
 import '../core/services/app_version_gate.dart';
+import '../core/services/user_journey_tracker.dart';
 import 'app_routes.dart';
 export 'app_routes.dart';
 
@@ -957,6 +959,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const AiAnalyticsScreen(),
           ),
           GoRoute(
+            path: AppRoutes.adminUserJourney,
+            name: 'adminUserJourney',
+            builder: (context, state) => const UserJourneyScreen(),
+          ),
+          GoRoute(
             path: '/admin/reports',
             name: 'adminReports',
             builder: (context, state) => const ReportsScreen(),
@@ -981,6 +988,17 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
 
+  // Track section visits and dwell time across all user-facing routes.
+  UserJourneyTracker.instance.start();
+  void trackCurrentRoute() {
+    final path = router.routerDelegate.currentConfiguration.uri.path;
+    UserJourneyTracker.instance.onRouteChanged(path);
+  }
+  router.routerDelegate.addListener(trackCurrentRoute);
+  ref.onDispose(() {
+    router.routerDelegate.removeListener(trackCurrentRoute);
+  });
+
   // Trigger refresh when auth state changes
   ref.listen(authProvider, (_, _) {
     router.refresh();
@@ -1000,6 +1018,12 @@ class MainScaffold extends ConsumerStatefulWidget {
 class _MainScaffoldState extends ConsumerState<MainScaffold> {
   int _currentIndex = 0;
 
+  @override
+  void initState() {
+    super.initState();
+    UserJourneyTracker.instance.onMainTabChanged(_currentIndex);
+  }
+
   List<Widget> get _screens => [
     const HomeScreen(),
     const TherapySelectionScreen(), // Selection screen as entry point to therapists
@@ -1013,6 +1037,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
     if (_currentIndex != index) {
       ref.read(sanadSoundServiceProvider).play(SanadSoundCue.glide);
       setState(() => _currentIndex = index);
+      UserJourneyTracker.instance.onMainTabChanged(index);
     }
   }
 

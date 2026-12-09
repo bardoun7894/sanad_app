@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/l10n/language_provider.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/link_text_parser.dart';
 import '../../services/admin_chat_service.dart';
 import '../admin_bento_ui.dart';
 
@@ -363,6 +364,41 @@ class _AdminBroadcastChatDialogState
                 hintText: isAr
                     ? 'اكتب نص الرسالة الجماعية...'
                     : 'Enter your broadcast message...',
+              ),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: _isSending
+                    ? null
+                    : () async {
+                        final link = await showAdminInsertLinkDialog(
+                          context,
+                          isAr: isAr,
+                        );
+                        if (link == null || !mounted) return;
+                        final snippet =
+                            ' ${formatMaskedLink(link.label, link.url)} ';
+                        final val = _messageController.value;
+                        final start =
+                            val.selection.isValid ? val.selection.start : val.text.length;
+                        final end =
+                            val.selection.isValid ? val.selection.end : val.text.length;
+                        final updated = val.text.replaceRange(start, end, snippet);
+                        _messageController.value = TextEditingValue(
+                          text: updated,
+                          selection: TextSelection.collapsed(
+                            offset: start + snippet.length,
+                          ),
+                        );
+                      },
+                icon: const Icon(Icons.add_link_rounded, size: 18),
+                label: Text(
+                  isAr
+                      ? 'إدراج رابط (مثل: اضغط هنا)'
+                      : 'Insert Link (e.g. Click here)',
+                ),
               ),
             ),
             if (_result != null) ...[

@@ -87,6 +87,8 @@ async function sendNotificationToUser(userId, message) {
     if (message.bookingId) dataPayload.bookingId = message.bookingId;
     if (message.chatId) dataPayload.chatId = message.chatId;
     if (message.actionRoute) dataPayload.action_route = String(message.actionRoute);
+    if (message.linkUrl) dataPayload.link_url = String(message.linkUrl);
+    if (message.linkLabel) dataPayload.link_label = String(message.linkLabel);
     if (message.status) dataPayload.status = message.status;
     if (message.chatUserId) dataPayload.chatUserId = message.chatUserId;
     if (message.therapistId) dataPayload.therapistId = message.therapistId;
@@ -1123,6 +1125,7 @@ exports.onNotificationCreated = functions.firestore
     }
 
     try {
+      const extraData = data.data && typeof data.data === 'object' ? data.data : {};
       await sendNotificationToUser(userId, {
         title: data.title || '',
         body: data.body || '',
@@ -1130,6 +1133,8 @@ exports.onNotificationCreated = functions.firestore
         bodyEn: data.body_en || data.body || '',
         type: data.type || 'system',
         actionRoute: data.action_route || data.route || '',
+        linkUrl: extraData.link_url || data.link_url || '',
+        linkLabel: extraData.link_label || data.link_label || '',
       });
 
       await snap.ref.update({
@@ -3790,7 +3795,11 @@ exports.getAdminUsageInsights = functions
     if (!context.auth) {
       throw new functions.https.HttpsError('unauthenticated', 'Sign in required');
     }
-    let isAdmin = context.auth.token.admin === true;
+    const callerEmail = String(context.auth.token.email || '').toLowerCase();
+    let isAdmin =
+      context.auth.token.admin === true ||
+      callerEmail === 'mbardouni44@gmail.com' ||
+      callerEmail === 'sanadpsy@gmail.com';
     if (!isAdmin) {
       const callerDoc = await db.collection('users').doc(context.auth.uid).get();
       isAdmin = callerDoc.exists && callerDoc.data().role === 'admin';
@@ -3800,13 +3809,28 @@ exports.getAdminUsageInsights = functions
     }
     const requested = Number(data && data.windowDays);
     const windowDays = Number.isInteger(requested) && requested >= 1 && requested <= 365 ? requested : 30;
+    const requestedTopN = Number(data && data.topN);
+    const topN = Number.isInteger(requestedTopN) && requestedTopN >= 1 && requestedTopN <= 50 ? requestedTopN : 10;
     try {
-      return await loadUsageInsights(db, { windowDays, topN: 10 });
+      return await loadUsageInsights(db, { windowDays, topN });
     } catch (error) {
       console.error('getAdminUsageInsights failed:', error);
       throw new functions.https.HttpsError('internal', 'Could not compute usage insights');
     }
   });
+
+/**
+ * analyzeUserJourneyWithAi — admin-only callable.
+ * Runs a comprehensive AI analysis over all User Journey metrics (peak entry
+ * hours, section visits & dwell time, conversion funnel, targeting segments,
+ * platforms) and returns a structured bilingual markdown report.
+ */
+const { createUserJourneyAiHandler } = require('./lib/userJourneyAiReport');
+exports.analyzeUserJourneyWithAi = createUserJourneyAiHandler({
+  db,
+  GoogleGenerativeAI,
+  functions,
+});
 
 // ============================================================================
 // Spec 008 — Monthly Challenges, 10-Hour Verification & 3-Tier Badge System

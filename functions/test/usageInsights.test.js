@@ -69,3 +69,64 @@ test('toMillis handles Firestore-like values', () => {
   assert.equal(toMillis('bad'), null);
   assert.equal(toMillis(null), null);
 });
+
+test('journeyEvents populate section dwell time, 24h/7d distributions, platforms, and clear notTracked', () => {
+  const richUsers = [
+    { id: 'u1', data: { name: 'Sara', role: 'user', has_complete_profile: true, is_premium: true, last_seen: daysAgo(1), created_at: daysAgo(40), ai_privacy_consent: consent } },
+    { id: 'u2', data: { name: 'Omar', role: 'user', has_complete_profile: true, is_premium: false, last_seen: daysAgo(2), created_at: daysAgo(20) } },
+    { id: 'u3', data: { name: 'Laila', role: 'user', has_complete_profile: false, is_premium: false, last_seen: daysAgo(30), created_at: daysAgo(50) } },
+  ];
+  const richEvents = [
+    { section: 'aiChat', uid: 'u1', at: daysAgo(1) },
+    { section: 'aiChat', uid: 'u1', at: daysAgo(2) },
+    { section: 'aiChat', uid: 'u1', at: daysAgo(3) },
+    { section: 'bookings', uid: 'u1', at: daysAgo(2) },
+    { section: 'aiChat', uid: 'u2', at: daysAgo(1), weight: 4 },
+    { section: 'mood', uid: 'u2', at: daysAgo(2) },
+  ];
+  const journeyEvents = [
+    { section: 'reels', uid: 'u1', at: daysAgo(1), durationSeconds: 180, platform: 'ios' },
+    { section: 'reels', uid: 'u2', at: daysAgo(1), durationSeconds: 60, platform: 'android' },
+    { section: 'therapists', uid: 'u2', at: daysAgo(2), durationSeconds: 120, platform: 'android' },
+  ];
+
+  const out = computeUsageInsights({
+    users: richUsers,
+    events: richEvents,
+    journeyEvents,
+    now,
+    windowDays: 30,
+  });
+
+  assert.equal(out.hourlyDistribution.length, 24);
+  assert.equal(out.weekdayDistribution.length, 7);
+  assert.equal(out.notTracked.length, 0);
+  assert.equal(out.engagementSummary.hasScreenTelemetry, true);
+  assert.equal(out.engagementSummary.totalVisits, 3);
+  assert.equal(out.engagementSummary.totalTrackedSeconds, 360);
+  assert.equal(out.engagementSummary.topTimeSectionKey, 'reels');
+
+  const reelsSec = out.sections.find((s) => s.key === 'reels');
+  assert.equal(reelsSec.visits, 2);
+  assert.equal(reelsSec.totalDurationSeconds, 240);
+  assert.equal(reelsSec.avgDurationSeconds, 120);
+
+  // Funnel stages
+  const byStage = Object.fromEntries(out.funnel.map((f) => [f.key, f.count]));
+  assert.equal(byStage.registered, 3);
+  assert.equal(byStage.profileCompleted, 2);
+  assert.equal(byStage.bookedSession, 1);
+  assert.equal(byStage.subscribed, 1);
+
+  // Targeting segments
+  const bySeg = Object.fromEntries(out.segments.map((s) => [s.key, s.count]));
+  assert.equal(bySeg.highIntentUnbooked, 1); // u2 engaged, never booked
+  assert.equal(bySeg.frequentAiUsers, 2); // u1 and u2
+  assert.equal(bySeg.freeEngaged, 1); // u2
+  assert.equal(bySeg.atRiskInactive, 1); // u3 inactive 30 days
+
+  // Platform breakdown
+  const androidPlat = out.platforms.find((p) => p.platform === 'android');
+  assert.equal(androidPlat.visits, 2);
+  assert.equal(androidPlat.durationSeconds, 180);
+});

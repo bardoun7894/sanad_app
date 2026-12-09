@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/link_text_parser.dart';
 import '../../services/admin_chat_service.dart';
 import '../admin_bento_ui.dart';
 
@@ -202,7 +203,7 @@ class AdminChatMessageBubble extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Flexible(
-                          child: SelectableText(
+                          child: LinkifiedText(
                             message.content,
                             style: TextStyle(
                               color: isAdmin
@@ -211,6 +212,9 @@ class AdminChatMessageBubble extends StatelessWidget {
                               fontSize: 14,
                               height: 1.45,
                             ),
+                            linkColor: isAdmin
+                                ? const Color(0xFFBAE6FD)
+                                : AppColors.primary,
                           ),
                         ),
                         const SizedBox(width: 8),

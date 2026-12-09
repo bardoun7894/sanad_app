@@ -78,6 +78,19 @@ class SystemSettings {
   /// Upper bound — one week.
   static const int kMaxRotationMinutes = 10080;
 
+  /// Seasonal Pre-Splash screen shown for 2–5 seconds before the regular fixed
+  /// app splash screen (e.g. Ramadan, Eid, holidays). Controlled remotely from
+  /// the admin dashboard via `system_settings/config` with zero app updates.
+  final bool seasonalSplashEnabled;
+  final String seasonalSplashImageUrl;
+  final String seasonalSplashTitle;
+  final DateTime? seasonalSplashStartAt;
+  final DateTime? seasonalSplashEndAt;
+  final int seasonalSplashDurationSeconds;
+
+  static const int kMinSeasonalSplashSeconds = 2;
+  static const int kMaxSeasonalSplashSeconds = 5;
+
   const SystemSettings({
     this.enableTherapistApplication = false,
     this.maintenanceMode = false,
@@ -95,11 +108,38 @@ class SystemSettings {
     this.supportTrialDays = 3,
     this.supportTrialStartDate,
     this.recommendationRotationMinutes = 10,
+    this.seasonalSplashEnabled = false,
+    this.seasonalSplashImageUrl = '',
+    this.seasonalSplashTitle = '',
+    this.seasonalSplashStartAt,
+    this.seasonalSplashEndAt,
+    this.seasonalSplashDurationSeconds = 3,
   });
+
+  /// Returns true when the seasonal pre-splash should be displayed at [now].
+  bool isSeasonalSplashActiveAt(DateTime now) {
+    if (!seasonalSplashEnabled) return false;
+    final url = seasonalSplashImageUrl.trim();
+    if (!url.startsWith('http://') && !url.startsWith('https://')) return false;
+    if (seasonalSplashStartAt != null && now.isBefore(seasonalSplashStartAt!)) {
+      return false;
+    }
+    if (seasonalSplashEndAt != null && now.isAfter(seasonalSplashEndAt!)) {
+      return false;
+    }
+    return true;
+  }
 
   /// Parse a raw Firestore [data] map into a [SystemSettings] instance.
   /// Used by [fromFirestore] and directly in unit tests.
   factory SystemSettings.fromMap(Map<String, dynamic> data) {
+    DateTime? parseDate(dynamic raw) {
+      if (raw is Timestamp) return raw.toDate();
+      if (raw is DateTime) return raw;
+      if (raw is String && raw.isNotEmpty) return DateTime.tryParse(raw);
+      return null;
+    }
+
     return SystemSettings(
       enableTherapistApplication:
           data['enable_therapist_application'] as bool? ?? false,
@@ -118,11 +158,20 @@ class SystemSettings {
       landingHeroPosterUrl: data['landing_hero_poster_url'] as String? ?? '',
       supportOpenToAll: data['support_open_to_all'] as bool? ?? false,
       supportTrialDays: (data['support_trial_days'] as num?)?.toInt() ?? 3,
-      supportTrialStartDate:
-          (data['support_trial_start_date'] as Timestamp?)?.toDate(),
+      supportTrialStartDate: parseDate(data['support_trial_start_date']),
       recommendationRotationMinutes:
           ((data['recommendation_rotation_minutes'] as num?)?.toInt() ?? 10)
               .clamp(kMinRotationMinutes, kMaxRotationMinutes),
+      seasonalSplashEnabled: data['seasonal_splash_enabled'] as bool? ?? false,
+      seasonalSplashImageUrl:
+          (data['seasonal_splash_image_url'] as String? ?? '').trim(),
+      seasonalSplashTitle:
+          (data['seasonal_splash_title'] as String? ?? '').trim(),
+      seasonalSplashStartAt: parseDate(data['seasonal_splash_start_at']),
+      seasonalSplashEndAt: parseDate(data['seasonal_splash_end_at']),
+      seasonalSplashDurationSeconds:
+          ((data['seasonal_splash_duration_seconds'] as num?)?.toInt() ?? 3)
+              .clamp(kMinSeasonalSplashSeconds, kMaxSeasonalSplashSeconds),
     );
   }
 
@@ -151,6 +200,14 @@ class SystemSettings {
       if (supportTrialStartDate != null)
         'support_trial_start_date': Timestamp.fromDate(supportTrialStartDate!),
       'recommendation_rotation_minutes': recommendationRotationMinutes,
+      'seasonal_splash_enabled': seasonalSplashEnabled,
+      'seasonal_splash_image_url': seasonalSplashImageUrl,
+      'seasonal_splash_title': seasonalSplashTitle,
+      if (seasonalSplashStartAt != null)
+        'seasonal_splash_start_at': Timestamp.fromDate(seasonalSplashStartAt!),
+      if (seasonalSplashEndAt != null)
+        'seasonal_splash_end_at': Timestamp.fromDate(seasonalSplashEndAt!),
+      'seasonal_splash_duration_seconds': seasonalSplashDurationSeconds,
     };
   }
 }

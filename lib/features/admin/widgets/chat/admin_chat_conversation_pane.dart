@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/l10n/language_provider.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/link_text_parser.dart';
 import '../../services/admin_chat_service.dart';
 import '../admin_bento_ui.dart';
 import 'admin_chat_message_bubble.dart';
@@ -99,16 +100,24 @@ class _AdminChatConversationPaneState
     }
   }
 
-  void _insertEmoji(String emoji) {
+  void _insertTextAtCursor(String snippet) {
     final value = _messageController.value;
     final sel = value.selection;
     final start = sel.isValid ? sel.start : value.text.length;
     final end = sel.isValid ? sel.end : value.text.length;
-    final newText = value.text.replaceRange(start, end, emoji);
+    final newText = value.text.replaceRange(start, end, snippet);
     _messageController.value = TextEditingValue(
       text: newText,
-      selection: TextSelection.collapsed(offset: start + emoji.length),
+      selection: TextSelection.collapsed(offset: start + snippet.length),
     );
+  }
+
+  void _insertEmoji(String emoji) => _insertTextAtCursor(emoji);
+
+  Future<void> _insertLink(bool isAr) async {
+    final link = await showAdminInsertLinkDialog(context, isAr: isAr);
+    if (link == null || !mounted) return;
+    _insertTextAtCursor(' ${formatMaskedLink(link.label, link.url)} ');
   }
 
   bool _isSameDay(DateTime a, DateTime b) =>
@@ -378,6 +387,15 @@ class _AdminChatConversationPaneState
                           isDark: isDark,
                           onEmojiSelected: _insertEmoji,
                         ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.add_link_rounded),
+                        tooltip: isAr
+                            ? 'إدراج رابط بغلاف مخصص (مثل: اضغط هنا)'
+                            : 'Insert masked link',
+                        iconSize: 20,
+                        color: AdminBento.textSecondary(isDark),
+                        onPressed: () => _insertLink(isAr),
                       ),
                       Expanded(
                         child: TextField(

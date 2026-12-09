@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../../core/utils/link_text_parser.dart';
 import '../../../core/utils/user_display_name.dart';
 
 class BroadcastReport {
@@ -273,7 +274,9 @@ class AdminChatService {
     final threadRef = _firestore.collection('support_chats').doc(userId);
 
     // Show a sensible preview in the inbox list for image-only messages.
-    final preview = (content.isEmpty && imageUrl != null) ? '📷 صورة' : content;
+    final preview = (content.isEmpty && imageUrl != null)
+        ? '📷 صورة'
+        : stripMaskedLinksToLabels(content);
 
     final threadData = {
       'last_message': preview,
@@ -358,6 +361,7 @@ class AdminChatService {
     int failedCount = 0;
     final failedUserIds = <String>[];
     final errors = <String>[];
+    final plainPreview = stripMaskedLinksToLabels(content);
 
     DocumentSnapshot? lastDoc;
     bool hasMore = true;
@@ -410,7 +414,7 @@ class AdminChatService {
         batch.set(threadRef, {
           'user_email': userData['email'] ?? 'Unknown',
           'user_name': broadcastName,
-          'last_message': content,
+          'last_message': plainPreview,
           'last_message_time': FieldValue.serverTimestamp(),
           'unread_count_user': FieldValue.increment(1),
         }, SetOptions(merge: true));
@@ -419,8 +423,9 @@ class AdminChatService {
         final notifRef = _firestore.collection('notifications').doc();
         batch.set(notifRef, {
           'user_id': userId,
-          'title': 'New Message from Admin',
-          'body': content,
+          'title': 'رسالة جديدة من دعم سند',
+          'title_en': 'New Message from Sanad Support',
+          'body': plainPreview,
           'type': 'system',
           'created_at': FieldValue.serverTimestamp(),
           'is_read': false,
@@ -462,16 +467,23 @@ class AdminChatService {
   /// general announcements, distinct from a chat broadcast.
   ///
   /// Returns the per-page progress as a [BroadcastReport]. Optional
-  /// [actionRoute] lets the announcement deep-link somewhere on tap.
+  /// [actionRoute] lets the announcement deep-link somewhere on tap, and
+  /// optional [linkUrl] + [linkLabel] attach a clickable external link with a
+  /// custom cover text (e.g. "اضغط هنا").
   Future<BroadcastReport> broadcastNotificationToAllUsers({
     required String title,
     required String body,
     String? actionRoute,
+    String? linkUrl,
+    String? linkLabel,
   }) async {
     int sentCount = 0;
     int failedCount = 0;
     final failedUserIds = <String>[];
     final errors = <String>[];
+
+    final normalizedUrl = linkUrl != null ? normalizeSafeUrl(linkUrl) : null;
+    final cleanLabel = (linkLabel ?? '').trim();
 
     DocumentSnapshot? lastDoc;
     bool hasMore = true;
@@ -504,7 +516,12 @@ class AdminChatService {
           'type': 'system',
           'created_at': FieldValue.serverTimestamp(),
           'is_read': false,
-          'data': {'is_announcement': true},
+          'data': {
+            'is_announcement': true,
+            if (normalizedUrl != null) 'link_url': normalizedUrl,
+            if (normalizedUrl != null && cleanLabel.isNotEmpty)
+              'link_label': cleanLabel,
+          },
           if (actionRoute != null && actionRoute.isNotEmpty)
             'action_route': actionRoute,
           'push_fcm': true,
@@ -538,13 +555,18 @@ class AdminChatService {
   /// `onNotificationCreated` Cloud Function fans it out as an FCM push, and
   /// the user's bell stream renders it immediately. This is the per-user
   /// counterpart to [broadcastNotificationToAllUsers] — same doc shape, one
-  /// recipient. Optional [actionRoute] deep-links the notification on tap.
+  /// recipient. Optional [actionRoute] deep-links the notification on tap, and
+  /// optional [linkUrl] + [linkLabel] attach a clickable external link.
   Future<void> sendNotificationToUser({
     required String userId,
     required String title,
     required String body,
     String? actionRoute,
+    String? linkUrl,
+    String? linkLabel,
   }) async {
+    final normalizedUrl = linkUrl != null ? normalizeSafeUrl(linkUrl) : null;
+    final cleanLabel = (linkLabel ?? '').trim();
     await _firestore.collection('notifications').add({
       'user_id': userId,
       'title': title,
@@ -552,7 +574,12 @@ class AdminChatService {
       'type': 'system',
       'created_at': FieldValue.serverTimestamp(),
       'is_read': false,
-      'data': {'is_direct': true},
+      'data': {
+        'is_direct': true,
+        if (normalizedUrl != null) 'link_url': normalizedUrl,
+        if (normalizedUrl != null && cleanLabel.isNotEmpty)
+          'link_label': cleanLabel,
+      },
       if (actionRoute != null && actionRoute.isNotEmpty)
         'action_route': actionRoute,
       'push_fcm': true,

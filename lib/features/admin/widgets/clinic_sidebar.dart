@@ -204,6 +204,12 @@ class ClinicSidebar extends ConsumerWidget {
                 compact: compact,
               ),
               SidebarNavItem(
+                icon: Icons.route_rounded,
+                label: isAr ? 'رحلة المستخدم' : 'User Journey',
+                route: '/admin/user-journey',
+                compact: compact,
+              ),
+              SidebarNavItem(
                 icon: Icons.psychology_outlined,
                 label: s.aiAnalytics,
                 route: '/admin/ai-analytics',

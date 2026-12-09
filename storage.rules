@@ -145,6 +145,29 @@ service firebase.storage {
       );
     }
 
+    // Seasonal Pre-Splash / Welcome Screen images (admin-controlled without app update).
+    match /seasonal_splash/{allPaths=**} {
+      allow read: if true;
+      allow create, update: if request.auth != null &&
+        request.resource.size <= 10 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/.*') && (
+        request.auth.token.admin == true ||
+        request.auth.token.email == 'mbardouni44@gmail.com' ||
+        request.auth.token.email == 'sanadpsy@gmail.com' ||
+        request.auth.uid == 'LUAqWpsZf8S8Qf020gaWB9wRSD82' ||
+        request.auth.uid == '45VN8ZuxncaU65FIjx4PN6YSGP02' ||
+        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin'
+      );
+      allow delete: if request.auth != null && (
+        request.auth.token.admin == true ||
+        request.auth.token.email == 'mbardouni44@gmail.com' ||
+        request.auth.token.email == 'sanadpsy@gmail.com' ||
+        request.auth.uid == 'LUAqWpsZf8S8Qf020gaWB9wRSD82' ||
+        request.auth.uid == '45VN8ZuxncaU65FIjx4PN6YSGP02' ||
+        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin'
+      );
+    }
+
     // Default deny
     match /{allPaths=**} {
       allow read, write: if false;

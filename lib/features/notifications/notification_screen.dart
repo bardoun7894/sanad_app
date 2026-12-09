@@ -12,6 +12,7 @@ import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/sanad_glass_background.dart';
 import '../../core/widgets/loading_state_widget.dart';
 import '../../core/widgets/empty_state_widget.dart';
+import '../../core/utils/link_text_parser.dart';
 
 class NotificationScreen extends ConsumerWidget {
   const NotificationScreen({super.key});
@@ -141,6 +142,12 @@ class NotificationScreen extends ConsumerWidget {
       ref.read(notificationProvider.notifier).markAsRead(notification.id);
     }
 
+    final externalUrl = notification.linkUrl;
+    if (externalUrl != null && externalUrl.isNotEmpty) {
+      launchSafeUrl(externalUrl);
+      return;
+    }
+
     final route = notification.resolvedRoute;
     if (route.isEmpty || route == '/notifications') return;
 
@@ -264,7 +271,7 @@ class _NotificationTile extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Text(
+                    LinkifiedText(
                       notification.displayBody(langCode),
                       style: AppTypography.bodySmall.copyWith(
                         color: isDark
@@ -272,9 +279,54 @@ class _NotificationTile extends ConsumerWidget {
                             : const Color(0xFF475569),
                         height: 1.4,
                       ),
-                      maxLines: 2,
+                      linkColor: AppColors.primary,
+                      maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    if (notification.linkUrl != null) ...[
+                      const SizedBox(height: 8),
+                      InkWell(
+                        onTap: () => launchSafeUrl(notification.linkUrl!),
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withValues(
+                              alpha: isDark ? 0.2 : 0.1,
+                            ),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: AppColors.primary.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.open_in_new_rounded,
+                                size: 13,
+                                color: AppColors.primary,
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  notification.linkLabel,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: AppColors.primary,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     Row(
                       children: [

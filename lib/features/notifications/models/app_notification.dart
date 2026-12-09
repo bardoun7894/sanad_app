@@ -207,6 +207,18 @@ class AppNotification {
     return title;
   }
 
+  String? get linkUrl {
+    final raw = data?['link_url']?.toString().trim();
+    if (raw != null && raw.isNotEmpty) return raw;
+    return null;
+  }
+
+  String get linkLabel {
+    final raw = data?['link_label']?.toString().trim();
+    if (raw != null && raw.isNotEmpty) return raw;
+    return 'اضغط هنا';
+  }
+
   String displayBody(String languageCode) {
     if (languageCode == 'en') {
       if (bodyEn != null && bodyEn!.isNotEmpty) return bodyEn!;
