@@ -250,6 +250,93 @@ class UserJourneyExcelExporter {
     );
   }
 
+  static XlsxSheet navigationPathsSheet(
+    UserJourneyInsights data, {
+    required bool isAr,
+  }) {
+    final nav = data.navigationFlow;
+    final sess = nav.sessionStats;
+    final arrow = isAr ? ' ← ' : ' -> ';
+    final rows = <List<Object?>>[
+      [
+        isAr ? 'مؤشر الجلسات' : 'Session Metric',
+        isAr ? 'القيمة' : 'Value',
+        isAr ? 'تفاصيل' : 'Details',
+        '',
+        '',
+      ],
+      [
+        isAr ? 'إجمالي الجلسات المتتبعة' : 'Total Tracked Sessions',
+        sess.totalSessions,
+        '',
+        '',
+        '',
+      ],
+      [
+        isAr ? 'متوسط مدة الجلسة (ثانية)' : 'Avg Session Duration (sec)',
+        sess.avgSessionDurationSeconds,
+        formatJourneyDuration(sess.avgSessionDurationSeconds, isAr: isAr),
+        '',
+        '',
+      ],
+      [
+        isAr ? 'متوسط الشاشات لكل جلسة' : 'Avg Screens / Session',
+        sess.avgScreensPerSession,
+        '',
+        '',
+        '',
+      ],
+      [],
+      [
+        isAr ? 'أول وجهة بعد الدخول' : 'First Destination After Entry',
+        isAr ? 'الجلسات' : 'Sessions',
+        isAr ? 'المستخدمون' : 'Unique Users',
+        isAr ? 'النسبة (%)' : 'Share (%)',
+        '',
+      ],
+      for (final f in nav.firstAfterEntry)
+        [f.label(isAr), f.sessions, f.uniqueUsers, f.sharePct, ''],
+      [],
+      [
+        isAr ? 'أكثر مسارات التنقل شيوعاً' : 'Top Multi-Step Paths',
+        isAr ? 'الجلسات' : 'Sessions',
+        isAr ? 'المستخدمون' : 'Unique Users',
+        isAr ? 'متوسط المدة (ثانية)' : 'Avg Duration (sec)',
+        isAr ? 'متوسط المدة' : 'Avg Duration',
+      ],
+      for (final p in nav.commonPaths)
+        [
+          p.stepLabels(isAr).join(arrow),
+          p.sessions,
+          p.uniqueUsers,
+          p.avgDurationSeconds,
+          formatJourneyDuration(p.avgDurationSeconds, isAr: isAr),
+        ],
+      [],
+      [
+        isAr ? 'من قسم' : 'From Section',
+        isAr ? 'إلى قسم' : 'To Section',
+        isAr ? 'عدد الانتقالات' : 'Transitions',
+        isAr ? 'المستخدمون' : 'Unique Users',
+        isAr ? 'النسبة من القسم المصدر (%)' : '% From Source',
+      ],
+      for (final tr in nav.transitions)
+        [
+          tr.fromLabel(isAr),
+          tr.toLabel(isAr),
+          tr.count,
+          tr.uniqueUsers,
+          tr.pctFromSource,
+        ],
+    ];
+
+    return XlsxSheet(
+      name: isAr ? 'مسارات التنقل والجلسات' : 'Navigation Paths',
+      rightToLeft: isAr,
+      rows: rows,
+    );
+  }
+
   static XlsxSheet aiReportSheet(
     UserJourneyAiReport report, {
     required bool isAr,
@@ -306,6 +393,7 @@ class UserJourneyExcelExporter {
       peakHoursSheet(data, isAr: isAr),
       weekdaysSheet(data, isAr: isAr),
       sectionsSheet(data, isAr: isAr),
+      navigationPathsSheet(data, isAr: isAr),
       funnelAndOnboardingSheet(data, isAr: isAr),
       segmentsAndPlatformsSheet(data, isAr: isAr),
       topUsersSheet(data, isAr: isAr),

@@ -79,6 +79,18 @@ function buildUserJourneyPrompt(insights, locale = 'ar') {
     ? platforms.map((p) => `${p.labelEn}: ${p.uniqueUsers} users, ${p.visits} visits, ${formatDurationHuman(p.durationSeconds, false)}`).join(' | ')
     : 'No platform screen telemetry yet.';
 
+  const nav = insights.navigationFlow || {};
+  const sess = nav.sessionStats || {};
+  const firstAfterLines = (nav.firstAfterEntry || []).slice(0, 5).map(
+    (f) => `${f.labelEn}: ${f.sessions} sessions (${f.sharePct}%)`
+  ).join(' | ');
+  const pathLines = (nav.commonPaths || []).slice(0, 6).map(
+    (p, i) => `${i + 1}. ${(p.stepsEn || p.steps || []).join(' -> ')}: ${p.sessions} sessions, ${p.uniqueUsers} users, avg ${formatDurationHuman(p.avgDurationSeconds, false)}`
+  ).join('\n');
+  const transLines = (nav.transitions || []).slice(0, 8).map(
+    (tr) => `- ${tr.fromEn} -> ${tr.toEn}: ${tr.count}x (${tr.pctFromSource}% of exits from ${tr.fromEn}, ${tr.uniqueUsers} users)`
+  ).join('\n');
+
   // Strictly anonymized / cohort summary of top active users — never send non-consenting PII.
   const topUserLines = topUsers.slice(0, 10).map((u, i) => {
     const label = u.aiConsent === true ? `Consenting User (${u.name})` : `Anonymous User #${i + 1}`;
@@ -90,7 +102,7 @@ function buildUserJourneyPrompt(insights, locale = 'ar') {
 يجب أن يغطي التقرير جميع الحقول أعلاه بدقة وبالأرقام الحقيقية دون اختلاق أي رقم غير موجود، وبالتنسيق التالي حرفياً:
 ## 1. الملخص التنفيذي والصحة العامة للتطبيق
 ## 2. تحليل أوقات الدخول والذروة (متى نرسل الإشعارات والحملات؟)
-## 3. تركّز الزيارات والوقت المنقضي في أقسام التطبيق
+## 3. تركّز الزيارات، مسارات التنقل، والوقت المنقضي في الأقسام
 ## 4. رحلة المستخدم الجديد وقمع التحويل (أين يتسرب المستخدمون؟)
 ## 5. شرائح العملاء واستراتيجية الاستهداف التسويقي والخدمي
 ## 6. خطة عمل تنفيذية ذات أولوية للـ 30 يوماً القادمة (توصيات عملية محددة)`
@@ -98,7 +110,7 @@ function buildUserJourneyPrompt(insights, locale = 'ar') {
 Cover every data section above using exact numbers without inventing any metric, using these exact headings:
 ## 1. Executive Summary & Overall App Health
 ## 2. Peak Entry Times & Notification Scheduling Strategy
-## 3. Section Visits, User Interests & Dwell Time Analysis
+## 3. Section Visits, Navigation Paths & Dwell Time Analysis
 ## 4. Onboarding First-Feature & Conversion Funnel Drop-Offs
 ## 5. Customer Segments & Service Targeting Strategy
 ## 6. Prioritized 30-Day Action Plan (Concrete Recommendations)`;
@@ -116,6 +128,14 @@ Totals:
 
 Sections (visits, actions & time spent):
 ${sectionLines}
+
+Navigation Paths & Session Flows:
+- Sessions: ${sess.totalSessions || 0} | Avg session duration: ${formatDurationHuman(sess.avgSessionDurationSeconds || 0, false)} | Avg screens/session: ${sess.avgScreensPerSession || 0}
+- First destination after entry: ${firstAfterLines || 'No session path data yet.'}
+- Top multi-step paths:
+${pathLines || 'No multi-step paths yet.'}
+- Top screen-to-screen transitions:
+${transLines || 'No transitions yet.'}
 
 24-Hour Entry Distribution (Asia/Riyadh):
 ${hourLines}
@@ -157,6 +177,10 @@ function buildFallbackUserJourneyReport(insights, locale = 'ar') {
   const weekdays = insights.busiestWeekdays || [];
   const funnel = insights.funnel || [];
   const segments = insights.segments || [];
+  const nav = insights.navigationFlow || {};
+  const sess = nav.sessionStats || {};
+  const topPaths = (nav.commonPaths || []).slice(0, 3);
+  const topTrans = (nav.transitions || []).slice(0, 3);
   const days = insights.windowDays || 30;
 
   if (isAr) {
@@ -169,6 +193,13 @@ function buildFallbackUserJourneyReport(insights, locale = 'ar') {
     const secLines = topSections.length
       ? topSections.map((s) => `- **${s.labelAr}**: ${s.uniqueUsers} مستخدم، ${s.events} نشاط، ${s.visits || 0} زيارة، متوسط المكوث ${formatDurationHuman(s.avgDurationSeconds, true)}.`).join('\n')
       : '- لا توجد أنشطة مسجلة خلال هذه الفترة.';
+    const navLines = sess.totalSessions
+      ? [
+          `- عدد الجلسات: **${sess.totalSessions}** | متوسط مدة الجلسة: **${formatDurationHuman(sess.avgSessionDurationSeconds, true)}** | متوسط الشاشات/جلسة: **${sess.avgScreensPerSession}**.`,
+          ...topPaths.map((p) => `- مسار شائع: **${(p.stepsAr || p.steps).join(' ← ')}** (${p.sessions} جلسة).`),
+          ...topTrans.map((tr) => `- انتقال متكرر: **${tr.fromAr} ← ${tr.toAr}** (${tr.count} مرة، ${tr.pctFromSource}%).`),
+        ].join('\n')
+      : '- لم تتجمع مسارات تنقل كافية بعد؛ ستظهر تلقائياً مع زيارات النسخة المحدّثة.';
     const funnelLines = funnel.map((f) => `- **${f.labelAr}**: ${f.count} مستخدم (${f.rateFromTotal}% من الإجمالي).`).join('\n');
     const segLines = segments.map((s) => `- **${s.labelAr}**: ${s.count} مستخدم (${s.shareOfUsers}%) — ${s.descriptionAr}`).join('\n');
 
@@ -182,8 +213,10 @@ function buildFallbackUserJourneyReport(insights, locale = 'ar') {
 - أكثر أيام الأسبوع نشاطاً: ${dayStr}.
 - **توصية:** جدولة الإشعارات التذكيرية وحملات العروض قبل ساعات الذروة بـ 30–60 دقيقة لرفع معدل الفتح.
 
-## 3. تركّز الزيارات والوقت المنقضي في أقسام التطبيق
+## 3. تركّز الزيارات، مسارات التنقل، والوقت المنقضي في الأقسام
 ${secLines}
+### مسارات التنقل داخل الجلسة
+${navLines}
 
 ## 4. قمع التحويل ورحلة المستخدم
 ${funnelLines}
@@ -203,6 +236,13 @@ ${segLines}
   const secLines = topSections.length
     ? topSections.map((s) => `- **${s.labelEn}**: ${s.uniqueUsers} users, ${s.events} actions, ${s.visits || 0} visits, avg dwell ${formatDurationHuman(s.avgDurationSeconds, false)}.`).join('\n')
     : '- No recorded section activity in this window.';
+  const navLines = sess.totalSessions
+    ? [
+        `- Sessions: **${sess.totalSessions}** | Avg session: **${formatDurationHuman(sess.avgSessionDurationSeconds, false)}** | Avg screens/session: **${sess.avgScreensPerSession}**.`,
+        ...topPaths.map((p) => `- Top path: **${(p.stepsEn || p.steps).join(' -> ')}** (${p.sessions} sessions).`),
+        ...topTrans.map((tr) => `- Top transition: **${tr.fromEn} -> ${tr.toEn}** (${tr.count}x, ${tr.pctFromSource}%).`),
+      ].join('\n')
+    : '- No session navigation paths collected yet; they will populate as updated app visits arrive.';
   const funnelLines = funnel.map((f) => `- **${f.labelEn}**: ${f.count} users (${f.rateFromTotal}% of total).`).join('\n');
   const segLines = segments.map((s) => `- **${s.labelEn}**: ${s.count} users (${s.shareOfUsers}%) — ${s.descriptionEn}`).join('\n');
 
@@ -215,8 +255,10 @@ ${segLines}
 - Top peak hours: ${peakStr}.
 - **Recommendation:** Schedule push campaigns 30–60 minutes before peak windows to maximize open rates.
 
-## 3. Section Visits & Dwell Time
+## 3. Section Visits, Navigation Paths & Dwell Time
 ${secLines}
+### Session Navigation Flows
+${navLines}
 
 ## 4. Conversion Funnel
 ${funnelLines}

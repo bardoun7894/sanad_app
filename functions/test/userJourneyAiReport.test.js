@@ -21,7 +21,9 @@ const sampleInsights = computeUsageInsights({
     { section: 'aiChat', uid: 'u2', at: daysAgo(1), weight: 5 },
   ],
   journeyEvents: [
-    { section: 'reels', uid: 'u1', at: daysAgo(1), durationSeconds: 95, platform: 'ios' },
+    { section: 'home', uid: 'u1', at: daysAgo(1), durationSeconds: 20, platform: 'ios' },
+    { section: 'reels', uid: 'u1', at: daysAgo(1) + 60 * 1000, durationSeconds: 95, platform: 'ios' },
+    { section: 'therapists', uid: 'u1', at: daysAgo(1) + 3 * 60 * 1000, durationSeconds: 45, platform: 'ios' },
   ],
   now,
   windowDays: 30,
@@ -33,6 +35,8 @@ test('buildUserJourneyPrompt never leaks names of non-consenting users', () => {
   assert.equal(prompt.includes('Private Badr SecretName'), false);
   assert.ok(prompt.includes('Anonymous User #'));
   assert.ok(prompt.includes('24-Hour Entry Distribution'));
+  assert.ok(prompt.includes('Navigation Paths & Session Flows'));
+  assert.ok(prompt.includes('Home screen -> Sanad Reels -> Browse therapists'));
   assert.ok(prompt.includes('Conversion Funnel'));
   assert.ok(prompt.includes('Customer Targeting Segments'));
 });
@@ -40,9 +44,12 @@ test('buildUserJourneyPrompt never leaks names of non-consenting users', () => {
 test('buildFallbackUserJourneyReport produces structured Arabic and English reports', () => {
   const arReport = buildFallbackUserJourneyReport(sampleInsights, 'ar');
   assert.ok(arReport.includes('## 1. الملخص التنفيذي'));
+  assert.ok(arReport.includes('### مسارات التنقل داخل الجلسة'));
   assert.ok(arReport.includes('## 5. شرائح العملاء للاستهداف'));
 
   const enReport = buildFallbackUserJourneyReport(sampleInsights, 'en');
   assert.ok(enReport.includes('## 1. Executive Summary'));
+  assert.ok(enReport.includes('### Session Navigation Flows'));
+  assert.ok(enReport.includes('Home screen -> Sanad Reels -> Browse therapists'));
   assert.ok(enReport.includes('## 5. Customer Targeting Segments'));
 });

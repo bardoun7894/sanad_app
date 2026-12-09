@@ -208,8 +208,176 @@ function buildPlatformAndEngagement({
   return { platforms, engagementSummary };
 }
 
+const SESSION_GAP_MS = 30 * 60 * 1000;
+
+/**
+ * Reconstructs user sessions (30-min inactivity gap, collapsing consecutive
+ * duplicate screens) from `user_journey_events` and computes:
+ * - sessionStats (total sessions, avg duration, avg screens/session)
+ * - firstAfterEntry (first section entered after home, or entry screen)
+ * - transitions (top consecutive From -> To section pairs)
+ * - commonPaths (top multi-step navigation sequences, up to 4 stops)
+ */
+function buildNavigationPaths({
+  journeyEvents = [],
+  sectionsMeta = {},
+  since,
+  now,
+  toMillis,
+}) {
+  const byUser = new Map();
+  for (const je of journeyEvents) {
+    if (!je || !je.uid || !sectionsMeta[je.section]) continue;
+    const at = toMillis(je.at);
+    if (!at || at < since || at > now + DAY_MS) continue;
+    const durRaw = Number(je.durationSeconds);
+    const duration = Number.isFinite(durRaw)
+      ? Math.max(1, Math.min(3600, Math.round(durRaw)))
+      : 0;
+    let list = byUser.get(je.uid);
+    if (!list) {
+      list = [];
+      byUser.set(je.uid, list);
+    }
+    list.push({ section: je.section, at, duration });
+  }
+
+  let totalSessions = 0;
+  let totalSessionSeconds = 0;
+  let totalSessionScreens = 0;
+
+  const firstMap = new Map();
+  const transitionMap = new Map();
+  const outgoingTotals = new Map();
+  const pathMap = new Map();
+
+  const recordSession = (uid, steps) => {
+    if (!steps.length) return;
+    totalSessions += 1;
+    const sessionDur = steps.reduce((acc, s) => acc + s.duration, 0);
+    totalSessionSeconds += sessionDur;
+    totalSessionScreens += steps.length;
+
+    const firstTarget =
+      steps[0].section === 'home' && steps.length >= 2
+        ? steps[1].section
+        : steps[0].section;
+    let fEntry = firstMap.get(firstTarget);
+    if (!fEntry) {
+      fEntry = { sessions: 0, users: new Set() };
+      firstMap.set(firstTarget, fEntry);
+    }
+    fEntry.sessions += 1;
+    fEntry.users.add(uid);
+
+    for (let i = 0; i < steps.length - 1; i++) {
+      const from = steps[i].section;
+      const to = steps[i + 1].section;
+      outgoingTotals.set(from, (outgoingTotals.get(from) || 0) + 1);
+      const pairId = `${from}->${to}`;
+      let tr = transitionMap.get(pairId);
+      if (!tr) {
+        tr = { from, to, count: 0, users: new Set() };
+        transitionMap.set(pairId, tr);
+      }
+      tr.count += 1;
+      tr.users.add(uid);
+    }
+
+    if (steps.length >= 2) {
+      const prefix = steps.slice(0, 4).map((s) => s.section);
+      const sig = prefix.join('>');
+      let pEntry = pathMap.get(sig);
+      if (!pEntry) {
+        pEntry = { steps: prefix, sessions: 0, users: new Set(), totalDuration: 0 };
+        pathMap.set(sig, pEntry);
+      }
+      pEntry.sessions += 1;
+      pEntry.users.add(uid);
+      pEntry.totalDuration += sessionDur;
+    }
+  };
+
+  for (const [uid, list] of byUser.entries()) {
+    list.sort((a, b) => a.at - b.at);
+    let currentSteps = [];
+    let prevEndMs = null;
+
+    for (const ev of list) {
+      if (prevEndMs !== null && ev.at - prevEndMs > SESSION_GAP_MS) {
+        recordSession(uid, currentSteps);
+        currentSteps = [];
+      }
+      const last = currentSteps[currentSteps.length - 1];
+      if (last && last.section === ev.section) {
+        last.duration += ev.duration;
+      } else {
+        currentSteps.push({ section: ev.section, duration: ev.duration });
+      }
+      prevEndMs = Math.max(ev.at, ev.at + ev.duration * 1000);
+    }
+    recordSession(uid, currentSteps);
+  }
+
+  const labelAr = (sec) => sectionsMeta[sec]?.ar || sec;
+  const labelEn = (sec) => sectionsMeta[sec]?.en || sec;
+
+  const firstAfterEntry = [...firstMap.entries()]
+    .map(([sec, f]) => ({
+      section: sec,
+      labelAr: labelAr(sec),
+      labelEn: labelEn(sec),
+      sessions: f.sessions,
+      uniqueUsers: f.users.size,
+      sharePct: pct(f.sessions, totalSessions),
+    }))
+    .sort((a, b) => b.sessions - a.sessions || b.uniqueUsers - a.uniqueUsers)
+    .slice(0, 8);
+
+  const transitions = [...transitionMap.values()]
+    .map((tr) => ({
+      from: tr.from,
+      to: tr.to,
+      fromAr: labelAr(tr.from),
+      fromEn: labelEn(tr.from),
+      toAr: labelAr(tr.to),
+      toEn: labelEn(tr.to),
+      count: tr.count,
+      uniqueUsers: tr.users.size,
+      pctFromSource: pct(tr.count, outgoingTotals.get(tr.from) || 0),
+    }))
+    .sort((a, b) => b.count - a.count || b.uniqueUsers - a.uniqueUsers)
+    .slice(0, 15);
+
+  const commonPaths = [...pathMap.values()]
+    .map((p) => ({
+      steps: p.steps,
+      stepsAr: p.steps.map(labelAr),
+      stepsEn: p.steps.map(labelEn),
+      sessions: p.sessions,
+      uniqueUsers: p.users.size,
+      avgDurationSeconds: p.sessions > 0 ? Math.round(p.totalDuration / p.sessions) : 0,
+    }))
+    .sort((a, b) => b.sessions - a.sessions || b.uniqueUsers - a.uniqueUsers)
+    .slice(0, 12);
+
+  return {
+    sessionStats: {
+      totalSessions,
+      avgSessionDurationSeconds:
+        totalSessions > 0 ? Math.round(totalSessionSeconds / totalSessions) : 0,
+      avgScreensPerSession:
+        totalSessions > 0 ? Math.round((totalSessionScreens / totalSessions) * 10) / 10 : 0,
+    },
+    firstAfterEntry,
+    transitions,
+    commonPaths,
+  };
+}
+
 module.exports = {
   buildConversionFunnel,
   buildTargetingSegments,
   buildPlatformAndEngagement,
+  buildNavigationPaths,
 };

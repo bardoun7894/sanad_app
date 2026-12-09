@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sanad_app/core/services/user_journey_tracker.dart';
+import 'package:sanad_app/features/admin/providers/user_journey_provider.dart';
+import 'package:sanad_app/features/admin/utils/user_journey_export.dart';
 import 'package:sanad_app/features/admin/utils/xlsx_builder.dart';
 
 void main() {
@@ -89,6 +91,67 @@ void main() {
       expect(mapRouteToJourneySection('/admin/user-journey'), isNull);
       expect(mapRouteToJourneySection('/auth/login'), isNull);
       expect(mapRouteToJourneySection('/splash'), isNull);
+    });
+  });
+
+  group('JourneyNavigationFlow', () {
+    test('parses navigationFlow payload and builds navigationPathsSheet', () {
+      final insights = UserJourneyInsights.fromMap({
+        'windowDays': 30,
+        'navigationFlow': {
+          'sessionStats': {
+            'totalSessions': 12,
+            'avgSessionDurationSeconds': 185,
+            'avgScreensPerSession': 3.4,
+          },
+          'firstAfterEntry': [
+            {
+              'section': 'mood',
+              'labelAr': 'تسجيل المشاعر',
+              'labelEn': 'Mood check-in',
+              'sessions': 7,
+              'uniqueUsers': 5,
+              'sharePct': 58.3,
+            },
+          ],
+          'transitions': [
+            {
+              'from': 'home',
+              'to': 'mood',
+              'fromAr': 'الرئيسية',
+              'fromEn': 'Home',
+              'toAr': 'المزاج',
+              'toEn': 'Mood',
+              'count': 7,
+              'uniqueUsers': 5,
+              'pctFromSource': 70.0,
+            },
+          ],
+          'commonPaths': [
+            {
+              'steps': ['home', 'mood', 'therapists'],
+              'stepsAr': ['الرئيسية', 'المزاج', 'المعالجين'],
+              'stepsEn': ['Home', 'Mood', 'Therapists'],
+              'sessions': 5,
+              'uniqueUsers': 4,
+              'avgDurationSeconds': 210,
+            },
+          ],
+        },
+      });
+
+      expect(insights.navigationFlow.sessionStats.totalSessions, 12);
+      expect(insights.navigationFlow.firstAfterEntry.first.section, 'mood');
+      expect(insights.navigationFlow.transitions.first.pctFromSource, 70.0);
+      expect(insights.navigationFlow.commonPaths.first.steps.length, 3);
+
+      final sheet = UserJourneyExcelExporter.navigationPathsSheet(
+        insights,
+        isAr: true,
+      );
+      expect(sheet.name, 'مسارات التنقل والجلسات');
+      final bytes = XlsxBuilder.buildWorkbook([sheet]);
+      expect(bytes.length, greaterThan(200));
     });
   });
 }

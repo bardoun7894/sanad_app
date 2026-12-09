@@ -130,3 +130,70 @@ test('journeyEvents populate section dwell time, 24h/7d distributions, platforms
   assert.equal(androidPlat.visits, 2);
   assert.equal(androidPlat.durationSeconds, 180);
 });
+
+test('navigationFlow reconstructs sessions with 30-min gap, collapses duplicates, and computes paths & transitions', () => {
+  const min = 60 * 1000;
+  const t0 = daysAgo(1);
+  const navUsers = [
+    { id: 'u1', data: { name: 'Amina', role: 'user', last_seen: t0 } },
+    { id: 'u2', data: { name: 'Karim', role: 'user', last_seen: t0 } },
+  ];
+  const navJourney = [
+    // u1 session 1: home (10s) -> home (20s collapsed) -> mood (40s) -> therapists (50s) -> bookings (60s) -> profile (10s, 5th stop trimmed in commonPaths)
+    { section: 'home', uid: 'u1', at: t0, durationSeconds: 10 },
+    { section: 'home', uid: 'u1', at: t0 + 15 * 1000, durationSeconds: 20 },
+    { section: 'mood', uid: 'u1', at: t0 + 1 * min, durationSeconds: 40 },
+    { section: 'therapists', uid: 'u1', at: t0 + 2 * min, durationSeconds: 50 },
+    { section: 'bookings', uid: 'u1', at: t0 + 4 * min, durationSeconds: 60 },
+    { section: 'profile', uid: 'u1', at: t0 + 6 * min, durationSeconds: 10 },
+    // u1 session 2 (45 min gap -> new session): home (15s) -> aiChat (85s)
+    { section: 'home', uid: 'u1', at: t0 + 55 * min, durationSeconds: 15 },
+    { section: 'aiChat', uid: 'u1', at: t0 + 56 * min, durationSeconds: 85 },
+    // u2 session 1: home (20s) -> mood (30s) -> therapists (40s) -> bookings (50s)
+    { section: 'home', uid: 'u2', at: t0 + 10 * min, durationSeconds: 20 },
+    { section: 'mood', uid: 'u2', at: t0 + 11 * min, durationSeconds: 30 },
+    { section: 'therapists', uid: 'u2', at: t0 + 12 * min, durationSeconds: 40 },
+    { section: 'bookings', uid: 'u2', at: t0 + 14 * min, durationSeconds: 50 },
+  ];
+
+  const out = computeUsageInsights({
+    users: navUsers,
+    events: [],
+    journeyEvents: navJourney,
+    now,
+    windowDays: 30,
+  });
+
+  const nav = out.navigationFlow;
+  assert.equal(nav.sessionStats.totalSessions, 3);
+  // Session durations: u1 s1 = 190s (5 steps), u1 s2 = 100s (2 steps), u2 s1 = 140s (4 steps) -> avg = 143s, avg screens = 3.7
+  assert.equal(nav.sessionStats.avgSessionDurationSeconds, 143);
+  assert.equal(nav.sessionStats.avgScreensPerSession, 3.7);
+
+  // First destination skips 'home'
+  assert.equal(nav.firstAfterEntry[0].section, 'mood');
+  assert.equal(nav.firstAfterEntry[0].sessions, 2);
+  assert.equal(nav.firstAfterEntry[0].uniqueUsers, 2);
+  assert.equal(nav.firstAfterEntry[1].section, 'aiChat');
+  assert.equal(nav.firstAfterEntry[1].sessions, 1);
+
+  // Consecutive duplicate 'home -> home' must NOT exist
+  assert.equal(nav.transitions.some((tr) => tr.from === 'home' && tr.to === 'home'), false);
+  const homeToMood = nav.transitions.find((tr) => tr.from === 'home' && tr.to === 'mood');
+  assert.equal(homeToMood.count, 2);
+  assert.equal(homeToMood.uniqueUsers, 2);
+  assert.equal(homeToMood.pctFromSource, 66.7); // 2 of 3 outgoing from home (mood x2, aiChat x1)
+
+  // Common paths (capped at 4 steps so u1 s1 and u2 s1 group together!)
+  assert.deepEqual(nav.commonPaths[0].steps, ['home', 'mood', 'therapists', 'bookings']);
+  assert.equal(nav.commonPaths[0].sessions, 2);
+  assert.equal(nav.commonPaths[0].uniqueUsers, 2);
+  assert.equal(nav.commonPaths[0].avgDurationSeconds, 165); // (190 + 140) / 2
+});
+
+test('navigationFlow returns zeroed stats when journeyEvents is empty', () => {
+  assert.equal(r.navigationFlow.sessionStats.totalSessions, 0);
+  assert.deepEqual(r.navigationFlow.commonPaths, []);
+  assert.deepEqual(r.navigationFlow.transitions, []);
+});
+

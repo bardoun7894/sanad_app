@@ -10,6 +10,7 @@ import '../widgets/admin_bento_ui.dart';
 import '../widgets/user_journey/journey_ai_report_card.dart';
 import '../widgets/user_journey/journey_cohorts.dart';
 import '../widgets/user_journey/journey_kpi_and_charts.dart';
+import '../widgets/user_journey/journey_navigation_paths_card.dart';
 import '../widgets/user_journey/journey_tables.dart';
 
 /// Admin Dashboard — User Journey Analytics (`رحلة المستخدم`).
@@ -113,6 +114,13 @@ class _UserJourneyScreenState extends ConsumerState<UserJourneyScreen> {
                   ),
                   const SizedBox(height: 22),
                   JourneySectionsEngagementCard(
+                    data: data,
+                    isDark: isDark,
+                    isAr: isAr,
+                    onRunExport: (action) => _runExport(action, isAr: isAr),
+                  ),
+                  const SizedBox(height: 22),
+                  JourneyNavigationPathsCard(
                     data: data,
                     isDark: isDark,
                     isAr: isAr,

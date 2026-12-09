@@ -1,6 +1,9 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'user_journey_navigation_models.dart';
+export 'user_journey_navigation_models.dart';
+
 int _asInt(dynamic v, [int fallback = 0]) {
   if (v is int) return v;
   if (v is num) return v.round();
@@ -372,6 +375,7 @@ class UserJourneyInsights {
   final List<TargetingSegment> segments;
   final List<PlatformStat> platforms;
   final List<TopActiveUser> topUsers;
+  final JourneyNavigationFlow navigationFlow;
 
   const UserJourneyInsights({
     required this.generatedAt,
@@ -387,6 +391,7 @@ class UserJourneyInsights {
     required this.segments,
     required this.platforms,
     required this.topUsers,
+    this.navigationFlow = const JourneyNavigationFlow(),
   });
 
   factory UserJourneyInsights.fromMap(Map<String, dynamic> map) =>
@@ -420,6 +425,8 @@ class UserJourneyInsights {
         topUsers: _asListOfMaps(map['topUsers'])
             .map(TopActiveUser.fromMap)
             .toList(),
+        navigationFlow:
+            JourneyNavigationFlow.fromMap(_asMap(map['navigationFlow'])),
       );
 
   /// Section label lookup by canonical section key.

@@ -19,6 +19,7 @@ const {
   buildConversionFunnel,
   buildTargetingSegments,
   buildPlatformAndEngagement,
+  buildNavigationPaths,
 } = require('./usageInsightsCohorts');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -381,6 +382,14 @@ function computeUsageInsights({ users, events, journeyEvents = [], now, windowDa
     toMillis,
   });
 
+  const navigationFlow = buildNavigationPaths({
+    journeyEvents,
+    sectionsMeta: SECTIONS,
+    since,
+    now,
+    toMillis,
+  });
+
   return {
     generatedAt: new Date(now).toISOString(),
     windowDays,
@@ -396,6 +405,7 @@ function computeUsageInsights({ users, events, journeyEvents = [], now, windowDa
     segments,
     platforms,
     engagementSummary,
+    navigationFlow,
     timezone: 'Asia/Riyadh',
     notTracked: totalTrackedVisits > 0 ? [] : NOT_TRACKED,
   };
