@@ -285,6 +285,12 @@ class ClinicSidebar extends ConsumerWidget {
                 route: '/admin/cms/mood-advice',
                 compact: compact,
               ),
+              SidebarNavItem(
+                icon: Icons.celebration_rounded,
+                label: isAr ? 'شاشة الترحيب الموسمية' : 'Seasonal Splash',
+                route: '/admin/cms/seasonal-splash',
+                compact: compact,
+              ),
 
               // SYSTEM Section
               SidebarDivider(compact: compact),

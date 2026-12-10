@@ -77,6 +77,7 @@ class AppRoutes {
   static const String adminCrisisAlerts = '/admin/crisis-alerts';
   static const String adminAiAnalytics = '/admin/ai-analytics';
   static const String adminUserJourney = '/admin/user-journey';
+  static const String adminSeasonalSplash = '/admin/cms/seasonal-splash';
   static const String adminSignupHealth = '/admin/signup-health';
   static const String adminMoods = '/admin/moods';
 
