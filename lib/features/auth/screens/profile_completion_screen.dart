@@ -533,7 +533,7 @@ class _ProfileCompletionScreenState
             ),
             const SizedBox(height: 16),
 
-            // iOS requires email; other platforms allow an empty address.
+            // Email is required on all platforms (Spec 007 / US3).
             AuthTextField(
               controller: _emailController,
               label: s.email,
@@ -542,7 +542,7 @@ class _ProfileCompletionScreenState
               prefixIcon: const Icon(Icons.email_outlined),
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
-                  return _minimalProfile ? s.fieldRequired : null;
+                  return s.fieldRequired;
                 }
                 final ok = RegExp(
                   r'^[^@\s]+@[^@\s]+\.[^@\s]+$',

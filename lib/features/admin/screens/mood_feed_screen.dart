@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:timeago/timeago.dart' as timeago;
 
@@ -9,6 +10,7 @@ import '../../mood/models/mood_enums.dart';
 import '../models/mood_alert.dart';
 import '../providers/all_mood_feed_provider.dart';
 import '../services/admin_chat_service.dart';
+import '../widgets/admin_bento_ui.dart';
 
 // ---------------------------------------------------------------------------
 // MoodFeedScreen — admin all-moods feed
@@ -240,26 +242,22 @@ class _FilterChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
           color: selected
-              ? color.withValues(alpha: isDark ? 0.25 : 0.15)
-              : (isDark
-                    ? AppColors.adminGlass.withValues(alpha: 0.4)
-                    : Colors.grey.shade100),
+              ? color.withValues(alpha: isDark ? 0.24 : 0.14)
+              : AdminBento.surface(isDark),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: selected ? color : Colors.transparent,
-            width: 1.5,
+            color: selected ? color : AdminBento.border(isDark),
+            width: selected ? 1.4 : 1,
           ),
         ),
         child: Text(
           label,
           style: TextStyle(
             fontSize: 13,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             color: selected
                 ? color
-                : (isDark
-                      ? AppColors.adminTextSecondary
-                      : AppColors.textSecondary),
+                : AdminBento.textSecondary(isDark),
           ),
         ),
       ),
@@ -301,22 +299,13 @@ class _MoodRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final polarity = entry.mood.polarity;
     final dotColor = _dotColor(polarity);
-    final emoji = MoodTypeExtension.emoji(entry.mood);
     final label = MoodTypeExtension.label(entry.mood);
     final name = _displayName(entry.userName);
     final ago = timeago.format(entry.date, locale: 'ar');
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: isDark
-            ? AppColors.adminGlass.withValues(alpha: 0.4)
-            : Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDark ? AppColors.border : AppColors.borderLight,
-        ),
-      ),
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: AdminBento.cardDecoration(isDark, radius: 14),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
@@ -335,18 +324,19 @@ class _MoodRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            // Mood emoji in a subtle chip
+            // Glossy mood SVG in a subtle chip
             Container(
               width: 36,
               height: 36,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: dotColor.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
               ),
-              child: Text(
-                emoji,
-                style: const TextStyle(fontSize: 20),
+              child: SvgPicture.asset(
+                MoodTypeExtension.svgAsset(entry.mood),
+                width: 22,
+                height: 22,
               ),
             ),
           ],

@@ -348,6 +348,31 @@ class _ContentManagementScreenState
                               ),
                             ),
                           ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: item.categoryEn.trim().isNotEmpty
+                                  ? Colors.teal.withValues(alpha: 0.12)
+                                  : Colors.amber.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              item.categoryEn.trim().isNotEmpty
+                                  ? 'EN: ${item.categoryEn}'
+                                  : 'EN Tag Missing',
+                              style: TextStyle(
+                                color: item.categoryEn.trim().isNotEmpty
+                                    ? Colors.teal
+                                    : Colors.amber.shade800,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
                           const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
@@ -680,6 +705,12 @@ class _ContentManagementScreenState
     final categoryController = TextEditingController(
       text: content?.category ?? '',
     );
+    final categoryEnController = TextEditingController(
+      text: content?.categoryEn ?? '',
+    );
+    final tagsEnController = TextEditingController(
+      text: (content?.tagsEn ?? const <String>[]).join(', '),
+    );
     final descriptionFocusNode = FocusNode();
     final descriptionController = TextEditingController(
       text: content?.contentText ?? '',
@@ -754,10 +785,39 @@ class _ContentManagementScreenState
                     TextField(
                       controller: categoryController,
                       style: TextStyle(color: primaryText),
+                      textDirection: TextDirection.rtl,
                       decoration: InputDecoration(
-                        labelText: 'Category *',
+                        labelText: 'Category / Tag (Arabic) *',
                         labelStyle: TextStyle(color: secondaryText),
-                        hintText: 'e.g., Anxiety, Sleep, Mindfulness',
+                        hintText: 'مثال: القلق، النوم، العلاقات والتواصل',
+                        hintStyle: TextStyle(color: hintText),
+                        enabledBorder: UnderlineInputBorder(
+                          borderSide: BorderSide(color: borderColor),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: categoryEnController,
+                      style: TextStyle(color: primaryText),
+                      decoration: InputDecoration(
+                        labelText: 'Tag / Category (English) — الوسم بالإنجليزية',
+                        labelStyle: TextStyle(color: secondaryText),
+                        hintText: 'e.g., Anxiety, Sleep, CBT, Mindfulness',
+                        hintStyle: TextStyle(color: hintText),
+                        enabledBorder: UnderlineInputBorder(
+                          borderSide: BorderSide(color: borderColor),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: tagsEnController,
+                      style: TextStyle(color: primaryText),
+                      decoration: InputDecoration(
+                        labelText: 'Extra English Tags (comma-separated)',
+                        labelStyle: TextStyle(color: secondaryText),
+                        hintText: 'e.g., breathing, calm, stress relief',
                         hintStyle: TextStyle(color: hintText),
                         enabledBorder: UnderlineInputBorder(
                           borderSide: BorderSide(color: borderColor),
@@ -973,11 +1033,19 @@ class _ContentManagementScreenState
                     return;
                   }
 
+                  final parsedTagsEn = tagsEnController.text
+                      .split(',')
+                      .map((e) => e.trim())
+                      .where((e) => e.isNotEmpty)
+                      .toList(growable: false);
+
                   final newContent = AppContent(
                     id: content?.id ?? '',
                     title: titleController.text.trim(),
                     titleEn: titleEnController.text.trim(),
                     category: categoryController.text.trim(),
+                    categoryEn: categoryEnController.text.trim(),
+                    tagsEn: parsedTagsEn,
                     type: type,
                     contentText: descriptionController.text.trim().isNotEmpty
                         ? descriptionController.text.trim()

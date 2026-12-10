@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import '../models/mood_enums.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/services/sanad_sound_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/sanad_motion.dart';
+import '../../../core/theme/soft_glass_tokens.dart';
 import '../../../core/widgets/sanad_button.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../screens/journal_entry_screen.dart';
@@ -40,6 +44,7 @@ class _LogMoodSheetState extends ConsumerState<LogMoodSheet> {
     if (_selectedMood == null) return;
 
     HapticFeedback.mediumImpact();
+    ref.read(sanadSoundServiceProvider).play(SanadSoundCue.complete);
     widget.onSave(
       _selectedMood!,
       _noteController.text.isEmpty ? null : _noteController.text,
@@ -59,6 +64,7 @@ class _LogMoodSheetState extends ConsumerState<LogMoodSheet> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = SoftGlassTokens.of(context);
     final s = ref.watch(stringsProvider);
 
     if (_showSuccess) {
@@ -68,8 +74,9 @@ class _LogMoodSheetState extends ConsumerState<LogMoodSheet> {
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDark : Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        color: tokens.glassSurfaceElevated,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        border: Border(top: BorderSide(color: tokens.glassBorder, width: 1.2)),
       ),
       child: SafeArea(
         child: SingleChildScrollView(
@@ -106,11 +113,12 @@ class _LogMoodSheetState extends ConsumerState<LogMoodSheet> {
               ),
               const SizedBox(height: 20),
 
-              // Mood options
+              // Mood options (canonical 6-mood 3x2 grid matching Home MoodSelector)
               _MoodGrid(
                 selectedMood: _selectedMood,
                 onMoodSelected: (mood) {
                   HapticFeedback.lightImpact();
+                  ref.read(sanadSoundServiceProvider).play(SanadSoundCue.tap);
                   setState(() {
                     _selectedMood = mood;
                   });
@@ -213,81 +221,92 @@ class _MoodGrid extends StatelessWidget {
     required this.strings,
   });
 
-  List<_MoodOption> get moods => [
-    _MoodOption(MoodType.happy, '😊', strings.moodHappy, AppColors.moodHappy),
-    _MoodOption(MoodType.calm, '😌', strings.moodCalm, AppColors.moodCalm),
-    _MoodOption(MoodType.tired, '😴', strings.moodTired, AppColors.moodTired),
-    _MoodOption(
-      MoodType.anxious,
-      '😨',
-      strings.moodAnxious,
-      AppColors.moodAnxious,
-    ),
-    _MoodOption(MoodType.sad, '😢', strings.moodSad, AppColors.moodSad),
-  ];
+  List<_MoodOption> get moods => MoodTypeExtension.canonicalOrder
+      .map(
+        (type) => _MoodOption(
+          type,
+          MoodTypeExtension.svgAsset(type),
+          MoodTypeExtension.localizedLabel(type, strings),
+          MoodTypeExtension.backgroundColor(type),
+        ),
+      )
+      .toList(growable: false);
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = SoftGlassTokens.of(context);
+    final reduce = SanadMotion.reduceMotion(context);
 
-    return Wrap(
-      spacing: 12,
-      runSpacing: 12,
-      children: moods.map((mood) {
-        final isSelected = selectedMood == mood.type;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final itemWidth = (constraints.maxWidth - 24) / 3;
+        return Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: moods.map((mood) {
+            final isSelected = selectedMood == mood.type;
 
-        return GestureDetector(
-          onTap: () => onMoodSelected(mood.type),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            width: (MediaQuery.of(context).size.width - 48 - 24) / 3,
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            decoration: BoxDecoration(
-              color: isSelected
-                  ? (isDark ? mood.color.withValues(alpha: 0.3) : mood.color)
-                  : (isDark
-                        ? AppColors.backgroundDark
-                        : AppColors.backgroundLight),
-              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-              border: Border.all(
-                color: isSelected
-                    ? mood.color
-                    : (isDark ? AppColors.borderDark : AppColors.borderLight),
-                width: isSelected ? 2 : 1,
-              ),
-            ),
-            child: Column(
-              children: [
-                Text(
-                  mood.emoji,
-                  style: TextStyle(fontSize: isSelected ? 32 : 28),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  mood.label,
-                  style: AppTypography.labelSmall.copyWith(
+            return GestureDetector(
+              onTap: () => onMoodSelected(mood.type),
+              child: AnimatedContainer(
+                duration: reduce ? Duration.zero : SanadMotion.micro,
+                curve: SanadMotion.calmOut,
+                width: itemWidth,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? (isDark
+                            ? mood.color.withValues(alpha: 0.28)
+                            : mood.color.withValues(alpha: 0.9))
+                      : tokens.glassSurface,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
                     color: isSelected
-                        ? (isDark ? Colors.white : AppColors.textPrimary)
-                        : AppColors.textMuted,
-                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                        ? tokens.tealPrimary
+                        : tokens.glassBorder,
+                    width: isSelected ? 2 : 1.1,
                   ),
                 ),
-              ],
-            ),
-          ),
+                child: Column(
+                  children: [
+                    SvgPicture.asset(
+                      mood.svgAsset,
+                      width: isSelected ? 34 : 30,
+                      height: isSelected ? 34 : 30,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      mood.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.labelSmall.copyWith(
+                        color: isSelected
+                            ? (isDark ? Colors.white : AppColors.textPrimary)
+                            : AppColors.textMuted,
+                        fontWeight: isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }).toList(),
         );
-      }).toList(),
+      },
     );
   }
 }
 
 class _MoodOption {
   final MoodType type;
-  final String emoji;
+  final String svgAsset;
   final String label;
   final Color color;
 
-  const _MoodOption(this.type, this.emoji, this.label, this.color);
+  const _MoodOption(this.type, this.svgAsset, this.label, this.color);
 }
 
 class _SuccessAnimation extends ConsumerStatefulWidget {

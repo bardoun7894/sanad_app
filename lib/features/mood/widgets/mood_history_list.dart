@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
-import '../../../core/theme/app_shadows.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import '../models/mood_enums.dart';
 import 'package:intl/intl.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soft_glass_tokens.dart';
 import '../models/mood_entry.dart';
 
 import '../../../core/l10n/language_provider.dart';
@@ -53,23 +54,6 @@ class _MoodHistoryItem extends StatelessWidget {
     required this.strings,
   });
 
-  Color _getMoodColor(MoodType mood) {
-    switch (mood) {
-      case MoodType.happy:
-        return AppColors.moodHappy;
-      case MoodType.calm:
-        return AppColors.moodCalm;
-      case MoodType.anxious:
-        return AppColors.moodAnxious;
-      case MoodType.sad:
-        return AppColors.moodSad;
-      case MoodType.angry:
-        return AppColors.error;
-      case MoodType.tired:
-        return AppColors.moodTired;
-    }
-  }
-
   String _formatDate(DateTime date, S s) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
@@ -88,7 +72,8 @@ class _MoodHistoryItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final moodColor = _getMoodColor(entry.mood);
+    final tokens = SoftGlassTokens.of(context);
+    final moodColor = MoodTypeExtension.backgroundColor(entry.mood);
 
     return GestureDetector(
       onTap: onTap,
@@ -96,29 +81,32 @@ class _MoodHistoryItem extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: isDark ? AppColors.surfaceDark : Colors.white,
+          color: tokens.glassSurface,
           borderRadius: BorderRadius.circular(AppTheme.radiusXl),
-          border: Border.all(
-            color: isDark
-                ? Colors.white10
-                : Colors.black.withValues(alpha: 0.05),
-          ),
-          boxShadow: AppShadows.soft,
+          border: Border.all(color: tokens.glassBorder, width: 1.2),
+          boxShadow: [
+            BoxShadow(
+              color: tokens.glassShadow,
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
         ),
         child: Row(
           children: [
-            // Mood emoji circle
+            // Soft-Glass Mood SVG badge
             Container(
               width: 48,
               height: 48,
               decoration: BoxDecoration(
-                color: isDark ? moodColor.withValues(alpha: 0.3) : moodColor,
+                color: isDark ? moodColor.withValues(alpha: 0.28) : moodColor,
                 shape: BoxShape.circle,
               ),
               child: Center(
-                child: Text(
-                  MoodMetadata.getEmoji(entry.mood),
-                  style: const TextStyle(fontSize: 24),
+                child: SvgPicture.asset(
+                  MoodTypeExtension.svgAsset(entry.mood),
+                  width: 26,
+                  height: 26,
                 ),
               ),
             ),
@@ -134,14 +122,19 @@ class _MoodHistoryItem extends StatelessWidget {
                       Text(
                         _formatDate(entry.date, strings),
                         style: AppTypography.labelLarge.copyWith(
-                          color: isDark ? Colors.white : AppColors.textPrimary,
+                          color: isDark
+                              ? Colors.white
+                              : const Color(0xFF0F2933),
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       const Spacer(),
                       Text(
                         DateFormat('h:mm a').format(entry.date),
                         style: AppTypography.caption.copyWith(
-                          color: AppColors.textMuted,
+                          color: isDark
+                              ? Colors.white60
+                              : const Color(0xFF56707A),
                         ),
                       ),
                     ],
@@ -151,7 +144,7 @@ class _MoodHistoryItem extends StatelessWidget {
                     entry.note ??
                         MoodMetadata.getLabel(entry.mood, strings: strings),
                     style: AppTypography.bodySmall.copyWith(
-                      color: AppColors.textMuted,
+                      color: isDark ? Colors.white70 : const Color(0xFF56707A),
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -165,7 +158,7 @@ class _MoodHistoryItem extends StatelessWidget {
             Icon(
               Icons.chevron_right_rounded,
               size: 20,
-              color: isDark ? Colors.white54 : AppColors.textMuted,
+              color: isDark ? Colors.white54 : const Color(0xFF56707A),
             ),
           ],
         ),
@@ -192,7 +185,7 @@ class _EmptyState extends StatelessWidget {
             height: 80,
             decoration: BoxDecoration(
               color: isDark
-                  ? AppColors.primary.withOpacity(0.2) // Fixed withValues
+                  ? AppColors.primary.withValues(alpha: 0.2)
                   : AppColors.softBlue,
               shape: BoxShape.circle,
             ),

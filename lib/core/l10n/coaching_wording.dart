@@ -27,6 +27,8 @@ class CoachingWording {
     AppStrings.aiDisclaimer,
     AppStrings.therapistDisclaimer,
     AppStrings.mentalHealthWarning,
+    // Outgoing WhatsApp payment message must always use الأخصائي on iOS & Android.
+    AppStrings.bankTransferBookingMessage,
   };
 
   static bool isExcluded(String arabic) => _excludedArabic.contains(arabic);

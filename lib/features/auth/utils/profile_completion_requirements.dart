@@ -28,6 +28,6 @@ Set<ProfileField> missingProfileFields({
           ProfileField.phone,
           ProfileField.email,
         }
-      : ({...ProfileField.values}..remove(ProfileField.email));
+      : {...ProfileField.values};
   return requiredFields.difference(filled);
 }

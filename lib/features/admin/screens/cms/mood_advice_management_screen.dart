@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import '../../providers/admin_content_provider.dart';
 import '../../models/cms_models.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -65,12 +66,26 @@ class _MoodAdviceManagementScreenState
   }
 
   Widget _buildMoodCard(MoodType mood, MoodAdvice? advice, Color textColor) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return GlassCard(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(MoodTypeExtension.emoji(mood),
-              style: const TextStyle(fontSize: 28)),
+          Container(
+            width: 42,
+            height: 42,
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: MoodTypeExtension.backgroundColor(mood)
+                  .withValues(alpha: isDark ? 0.24 : 0.72),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: SvgPicture.asset(
+              MoodTypeExtension.svgAsset(mood),
+              width: 28,
+              height: 28,
+            ),
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -139,9 +154,19 @@ class _MoodAdviceManagementScreenState
           final borderColor = isDark ? AppColors.adminBorder : AppColors.border;
           return AlertDialog(
             backgroundColor: dialogBg,
-            title: Text(
-              '${MoodTypeExtension.emoji(mood)} ${MoodTypeExtension.label(mood)}',
-              style: TextStyle(color: primaryText),
+            title: Row(
+              children: [
+                SvgPicture.asset(
+                  MoodTypeExtension.svgAsset(mood),
+                  width: 24,
+                  height: 24,
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  MoodTypeExtension.label(mood),
+                  style: TextStyle(color: primaryText),
+                ),
+              ],
             ),
             content: SizedBox(
               width: 450,

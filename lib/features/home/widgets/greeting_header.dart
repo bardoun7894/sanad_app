@@ -1,22 +1,31 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../core/utils/file_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import '../../../core/services/sanad_sound_service.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_shadows.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../engagement/widgets/streak_badge.dart';
+import '../../gamification/models/monthly_gamification_models.dart';
+import '../../gamification/providers/monthly_gamification_provider.dart';
+import '../../gamification/widgets/badge_avatar_frame.dart';
 import '../../subscription/providers/feature_gating_provider.dart';
+import 'header_action_tiles.dart';
 
-/// Enhanced header with time-based greeting and streak indicator
+/// Enhanced header with time-based greeting, streak indicator, and labeled
+/// 3D soft-glass quick actions (Journal, Wallet, Notifications).
 class GreetingHeader extends ConsumerWidget {
   final String userName;
   final String? avatarUrl;
   final int notificationCount;
   final VoidCallback? onNotificationTap;
   final VoidCallback? onJournalTap;
+  final VoidCallback? onWalletTap;
+  final GlobalKey? walletIconKey;
+  final VoidCallback? onReelsTap;
   final VoidCallback? onAvatarTap;
   final bool isPremium;
   final SubscriptionTier subscriptionTier;
@@ -28,6 +37,9 @@ class GreetingHeader extends ConsumerWidget {
     this.notificationCount = 0,
     this.onNotificationTap,
     this.onJournalTap,
+    this.onWalletTap,
+    this.walletIconKey,
+    this.onReelsTap,
     this.onAvatarTap,
     this.isPremium = false,
     this.subscriptionTier = SubscriptionTier.free,
@@ -50,16 +62,18 @@ class GreetingHeader extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final s = ref.watch(stringsProvider);
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
     final greeting = _getTimeBasedGreeting(s);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppTheme.spacingXl,
-        0,
+        2,
         AppTheme.spacingXl,
         AppTheme.spacingLg,
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           // Avatar and greeting
           Expanded(
@@ -73,20 +87,23 @@ class GreetingHeader extends ConsumerWidget {
                     isPremium: isPremium,
                     subscriptionTier: subscriptionTier,
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
-                            Text(
-                              greeting,
-                              style: AppTypography.caption.copyWith(
-                                color: AppColors.textMuted,
+                            Flexible(
+                              child: Text(
+                                greeting,
+                                style: AppTypography.caption.copyWith(
+                                  color: AppColors.textMuted,
+                                ),
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 6),
                             const StreakIndicator(),
                           ],
                         ),
@@ -108,60 +125,57 @@ class GreetingHeader extends ConsumerWidget {
             ),
           ),
 
-          const SizedBox(width: 12),
+          const SizedBox(width: 6),
 
-          // Journal ("مذكرتي") button — left of the bell
-          _CircleIconButton(
-            icon: Icons.sticky_note_2_sharp,
-            onTap: onJournalTap,
+          // Optional Sanad Reels quick action (when explicitly provided)
+          if (onReelsTap != null) ...[
+            HeaderActionTile(
+              svgAsset: 'assets/icons/soft_glass/header_reels.svg',
+              label: isAr ? 'ريلز' : 'Reels',
+              tooltip: isAr ? 'سند ريلز' : 'Sanad Reels',
+              glowColor: const Color(0xFF0D9488),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                ref.read(sanadSoundServiceProvider).play(SanadSoundCue.tap);
+                onReelsTap!();
+              },
+            ),
+            const SizedBox(width: 6),
+          ],
+
+          // Journal ("مذكرتي") — 3D spiral notepad + blue pen
+          HeaderActionTile(
+            svgAsset: 'assets/icons/soft_glass/header_journal.svg',
+            label: isAr ? 'مذكرتي' : 'Journal',
+            tooltip: isAr ? 'مذكرتي' : 'My Journal',
+            glowColor: const Color(0xFF8B5CF6),
+            onTap: onJournalTap == null
+                ? null
+                : () {
+                    HapticFeedback.selectionClick();
+                    ref.read(sanadSoundServiceProvider).play(SanadSoundCue.tap);
+                    onJournalTap!();
+                  },
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
 
-          // Notification button
-          _NotificationButton(
+          // Wallet ("المحفظة") — 3D blue wallet with gold star coins beside Journal
+          if (onWalletTap != null) ...[
+            HeaderWalletActionTile(
+              isArabic: isAr,
+              onTap: onWalletTap,
+              walletIconKey: walletIconKey,
+            ),
+            const SizedBox(width: 6),
+          ],
+
+          // Notifications ("الإشعارات") — 3D golden bell with red unread badge
+          HeaderNotificationActionTile(
             count: notificationCount,
+            isArabic: isAr,
             onTap: onNotificationTap,
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Reusable circular white icon button matching [_NotificationButton]'s shell
-/// (no badge). Used for the journal entry point in the header.
-class _CircleIconButton extends StatelessWidget {
-  final IconData icon;
-  final VoidCallback? onTap;
-
-  const _CircleIconButton({required this.icon, this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
-          shape: BoxShape.circle,
-          boxShadow: AppShadows.soft,
-          border: Border.all(
-            color: isDark
-                ? Colors.white10
-                : Colors.black.withValues(alpha: 0.05),
-          ),
-        ),
-        child: Center(
-          child: Icon(
-            icon,
-            size: 24,
-            color: isDark ? AppColors.textMuted : AppColors.textSecondary,
-          ),
-        ),
       ),
     );
   }
@@ -218,10 +232,30 @@ class _Avatar extends ConsumerWidget {
         ? AppColors.backgroundDark
         : AppColors.backgroundLight;
 
+    final equippedBadge = ref.watch(
+      monthlyGamificationProvider.select((s) => s.summary.equippedBadgeTier),
+    );
     // Ring color: tier color for paid, subtle gray for free
     final ringColor = isPaidTier
         ? badgeConfig.ringColor
         : (isDark ? const Color(0xFF475569) : const Color(0xFFCBD5E1));
+
+    final innerAvatar = Container(
+      width: _kAvatarInner,
+      height: _kAvatarInner,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: ClipOval(child: _buildAvatarImage(initial, isDark)),
+    );
 
     return SizedBox(
       width: 62,
@@ -230,39 +264,27 @@ class _Avatar extends ConsumerWidget {
         clipBehavior: Clip.none,
         alignment: Alignment.topCenter,
         children: [
-          // Outer decorative ring
-          Container(
-            width: _kAvatarOuter,
-            height: _kAvatarOuter,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: ringColor.withValues(alpha: isPaidTier ? 0.7 : 0.4),
-                width: _kRingThickness,
-              ),
-            ),
-            child: Center(
-              // Inner avatar with gap
-              child: Container(
-                width: _kAvatarInner,
-                height: _kAvatarInner,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: isDark
-                      ? const Color(0xFF1E293B)
-                      : const Color(0xFFE2E8F0),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.08),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
+          if (equippedBadge != MonthlyBadgeTier.none)
+            BadgeAvatarFrame(
+              tier: equippedBadge,
+              size: _kAvatarInner,
+              showClasp: true,
+              child: innerAvatar,
+            )
+          else
+            // Outer decorative ring
+            Container(
+              width: _kAvatarOuter,
+              height: _kAvatarOuter,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: ringColor.withValues(alpha: isPaidTier ? 0.7 : 0.4),
+                  width: _kRingThickness,
                 ),
-                child: ClipOval(child: _buildAvatarImage(initial, isDark)),
               ),
+              child: Center(child: innerAvatar),
             ),
-          ),
 
           // Subscription badge pill
           Positioned(
@@ -439,76 +461,6 @@ class _InitialAvatar extends StatelessWidget {
             fontSize: 20,
             fontWeight: FontWeight.w700,
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _NotificationButton extends StatelessWidget {
-  final int count;
-  final VoidCallback? onTap;
-
-  const _NotificationButton({required this.count, this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
-          shape: BoxShape.circle,
-          boxShadow: AppShadows.soft,
-          border: Border.all(
-            color: isDark
-                ? Colors.white10
-                : Colors.black.withValues(alpha: 0.05),
-          ),
-        ),
-        child: Stack(
-          children: [
-            Center(
-              child: Icon(
-                Icons.notifications_outlined,
-                size: 24,
-                color: isDark ? AppColors.textMuted : AppColors.textSecondary,
-              ),
-            ),
-            if (count > 0)
-              Positioned(
-                top: 8,
-                right: 8,
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  constraints: const BoxConstraints(
-                    minWidth: 16,
-                    minHeight: 16,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.error,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: isDark ? AppColors.backgroundDark : Colors.white,
-                      width: 1.5,
-                    ),
-                  ),
-                  child: Text(
-                    count > 99 ? '99+' : '$count',
-                    style: const TextStyle(
-                      fontSize: 8,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
-          ],
         ),
       ),
     );

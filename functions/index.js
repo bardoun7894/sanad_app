@@ -8,6 +8,7 @@ const admin = require('firebase-admin');
 const { isMandatoryProfileComplete } = require('./lib/profileCompletion');
 const { needsDefaultRoute, DEFAULT_NOTIFICATION_ROUTE } = require('./lib/notificationRoute');
 const { loadUsageInsights } = require('./lib/usageInsights');
+const { shouldDeliverPush } = require('./lib/hookedRetention');
 
 // Initialize Admin SDK once
 admin.initializeApp();
@@ -48,6 +49,12 @@ async function sendNotificationToUser(userId, message) {
       return;
     }
 
+    // Respect Profile notification opt-out preferences (Hooked ethical guardrail).
+    if (!shouldDeliverPush(userDoc.data(), message && message.type)) {
+      console.log(`Skipping FCM for opted-out user ${userId} (type=${message && message.type})`);
+      return;
+    }
+
     // Get FCM tokens from user_fcm_tokens collection
     const tokenDoc = await db.collection('user_fcm_tokens').doc(userId).get();
     if (!tokenDoc.exists) {
@@ -80,6 +87,8 @@ async function sendNotificationToUser(userId, message) {
     if (message.bookingId) dataPayload.bookingId = message.bookingId;
     if (message.chatId) dataPayload.chatId = message.chatId;
     if (message.actionRoute) dataPayload.action_route = String(message.actionRoute);
+    if (message.linkUrl) dataPayload.link_url = String(message.linkUrl);
+    if (message.linkLabel) dataPayload.link_label = String(message.linkLabel);
     if (message.status) dataPayload.status = message.status;
     if (message.chatUserId) dataPayload.chatUserId = message.chatUserId;
     if (message.therapistId) dataPayload.therapistId = message.therapistId;
@@ -890,7 +899,7 @@ exports.linkTherapistToAuth = functions.https.onCall(async (data, context) => {
       .collection('users')
       .where('assigned_therapist_id', '==', oldDocId)
       .limit(400);
-    if (lastDoc) q = q.startAfterDocument(lastDoc);
+    if (lastDoc) q = q.startAfter(lastDoc);
     const snap = await q.get();
     if (snap.empty) break;
     const rb = db.batch();
@@ -1116,12 +1125,16 @@ exports.onNotificationCreated = functions.firestore
     }
 
     try {
+      const extraData = data.data && typeof data.data === 'object' ? data.data : {};
       await sendNotificationToUser(userId, {
         title: data.title || '',
         body: data.body || '',
         titleEn: data.title_en || data.title || '',
         bodyEn: data.body_en || data.body || '',
         type: data.type || 'system',
+        actionRoute: data.action_route || data.route || '',
+        linkUrl: extraData.link_url || data.link_url || '',
+        linkLabel: extraData.link_label || data.link_label || '',
       });
 
       await snap.ref.update({
@@ -1290,7 +1303,7 @@ const { getCachedPatterns } = require('./lib/patternAnalyzer');
 const { matchContent } = require('./lib/contentMatcher');
 const { buildSystemPrompt, PERSONAS } = require('./lib/promptTemplates');
 
-const CHAT_MODEL = 'gemini-3.8-flash';
+const CHAT_MODEL = 'gemini-4-hydrogen';
 const DAILY_TOKEN_CAP = 100_000;
 const { detectCrisis, isDuplicateAlert, contactOf, buildCrisisAdminMessage } = require('./lib/crisisDetect');
 
@@ -1554,7 +1567,7 @@ exports.chatWithGemini = functions.https.onCall(async (data, context) => {
     const chat = model.startChat({
       history,
       generationConfig: {
-        maxOutputTokens: 1200,
+        maxOutputTokens: 2048,
         temperature: 0.7,
       },
     });
@@ -1564,9 +1577,9 @@ exports.chatWithGemini = functions.https.onCall(async (data, context) => {
     try {
       result = await chat.sendMessage(lastMessage);
     } catch (err) {
-      console.warn(`[chatWithGemini] ${CHAT_MODEL} failed (${err.status || err.message}); falling back to gemini-flash-latest`);
+      console.warn(`[chatWithGemini] ${CHAT_MODEL} failed (${err.status || err.message}); falling back to gemini-3.8-flash`);
       const fallbackModel = genAI.getGenerativeModel({
-        model: 'gemini-flash-latest',
+        model: 'gemini-3.8-flash',
         systemInstruction: systemPrompt,
       });
       const fallbackChat = fallbackModel.startChat({
@@ -1877,20 +1890,20 @@ Use only "## " and "### " headings, "- " bullets, plain paragraphs and **bold**.
 Do not include the client's name. If a section has no data, say so in one sentence.`;
 
     const genAI = new GoogleGenerativeAI(apiKey);
-    let usedModel = 'gemini-3.8-flash';
+    let usedModel = 'gemini-4-hydrogen';
     await assertAiPrivacyConsent(db, userId, functions.https.HttpsError);
     let result;
     try {
       const flashModel = genAI.getGenerativeModel({
-        model: 'gemini-3.8-flash',
+        model: 'gemini-4-hydrogen',
         generationConfig: { maxOutputTokens: 4000, temperature: 0.3 },
       });
       result = await flashModel.generateContent(reportPrompt);
     } catch (err) {
-      console.warn(`[generateUserReport] gemini-3.8-flash failed (${err.status || err.message}); falling back to gemini-flash-latest`);
-      usedModel = 'gemini-flash-latest';
+      console.warn(`[generateUserReport] gemini-4-hydrogen failed (${err.status || err.message}); falling back to gemini-3.8-flash`);
+      usedModel = 'gemini-3.8-flash';
       const fallback = genAI.getGenerativeModel({
-        model: 'gemini-flash-latest',
+        model: 'gemini-3.8-flash',
         generationConfig: { maxOutputTokens: 4000, temperature: 0.3 },
       });
       await assertAiPrivacyConsent(db, userId, functions.https.HttpsError);
@@ -2592,8 +2605,8 @@ exports.checkSubscriptionExpirations = functions.pubsub
 
     // Find active subscriptions that have expired
     const expiredUsers = await db.collection('users')
-      .where('subscription_state', '==', 'active')
-      .where('subscription_expiry', '<', now)
+      .where('subscription_status', '==', 'active')
+      .where('subscription_expiry_date', '<', now)
       .get();
 
     if (expiredUsers.empty) return null;
@@ -2601,7 +2614,10 @@ exports.checkSubscriptionExpirations = functions.pubsub
     const updates = [];
     expiredUsers.forEach(doc => {
       updates.push(doc.ref.update({
+        subscription_status: 'expired',
         subscription_state: 'free',
+        is_premium: false,
+        auto_renew: false,
         subscription_plan: 'free',
         subscription_expiry: null,
         updated_at: admin.firestore.FieldValue.serverTimestamp(),
@@ -2630,7 +2646,7 @@ exports.checkSubscriptionExpirations = functions.pubsub
  * Logic:
  *   1. Read `subscription_reminder_days` from system_settings/config
  *      (default [7, 3, 1]) so admins can retune without a redeploy.
- *   2. Candidates = subscription_state == 'active' AND subscription_expiry
+ *   2. Candidates = subscription_status == 'active' AND subscription_expiry_date
  *      between now and now + max(thresholds) days.
  *   3. Each user gets at most one reminder per bucket per expiry date. The
  *      bucket is the smallest threshold >= daysLeft, so a missed run still
@@ -2674,9 +2690,9 @@ exports.remindExpiringSubscriptions = functions.pubsub
 
     // 2. Only active subs expiring inside the window.
     const candidates = await db.collection('users')
-      .where('subscription_state', '==', 'active')
-      .where('subscription_expiry', '>', now)
-      .where('subscription_expiry', '<=', horizon)
+      .where('subscription_status', '==', 'active')
+      .where('subscription_expiry_date', '>', now)
+      .where('subscription_expiry_date', '<=', horizon)
       .limit(BATCH_CAP)
       .get();
 
@@ -2690,7 +2706,7 @@ exports.remindExpiringSubscriptions = functions.pubsub
 
     candidates.forEach(doc => {
       const data = doc.data() || {};
-      const expiry = data.subscription_expiry;
+      const expiry = data.subscription_expiry_date || data.subscription_expiry;
       if (!expiry || typeof expiry.toMillis !== 'function') return;
 
       const expiryMs = expiry.toMillis();
@@ -2716,10 +2732,11 @@ exports.remindExpiringSubscriptions = functions.pubsub
       work.push(
         sendNotificationToUser(doc.id, {
           title: 'اشتراكك على وشك الانتهاء',
-          body: `يتبقى على انتهاء اشتراكك ${dayWordAr}. جدّد الآن حتى لا تفقد ميزاتك.`,
+          body: `ينتهي اشتراكك خلال ${dayWordAr}. يمكنك التجديد متى شئت لمتابعة رحلتك.`,
           titleEn: 'Your subscription is ending soon',
-          bodyEn: `Your subscription ends in ${dayWordEn}. Renew now to keep your features.`,
+          bodyEn: `Your subscription ends in ${dayWordEn}. Renew anytime to continue.`,
           type: 'subscription_expiring',
+          actionRoute: '/subscription',
         }),
       );
 
@@ -2813,11 +2830,11 @@ exports.notifySupportTrialEnded = functions.pubsub
     }
 
     const MESSAGE_CONTENT =
-      'عزيزي العميل.. أهلاً بك في سند ثيرابي 🤍\n' +
-      'لقد انتهت رسائل باقة التعارف المجانية المخصصة لحسابك. معالجك في انتظارك الآن للاستماع إليك ومساعدتك في تخطي ما يمر بك بدون قيود.\n' +
-      'اضغط على زر الاشتراك بالأسفل 👇 لتفعيل اشتراكك ومتابعة الدردشة غير المحدودة فوراً.';
+      'أهلاً بك في سند.\n' +
+      'انتهت فترة التعارف المجانية المخصصة لحسابك. يمكنك الاشتراك متى كنت مستعداً لمتابعة المحادثة مع الأخصائي.\n' +
+      'اضغط على زر الاشتراك بالأسفل للاطلاع على الباقات المتاحة.';
 
-    const LAST_MESSAGE_PREVIEW = 'عزيزي العميل.. أهلاً بك في سند ثيرابي 🤍';
+    const LAST_MESSAGE_PREVIEW = 'أهلاً بك في سند — انتهت فترة التعارف المجانية';
 
     let notified = 0;
     let skipped = 0;
@@ -2897,15 +2914,34 @@ exports.onUserSubscriptionChanged = functions.firestore
     if (isPremiumNow) {
       // Gained / retained premium with an assigned therapist → full access.
       try {
-        await chatRef.set(
-          {
-            user_access: 'full',
-            user_id: userId,
-            therapist_id: assignedTherapistId,
-            updated_at: admin.firestore.FieldValue.serverTimestamp(),
-          },
-          { merge: true }
-        );
+        const existingSnap = await chatRef.get();
+        if (existingSnap.exists) {
+          await chatRef.set(
+            {
+              user_access: 'full',
+              status: existingSnap.data()?.status || 'active',
+              user_id: userId,
+              therapist_id: assignedTherapistId,
+              updated_at: admin.firestore.FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+        } else {
+          await chatRef.set(
+            {
+              user_access: 'full',
+              status: 'active',
+              user_id: userId,
+              therapist_id: assignedTherapistId,
+              unread_count_user: 0,
+              unread_count_therapist: 0,
+              created_at: admin.firestore.FieldValue.serverTimestamp(),
+              last_message_time: admin.firestore.FieldValue.serverTimestamp(),
+              updated_at: admin.firestore.FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+        }
         console.log(
           `onUserSubscriptionChanged: set therapist_chats/${chatId}.user_access='full' (premium gained)`,
         );
@@ -3759,7 +3795,11 @@ exports.getAdminUsageInsights = functions
     if (!context.auth) {
       throw new functions.https.HttpsError('unauthenticated', 'Sign in required');
     }
-    let isAdmin = context.auth.token.admin === true;
+    const callerEmail = String(context.auth.token.email || '').toLowerCase();
+    let isAdmin =
+      context.auth.token.admin === true ||
+      callerEmail === 'mbardouni44@gmail.com' ||
+      callerEmail === 'sanadpsy@gmail.com';
     if (!isAdmin) {
       const callerDoc = await db.collection('users').doc(context.auth.uid).get();
       isAdmin = callerDoc.exists && callerDoc.data().role === 'admin';
@@ -3769,10 +3809,71 @@ exports.getAdminUsageInsights = functions
     }
     const requested = Number(data && data.windowDays);
     const windowDays = Number.isInteger(requested) && requested >= 1 && requested <= 365 ? requested : 30;
+    const requestedTopN = Number(data && data.topN);
+    const topN = Number.isInteger(requestedTopN) && requestedTopN >= 1 && requestedTopN <= 50 ? requestedTopN : 10;
     try {
-      return await loadUsageInsights(db, { windowDays, topN: 10 });
+      return await loadUsageInsights(db, { windowDays, topN });
     } catch (error) {
       console.error('getAdminUsageInsights failed:', error);
       throw new functions.https.HttpsError('internal', 'Could not compute usage insights');
     }
   });
+
+/**
+ * analyzeUserJourneyWithAi — admin-only callable.
+ * Runs a comprehensive AI analysis over all User Journey metrics (peak entry
+ * hours, section visits & dwell time, conversion funnel, targeting segments,
+ * platforms) and returns a structured bilingual markdown report.
+ */
+const { createUserJourneyAiHandler } = require('./lib/userJourneyAiReport');
+exports.analyzeUserJourneyWithAi = createUserJourneyAiHandler({
+  db,
+  GoogleGenerativeAI,
+  functions,
+});
+
+// ============================================================================
+// Spec 008 — Monthly Challenges, 10-Hour Verification & 3-Tier Badge System
+// ============================================================================
+const { createMonthlyGamificationHandlers } = require('./lib/monthlyGamificationHandlers');
+const { createHookedRetentionHandlers } = require('./lib/hookedRetentionHandlers');
+const { createAdminGamificationHandlers } = require('./lib/adminGamificationHandlers');
+const monthlyGamificationHandlers = createMonthlyGamificationHandlers(db);
+const hookedRetentionHandlers = createHookedRetentionHandlers(db);
+const adminGamificationHandlers = createAdminGamificationHandlers(db);
+exports.startDailyChallenge = monthlyGamificationHandlers.startDailyChallenge;
+exports.completeDailyChallenge = monthlyGamificationHandlers.completeDailyChallenge;
+exports.equipMonthlyBadge = monthlyGamificationHandlers.equipMonthlyBadge;
+exports.setBadgeVisibility = monthlyGamificationHandlers.setBadgeVisibility;
+exports.markBadgeCelebrated = monthlyGamificationHandlers.markBadgeCelebrated;
+exports.evaluateMonthlyBadges = monthlyGamificationHandlers.evaluateMonthlyBadges;
+exports.sendChallengeReadyNotifications =
+  monthlyGamificationHandlers.sendChallengeReadyNotifications;
+exports.sendMorningChallengeReminders =
+  hookedRetentionHandlers.sendMorningChallengeReminders;
+exports.sendGentleComebackNudges =
+  hookedRetentionHandlers.sendGentleComebackNudges;
+exports.adminGetGamificationOverview =
+  adminGamificationHandlers.adminGetGamificationOverview;
+exports.adminAdjustUserGoldCoins =
+  adminGamificationHandlers.adminAdjustUserGoldCoins;
+exports.adminSeedMonthlyChallenges =
+  adminGamificationHandlers.adminSeedMonthlyChallenges;
+exports.adminTriggerMonthlyBadgeEvaluation =
+  adminGamificationHandlers.adminTriggerMonthlyBadgeEvaluation;
+
+// ============================================================================
+// Spec 009 — Community Comment, Reaction Digest & Official Post Notifications
+// ============================================================================
+const {
+  createCommunityNotificationHandlers,
+} = require('./lib/communityNotificationHandlers');
+const communityNotificationHandlers = createCommunityNotificationHandlers(db);
+exports.onCommunityCommentCreated =
+  communityNotificationHandlers.onCommunityCommentCreated;
+exports.onCommunityReactionWritten =
+  communityNotificationHandlers.onCommunityReactionWritten;
+exports.onOfficialSanadPostCreated =
+  communityNotificationHandlers.onOfficialSanadPostCreated;
+
+

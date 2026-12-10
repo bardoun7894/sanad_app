@@ -27,7 +27,14 @@ import 'providers/profile_provider.dart';
 import '../../core/providers/system_settings_provider.dart';
 import 'widgets/profile_widgets.dart';
 import '../home/widgets/profile_progress_card.dart';
+import '../gamification/providers/monthly_gamification_provider.dart';
+import '../gamification/widgets/profile_badges_entry_card.dart';
 import '../../core/services/app_version_gate.dart';
+import '../../core/services/sanad_sound_service.dart';
+import '../../core/theme/soft_glass_tokens.dart';
+import '../../core/widgets/sanad_glass_background.dart';
+import '../journal/providers/journal_lock_provider.dart';
+import '../journal/providers/journal_provider.dart';
 import '../therapist_chat/providers/therapist_chat_access_provider.dart';
 
 class ProfileScreen extends ConsumerWidget {
@@ -44,7 +51,7 @@ class ProfileScreen extends ConsumerWidget {
       builder: (context) => _EditProfileSheet(
         user: state.user!,
         onSave: (name, email, phone, avatarUrl) {
-          ref
+          return ref
               .read(profileProvider.notifier)
               .updateProfile(
                 name: name,
@@ -330,9 +337,9 @@ class ProfileScreen extends ConsumerWidget {
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) {
+        bool isLoggingOut = false;
         return StatefulBuilder(
           builder: (ctx, setState) {
-            bool isLoggingOut = false;
 
             return AlertDialog(
               backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
@@ -459,6 +466,11 @@ class ProfileScreen extends ConsumerWidget {
                   region: 'us-central1',
                 ).httpsCallable('deleteAccount');
                 await callable.call();
+                // Wipe device-only encrypted journal & PIN lock (Spec 006 FR-012).
+                try {
+                  await ref.read(journalProvider.notifier).clearAll();
+                  await ref.read(journalLockProvider.notifier).disableLock();
+                } catch (_) {}
                 // Sign out locally so the router redirects to login.
                 await ref.read(signOutAndCleanupProvider)();
                 if (dialogContext.mounted) Navigator.of(dialogContext).pop();
@@ -612,12 +624,13 @@ class ProfileScreen extends ConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final s = ref.watch(stringsProvider);
 
+    final tokens = SoftGlassTokens.of(context);
     if (state.user == null) {
       return Scaffold(
-        backgroundColor: isDark
-            ? AppColors.backgroundDark
-            : AppColors.backgroundLight,
-        body: const Center(child: CircularProgressIndicator()),
+        backgroundColor: tokens.canvasBase,
+        body: const SanadGlassBackground(
+          child: Center(child: CircularProgressIndicator()),
+        ),
       );
     }
 
@@ -626,29 +639,31 @@ class ProfileScreen extends ConsumerWidget {
     final stats = state.stats;
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.backgroundDark
-          : AppColors.backgroundLight,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(
-            AppTheme.spacingXl,
-            0,
-            AppTheme.spacingXl,
-            AppTheme.spacingXl,
-          ), // Remove top padding to prevent overflow
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header title
-              Text(
-                s.profile,
-                style: AppTypography.headingLarge.copyWith(
-                  color: isDark ? Colors.white : AppColors.textPrimary,
+      backgroundColor: tokens.canvasBase,
+      body: SanadGlassBackground(
+        child: SafeArea(
+          child: SingleChildScrollView(
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(
+              AppTheme.spacingXl,
+              12,
+              AppTheme.spacingXl,
+              110,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Centered Soft-Glass Header title (PDF Page 7)
+                Center(
+                  child: Text(
+                    s.profile,
+                    style: AppTypography.headingLarge.copyWith(
+                      color: isDark ? Colors.white : const Color(0xFF0F2933),
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 24),
+                const SizedBox(height: 20),
 
               // Profile header card
               ProfileHeader(
@@ -699,11 +714,15 @@ class ProfileScreen extends ConsumerWidget {
                 },
               ),
 
+              // Challenges & Badge Cabinet entry card
+              const ProfileBadgesEntryCard(),
+              const SizedBox(height: 12),
+
               // Stats card
               StatsCard(
                 sessions: stats.totalSessions,
                 moodEntries: stats.moodEntriesCount,
-                streakDays: stats.streakDays,
+                streakDays: ref.watch(unifiedStreakCountProvider),
                 communityPosts: stats.communityPosts,
               ),
               const SizedBox(height: 24),
@@ -745,6 +764,24 @@ class ProfileScreen extends ConsumerWidget {
                       ref
                           .read(profileProvider.notifier)
                           .toggleMoodReminders(value);
+                    },
+                  ),
+                  SettingsToggleItem(
+                    icon: Icons.graphic_eq_rounded,
+                    iconColor: AppColors.primary,
+                    title: ref.watch(languageProvider).language ==
+                            AppLanguage.arabic
+                        ? 'الأصوات الهادئة'
+                        : 'Quiet Acoustics',
+                    subtitle: ref.watch(languageProvider).language ==
+                            AppLanguage.arabic
+                        ? 'أصوات لمس ناعمة ومهدئة للتفاعل'
+                        : 'Gentle ambient audio cues on interactions',
+                    value: ref.watch(quietAcousticsEnabledProvider),
+                    onChanged: (value) {
+                      ref
+                          .read(quietAcousticsEnabledProvider.notifier)
+                          .toggle(value);
                     },
                     showDivider: false,
                   ),
@@ -964,7 +1001,8 @@ class ProfileScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 24),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -991,7 +1029,12 @@ String _localizedStatus(SubscriptionState state, S s) {
 
 class _EditProfileSheet extends StatefulWidget {
   final dynamic user;
-  final Function(String name, String email, String? phone, String? avatarUrl)
+  final Future<bool> Function(
+    String name,
+    String email,
+    String? phone,
+    String? avatarUrl,
+  )
   onSave;
 
   const _EditProfileSheet({required this.user, required this.onSave});
@@ -1005,6 +1048,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
   late TextEditingController _emailController;
   late TextEditingController _phoneController;
   String? _selectedAvatarUrl;
+  bool _isSaving = false;
 
   static final List<String> _avatarPaths = List.generate(
     64,
@@ -1103,7 +1147,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
                                     ? AppColors.surfaceDark
                                     : AppColors.surfaceLight,
                                 border: Border.all(
-                                  color: AppColors.primary.withOpacity(0.5),
+                                  color: AppColors.primary.withValues(alpha: 0.5),
                                   width: 2,
                                 ),
                                 boxShadow: AppShadows.soft,
@@ -1188,7 +1232,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
                                       ? [
                                           BoxShadow(
                                             color: AppColors.primary
-                                                .withOpacity(0.3),
+                                                .withValues(alpha: 0.3),
                                             blurRadius: 8,
                                             offset: const Offset(0, 4),
                                           ),
@@ -1254,17 +1298,32 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
                 SanadButton(
                   text: s.saveChanges,
                   icon: Icons.check_rounded,
-                  onPressed: () {
-                    widget.onSave(
-                      _nameController.text,
-                      _emailController.text,
-                      _phoneController.text.isNotEmpty
-                          ? _phoneController.text
-                          : null,
-                      _selectedAvatarUrl,
-                    );
-                    Navigator.pop(context);
-                  },
+                  isLoading: _isSaving,
+                  onPressed: _isSaving
+                      ? null
+                      : () async {
+                          setState(() => _isSaving = true);
+                          final ok = await widget.onSave(
+                            _nameController.text.trim(),
+                            _emailController.text.trim(),
+                            _phoneController.text.trim().isNotEmpty
+                                ? _phoneController.text.trim()
+                                : null,
+                            _selectedAvatarUrl,
+                          );
+                          if (!mounted) return;
+                          setState(() => _isSaving = false);
+                          if (ok) {
+                            Navigator.pop(context);
+                          } else {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(s.errorOccurred),
+                                backgroundColor: AppColors.error,
+                              ),
+                            );
+                          }
+                        },
                   isFullWidth: true,
                   size: SanadButtonSize.large,
                 ),

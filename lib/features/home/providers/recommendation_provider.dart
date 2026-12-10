@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/providers/system_settings_provider.dart';
 import '../../content/models/content_models.dart';
 import '../../content/providers/content_provider.dart';
-import '../../content/providers/youtube_provider.dart';
 
 /// Fallback rotation interval used before the admin setting has loaded.
 const Duration _kDefaultRotationInterval = Duration(minutes: 10);
@@ -29,7 +28,7 @@ final rotationIntervalProvider = Provider<Duration>((ref) {
 ///
 /// This is a stream rather than a plain value because a `Provider` would only
 /// be re-read when something else rebuilt it: the row would sit on the same
-/// four cards until the user restarted the app. The stream fires exactly on
+/// cards until the user restarted the app. The stream fires exactly on
 /// each window boundary, so the row re-draws on its own while the app is open.
 /// Changing the interval from the dashboard rebuilds this provider, so a new
 /// cadence takes effect without an app restart.
@@ -50,8 +49,8 @@ final _rotationSeedProvider = StreamProvider<int>((ref) async* {
   }
 });
 
-/// How many cards the "اخترنا لك" row shows — one per content type.
-const int _kRecommendationSlots = 4;
+/// How many cards the "اخترنا لك" row shows — one article + one exercise.
+const int _kRecommendationSlots = 2;
 
 /// Per-type ceiling on how much of each pool enters the back-fill draw, so one
 /// big pool (40 articles) can't drown out the smaller ones.
@@ -59,36 +58,29 @@ const int _kPerPoolCeiling = 15;
 
 /// Provider for the rotating "اخترنا لك" recommendations.
 ///
-/// Picks ONE random article + ONE random exercise + ONE random podcast + ONE
-/// random video, so the row always shows a balanced mix of every format
-/// instead of several items of the same kind — the pre-1.0.18 behaviour the
-/// owner asked to have back on 2026-08-07, plus exercises as a fourth card.
+/// Picks ONE random article + ONE random exercise (Podcast and Sanad Tube have
+/// their own dedicated rails below Sanad Reels).
 ///
-/// A dead pool (YouTube unreachable) costs the row that format, never a card:
-/// the empty slot is back-filled from the pools that did load, so the section
-/// can't collapse to a single card the way it did in 1.0.18.
+/// A dead pool costs the row that format, never a card: the empty slot is
+/// back-filled from the remaining loaded pool.
 ///
-/// Re-drawn every [_kRotationInterval] (10 minutes) and whenever the CMS
+/// Re-drawn every [rotationIntervalProvider] window and whenever the CMS
 /// updates. The pools come from cached providers, so a rotation re-picks from
-/// lists already in memory rather than re-reading Firestore or YouTube.
+/// lists already in memory rather than re-reading Firestore.
 final moodBasedRecommendationsProvider = FutureProvider<List<ContentItem>>((
   ref,
 ) async {
   ref.watch(contentRevisionProvider);
   // Fall back to the current window if the first tick hasn't landed yet, so
-  // the row renders immediately on a cold start instead of waiting 10 minutes.
+  // the row renders immediately on a cold start instead of waiting a window.
   final seed = ref.watch(_rotationSeedProvider).valueOrNull ??
       _windowFor(DateTime.now(), ref.watch(rotationIntervalProvider));
 
   // Subscribe to every pool BEFORE the first await — `ref.watch` after an
-  // await point is unsupported in Riverpod 2.x, and this also lets the four
-  // fetches run in parallel instead of one after the other. These are the
-  // same provider instances the blog / exercises / Sanad Tube / Sanad
-  // Podcast screens use, so the lists come from cache, not extra reads.
+  // await point is unsupported in Riverpod 2.x, and this lets both fetches
+  // run in parallel from cached providers.
   final articlesFuture = ref.watch(blogProvider.future);
   final exercisesFuture = ref.watch(exercisesProvider.future);
-  final podcastFuture = ref.watch(sanadPodcastProvider.future);
-  final tubeFuture = ref.watch(sanadTubeProvider.future);
 
   Future<List<ContentItem>> guard(
     String label,
@@ -105,24 +97,20 @@ final moodBasedRecommendationsProvider = FutureProvider<List<ContentItem>>((
     }
   }
 
-  // Four independent pools: articles, exercises, podcasts, videos.
-  // Sanad Tube (video) and Sanad Podcast are distinct playlists, so the
-  // video and podcast picks never collide.
+  // Two independent pools: articles and exercises.
   final pools = await Future.wait([
     guard('article', articlesFuture),
     guard('exercise', exercisesFuture),
-    guard('podcast', podcastFuture),
-    guard('video', tubeFuture),
   ]);
 
   return pickRecommendations(pools, seed);
 });
 
-/// Takes one random item from each pool, in pool order (article, exercise,
-/// podcast, video), so every format that loaded gets a card. Any slot left
-/// over — because a pool came back empty — is back-filled from the pools that
-/// did load, capped at [_kPerPoolCeiling] each so the largest one can't
-/// dominate. Pure and deterministic for a given [seed] — unit tested.
+/// Takes one random item from each pool, in pool order (article, exercise),
+/// so every format that loaded gets a card. Any slot left over — because a
+/// pool came back empty — is back-filled from the pools that did load, capped
+/// at [_kPerPoolCeiling] each so the largest one can't dominate. Pure and
+/// deterministic for a given [seed] — unit tested.
 @visibleForTesting
 List<ContentItem> pickRecommendations(
   List<List<ContentItem>> pools,

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
+  <defs>
+    <radialGradient id="anxiousBg" cx="35%" cy="28%" r="72%">
+      <stop offset="0%" stop-color="#FED7AA"/>
+      <stop offset="55%" stop-color="#FB923C"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </radialGradient>
+  </defs>
+  <circle cx="20" cy="20" r="18" fill="url(#anxiousBg)" stroke="#C2410C" stroke-width="1.6"/>
+  <ellipse cx="14.5" cy="11.5" rx="6.2" ry="3" fill="#FFFFFF" fill-opacity="0.34" transform="rotate(-18 14.5 11.5)"/>
+  <path d="M11.2 14.5L16 12.6" stroke="#7C2D12" stroke-width="2.3" stroke-linecap="round"/>
+  <path d="M28.8 14.5L24 12.6" stroke="#7C2D12" stroke-width="2.3" stroke-linecap="round"/>
+  <circle cx="14.5" cy="18.2" r="2.1" fill="#7C2D12"/>
+  <circle cx="25.5" cy="18.2" r="2.1" fill="#7C2D12"/>
+  <circle cx="13.9" cy="17.5" r="0.7" fill="#FFFFFF"/>
+  <circle cx="24.9" cy="17.5" r="0.7" fill="#FFFFFF"/>
+  <path d="M12.5 26.2C14.2 24.3 15.8 24.3 17.2 26C18.6 27.6 20 27.6 21.4 26C22.8 24.3 24.5 24.3 27.5 26.2" stroke="#7C2D12" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M31.5 11.2C31.5 11.2 33.8 14.3 33.8 15.9C33.8 17.2 32.8 18.2 31.5 18.2C30.2 18.2 29.2 17.2 29.2 15.9C29.2 14.3 31.5 11.2 31.5 11.2Z" fill="#38BDF8" stroke="#0369A1" stroke-width="1"/>
+</svg>

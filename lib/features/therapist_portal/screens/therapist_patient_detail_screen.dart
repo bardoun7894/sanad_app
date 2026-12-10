@@ -2,12 +2,25 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/l10n/language_provider.dart';
+import '../../mood/models/mood_enums.dart';
+
+String _moodLabelFromRaw(dynamic raw) {
+  if (raw is int && raw >= 0 && raw < MoodType.values.length) {
+    return MoodType.values[raw].name;
+  }
+  final parsed = int.tryParse(raw?.toString() ?? '');
+  if (parsed != null && parsed >= 0 && parsed < MoodType.values.length) {
+    return MoodType.values[parsed].name;
+  }
+  return raw?.toString() ?? '—';
+}
 
 /// Mobile-first patient detail screen for the therapist portal.
 ///
@@ -387,7 +400,7 @@ class _OverviewTab extends StatelessWidget {
                     .collection('users')
                     .doc(userId)
                     .collection('mood_entries')
-                    .orderBy('timestamp', descending: true)
+                    .orderBy('date', descending: true)
                     .limit(50)
                     .snapshots(),
                 isDark: isDark,
@@ -527,7 +540,7 @@ class _LatestMoodCard extends StatelessWidget {
             .collection('users')
             .doc(userId)
             .collection('mood_entries')
-            .orderBy('timestamp', descending: true)
+            .orderBy('date', descending: true)
             .limit(1)
             .snapshots(),
         builder: (context, snap) {
@@ -542,14 +555,14 @@ class _LatestMoodCard extends StatelessWidget {
           }
           final d =
               snap.data!.docs.first.data() as Map<String, dynamic>;
-          final mood = d['mood']?.toString() ?? '—';
-          final ts = d['timestamp'] as Timestamp?;
+          final mood = _moodLabelFromRaw(d['mood']);
+          final ts = (d['date'] ?? d['timestamp']) as Timestamp?;
           final when = ts != null
               ? DateFormat('MMM d • HH:mm', localeTag).format(ts.toDate())
               : '';
           return Row(
             children: [
-              Text(_emojiFor(mood), style: const TextStyle(fontSize: 28)),
+              _moodIconWidget(mood, isDark),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -584,23 +597,45 @@ class _LatestMoodCard extends StatelessWidget {
     );
   }
 
-  String _emojiFor(String mood) {
-    switch (mood.toLowerCase()) {
-      case 'happy':
-        return '😊';
-      case 'sad':
-        return '😢';
-      case 'anxious':
-        return '😰';
-      case 'angry':
-        return '😠';
-      case 'calm':
-        return '😌';
-      case 'tired':
-        return '😴';
-      default:
-        return '😐';
+  Widget _moodIconWidget(String mood, bool isDark) {
+    MoodType? resolved;
+    for (final m in MoodType.values) {
+      if (m.name == mood.toLowerCase()) {
+        resolved = m;
+        break;
+      }
     }
+    if (resolved == null) {
+      return Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: (isDark ? Colors.white : AppColors.primary)
+              .withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(
+          Icons.sentiment_neutral_rounded,
+          color: isDark ? Colors.white70 : AppColors.textSecondary,
+          size: 24,
+        ),
+      );
+    }
+    return Container(
+      width: 40,
+      height: 40,
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: MoodTypeExtension.backgroundColor(resolved)
+            .withValues(alpha: isDark ? 0.24 : 0.72),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: SvgPicture.asset(
+        MoodTypeExtension.svgAsset(resolved),
+        width: 26,
+        height: 26,
+      ),
+    );
   }
 }
 
@@ -857,7 +892,7 @@ class _MoodTab extends StatelessWidget {
           .collection('users')
           .doc(userId)
           .collection('mood_entries')
-          .orderBy('timestamp', descending: true)
+          .orderBy('date', descending: true)
           .limit(50)
           .snapshots(),
       builder: (context, snap) {
@@ -882,9 +917,9 @@ class _MoodTab extends StatelessWidget {
           separatorBuilder: (_, __) => const SizedBox(height: 8),
           itemBuilder: (_, i) {
             final d = docs[i].data() as Map<String, dynamic>;
-            final mood = d['mood']?.toString() ?? '—';
+            final mood = _moodLabelFromRaw(d['mood']);
             final note = d['note']?.toString() ?? '';
-            final ts = d['timestamp'] as Timestamp?;
+            final ts = (d['date'] ?? d['timestamp']) as Timestamp?;
             final when = ts != null
                 ? DateFormat('MMM d, HH:mm', localeTag).format(ts.toDate())
                 : '';

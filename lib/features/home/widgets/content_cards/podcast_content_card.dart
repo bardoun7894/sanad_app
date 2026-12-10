@@ -140,7 +140,7 @@ class PodcastContentCard extends StatelessWidget {
                     Row(
                       children: [
                         // Duration pill
-                        if (content.formattedDuration.isNotEmpty) ...[
+                        if (content.localizedDuration(context).isNotEmpty) ...[
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 8,
@@ -164,7 +164,7 @@ class PodcastContentCard extends StatelessWidget {
                                 ),
                                 const SizedBox(width: 3),
                                 Text(
-                                  content.formattedDuration,
+                                  content.localizedDuration(context),
                                   style: TextStyle(
                                     color: isDark
                                         ? const Color(0xFF94A3B8)

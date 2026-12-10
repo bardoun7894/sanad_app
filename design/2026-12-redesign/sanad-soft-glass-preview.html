@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>سند — معاينة التصميم الزجاجي الهادئ بدون إيموجي</title>
+<link rel="stylesheet" href="soft-glass.css" />
+<link rel="stylesheet" href="soft-glass-views.css" />
+<link rel="stylesheet" href="soft-glass-motion.css" />
+</head>
+<body>
+<main class="sg-stage">
+<!-- Interactive Mobile Phone Prototype -->
+<section class="sg-phone" aria-label="معاينة تطبيق سند">
+<div class="sg-screen">
+<div class="sg-aura sg-aura-a" aria-hidden="true"></div>
+<div class="sg-aura sg-aura-b" aria-hidden="true"></div>
+<div class="sg-notch" aria-hidden="true"></div>
+<header class="sg-status">
+<span dir="ltr">9:41</span>
+<div class="sg-status-icons" aria-hidden="true">
+<span class="sg-ic" data-ic="i1"></span>
+<span class="sg-ic" data-ic="i2"></span>
+<span class="sg-ic" data-ic="i3"></span>
+</div>
+</header>
+<div class="sg-viewport" id="sgViewport">
+<!-- VIEW 1: THERAPISTS -->
+<div class="sg-view is-active" data-view="therapists">
+<div class="sg-hd sg-stagger">
+<div>
+<h2>اختر نوع الاستشارة</h2>
+<div class="sg-hd-sub">مساحة آمنة وهادئة تناسب احتياجك</div>
+</div>
+<button class="sg-icon-btn" type="button" aria-label="الإشعارات">
+<span class="sg-ic" data-ic="i4"></span>
+</button>
+</div>
+<div class="sg-seg sg-stagger" id="sgTherapySeg" data-pos="0">
+<div class="sg-seg-thumb"></div>
+<button class="sg-seg-btn is-active" type="button">البحث عن معالج</button>
+<button class="sg-seg-btn" type="button">حجوزاتي</button>
+</div>
+<div id="sgTherapyFind">
+<div class="sg-therapy-list">
+<div class="sg-therapy-card is-selected sg-stagger" role="button" tabindex="0">
+<div class="sg-squircle sg-sq-teal">
+<span class="sg-ic" data-ic="i5"></span>
+</div>
+<div class="sg-therapy-meta">
+<div class="sg-therapy-title">إرشاد فردي</div>
+<div class="sg-therapy-sub">جلسات خاصة لدعم توازنك النفسي وتجاوز الضغوط</div>
+</div>
+<div class="sg-radio"><span class="sg-ic" data-ic="i6"></span></div>
+</div>
+<div class="sg-therapy-card sg-stagger" role="button" tabindex="0">
+<div class="sg-squircle sg-sq-rose">
+<span class="sg-ic" data-ic="i7"></span>
+</div>
+<div class="sg-therapy-meta">
+<div class="sg-therapy-title">إرشاد زواجي</div>
+<div class="sg-therapy-sub">تعزيز التواصل الصحي وبناء تفاهم مستدام</div>
+</div>
+<div class="sg-radio"><span class="sg-ic" data-ic="i8"></span></div>
+</div>
+<div class="sg-therapy-card sg-stagger" role="button" tabindex="0">
+<div class="sg-squircle sg-sq-amber">
+<span class="sg-ic" data-ic="i9"></span>
+</div>
+<div class="sg-therapy-meta">
+<div class="sg-therapy-title">إرشاد مراهقين</div>
+<div class="sg-therapy-sub">احتواء دافئ لتحديات الهوية والدراسة والثقة</div>
+</div>
+<div class="sg-radio"><span class="sg-ic" data-ic="i10"></span></div>
+</div>
+</div>
+<button class="sg-cta sg-stagger" type="button">متابعة</button>
+</div>
+<div id="sgTherapyBookings" style="display:none;">
+<div class="sg-card sg-empty-card sg-stagger">
+<div class="sg-empty-emblem">
+<span class="sg-ic" data-ic="i11"></span>
+</div>
+<div class="sg-therapy-title">لا توجد جلسات قادمة</div>
+<div class="sg-therapy-sub">ستظهر مواعيدك المجدولة هنا فور تأكيدها</div>
+<button class="sg-cta" type="button" style="margin-top:8px;">حجز جلسة</button>
+</div>
+</div>
+</div>
+<!-- VIEW 2: COMMUNITY -->
+<div class="sg-view" data-view="community">
+<div class="sg-hd sg-stagger">
+<div>
+<h2>المجتمع</h2>
+<div class="sg-hd-sub">مشاركات دافئة وتوجيهات رسمية موثّقة</div>
+</div>
+<button class="sg-icon-btn" type="button" aria-label="بحث">
+<span class="sg-ic" data-ic="i12"></span>
+</button>
+</div>
+<div class="sg-seg sg-stagger" id="sgCommSeg" data-pos="0">
+<div class="sg-seg-thumb"></div>
+<button class="sg-seg-btn is-active" type="button">الناس</button>
+<button class="sg-seg-btn" type="button">من سند ثيرابي</button>
+</div>
+<div id="sgFeedPeople">
+<div class="sg-composer sg-stagger">
+<div class="sg-avatar-sm">م<span class="sg-avatar-gold-dot"></span></div>
+<div class="sg-composer-prompt">شارك ما يدور في بالك...</div>
+<span class="sg-text-only-tag">نصوص فقط</span>
+</div>
+<article class="sg-card sg-post sg-stagger">
+<div class="sg-post-head">
+<div class="sg-avatar-sm">س<span class="sg-avatar-gold-dot"></span></div>
+<div>
+<div class="sg-post-author">سارة أحمد</div>
+<div class="sg-post-time">منذ ساعة · دعم وتوازن</div>
+</div>
+</div>
+<p class="sg-post-body">أحياناً أشعر بقلق مسائي دون سبب واضح، وقد ساعدني تمرين التنفّس العميق هذا الأسبوع على استعادة الهدوء. كيف تتعاملون مع هذه اللحظات؟</p>
+<div class="sg-react-stats">
+<div class="sg-react-stack">
+<div class="sg-react-dots">
+<span class="sg-react-dot" style="background:#1594AC;color:#fff;"><span class="sg-ic" data-ic="i13"></span></span>
+<span class="sg-react-dot" style="background:#C84B62;color:#fff;"><span class="sg-ic" data-ic="i14"></span></span>
+<span class="sg-react-dot" style="background:#C97B2B;color:#fff;"><span class="sg-ic" data-ic="i15"></span></span>
+</div>
+<span id="sgReactCount">24 تفاعلاً</span>
+</div>
+<span id="sgCommentCount">2 تعليقات</span>
+</div>
+<div class="sg-react-wrap">
+<div class="sg-tray" id="sgReactTray" role="menu">
+<button class="sg-tray-item" data-react="like" style="background:rgba(21,148,172,.14);color:#1594AC;" title="أعجبني"><span class="sg-ic" data-ic="i16"></span></button>
+<button class="sg-tray-item" data-react="love" style="background:rgba(200,75,98,.14);color:#C84B62;" title="أحببته"><span class="sg-ic" data-ic="i17"></span></button>
+<button class="sg-tray-item" data-react="care" style="background:rgba(201,123,43,.15);color:#C97B2B;" title="أدعمك"><span class="sg-ic" data-ic="i18"></span></button>
+<button class="sg-tray-item" data-react="joy" style="background:rgba(182,138,30,.15);color:#B68A1E;" title="أضحكني"><span class="sg-ic" data-ic="i19"></span></button>
+<button class="sg-tray-item" data-react="sad" style="background:rgba(78,116,166,.15);color:#4E74A6;" title="أحزنني"><span class="sg-ic" data-ic="i20"></span></button>
+<button class="sg-tray-item" data-react="angry" style="background:rgba(184,85,67,.15);color:#B85543;" title="أغضبني"><span class="sg-ic" data-ic="i21"></span></button>
+</div>
+<div class="sg-react-actions">
+<button class="sg-react-btn" id="sgReactTrigger" type="button">
+<span class="sg-ic" data-ic="i22"></span>
+<span id="sgReactLabel">تفاعل</span>
+</button>
+<button class="sg-react-btn" type="button" onclick="document.getElementById('sgCommentInput').focus()">
+<span class="sg-ic" data-ic="i23"></span>
+<span>تعليق</span>
+</button>
+<button class="sg-react-btn" type="button">
+<span class="sg-ic" data-ic="i24"></span>
+<span>مشاركة</span>
+</button>
+</div>
+</div>
+<div class="sg-comments" id="sgCommentList">
+<div class="sg-comment is-official">
+<div class="sg-comment-name">
+<span class="sg-ic" data-ic="i25"></span>
+سند ثيرابي · رد رسمي
+</div>
+خطوة رائعة يا سارة. دوّني الفكرة المقلقة قبل النوم لتخفيف حملها الذهني.
+</div>
+</div>
+<form class="sg-comment-form" id="sgCommentForm">
+<input class="sg-comment-input" id="sgCommentInput" type="text" placeholder="اكتب تعليقاً ليظهر فوراً..." />
+<button class="sg-send-btn" type="submit">إرسال</button>
+</form>
+</article>
+</div>
+<div id="sgFeedOfficial" style="display:none;">
+<article class="sg-card sg-post sg-stagger">
+<div class="sg-post-head">
+<div class="sg-avatar-sm">س</div>
+<div>
+<div class="sg-post-author">
+سند ثيرابي
+<span class="sg-ic" data-ic="i26"></span>
+</div>
+<div class="sg-post-time">منذ يوم واحد · توجيه رسمي</div>
+</div>
+</div>
+<p class="sg-post-body">تذكّر أن طلب المساندة ليس ضعفاً، بل وعيٌ صادق ببداية مسار أكثر اتزاناً ووضوحاً.</p>
+<div class="sg-official-art">
+<div class="sg-official-kicker">رسالة سند اليومية</div>
+<div class="sg-official-quote">أنت لست وحدك — كل خطوة هادئة تقرّبك من السلام الداخلي</div>
+</div>
+<div class="sg-react-stats">
+<span>142 تفاعلاً</span>
+<span>28 تعليقاً · 19 مشاركة</span>
+</div>
+</article>
+</div>
+</div>
+<!-- VIEW 3: MONTHLY CHALLENGES & BADGE CABINET -->
+<div class="sg-view" data-view="badges">
+<div class="sg-hd sg-stagger">
+<div>
+<h2>خزينة الأوسمة</h2>
+<div class="sg-hd-sub">التحديات الشهرية وسجلّ الالتزام</div>
+</div>
+<button class="sg-icon-btn" type="button" onclick="document.getElementById('sgOpenModal').click()" aria-label="معاينة الاحتفاء">
+<span class="sg-ic" data-ic="i27"></span>
+</button>
+</div>
+<div class="sg-hero-badge sg-stagger">
+<div class="sg-avatar-ring" id="sgProfileRing" data-tier="gold">
+<div class="sg-avatar-inner">أم</div>
+</div>
+<div>
+<div class="sg-hero-name">أحمد منصور</div>
+<div class="sg-hero-tier" id="sgHeroTier">بطل الشهر — الذهبية</div>
+<div class="sg-hero-pill" id="sgHeroPill">إكمال 100% · إطار ذهبي مفعّل</div>
+</div>
+</div>
+<div class="sg-card sg-timer-card sg-stagger" id="sgTimerCard">
+<div class="sg-ring-wrap">
+<svg class="sg-ring-svg" viewBox="0 0 60 60">
+<circle class="sg-ring-bg" cx="30" cy="30" r="26"/>
+<circle class="sg-ring-fg" id="sgRingArc" cx="30" cy="30" r="26"/>
+</svg>
+<div class="sg-ring-center">
+<span id="sgRingText">03:42</span>
+<svg class="sg-ring-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4.5 4.5L19 7.5"/></svg>
+</div>
+</div>
+<div style="flex:1;min-width:0;">
+<div class="sg-timer-title">تحدي اليوم — التحقّق الموثوق</div>
+<div class="sg-timer-sub" id="sgTimerSub">تأمّل هادئ لمدّة 10 دقائق — يتحقّق الخادم بعد 10 ساعات من البدء</div>
+<button class="sg-mini-btn is-locked" id="sgCompleteBtn" type="button" disabled>يتفعّل بعد 03:42:18</button>
+</div>
+</div>
+<div class="sg-card sg-stagger">
+<div class="sg-prog-head">
+<span>تقدّم شهر ديسمبر</span>
+<span id="sgProgCount"><bdi>24/30</bdi> يوماً</span>
+</div>
+<div class="sg-prog-track"><div class="sg-prog-fill" id="sgProgFill"></div></div>
+<div class="sg-prog-note" id="sgProgNote">تبقّت 6 أيام لشارة بطل الشهر الذهبية · اضغط أي وسام لتجربة إطاره</div>
+</div>
+<div class="sg-tiers sg-stagger">
+<div class="sg-tier-card is-equipped" data-tier="gold" role="button" tabindex="0">
+<span class="sg-ic" data-ic="i28"></span>
+<div class="sg-tier-name">بطل الشهر</div>
+<div class="sg-tier-pct">100%</div>
+</div>
+<div class="sg-tier-card" data-tier="silver" role="button" tabindex="0">
+<span class="sg-ic" data-ic="i29"></span>
+<div class="sg-tier-name">الملتزم النفسي</div>
+<div class="sg-tier-pct">66%+</div>
+</div>
+<div class="sg-tier-card" data-tier="bronze" role="button" tabindex="0">
+<span class="sg-ic" data-ic="i30"></span>
+<div class="sg-tier-name">خطوة السند</div>
+<div class="sg-tier-pct">50%+</div>
+</div>
+</div>
+</div>
+<!-- VIEW 4: MORE HUB -->
+<div class="sg-view" data-view="more">
+<div class="sg-hd sg-stagger">
+<div>
+<h2>المزيد</h2>
+<div class="sg-hd-sub">أيقونات متّسقة ثنائية اللون بدون إيموجي</div>
+</div>
+</div>
+<div class="sg-more-label sg-stagger">الخدمات</div>
+<div class="sg-grid-3 sg-stagger">
+<div class="sg-tile-v"><div class="sg-squircle sg-sq-teal"><span class="sg-ic" data-ic="i31"></span></div><span>المعالجون</span></div>
+<div class="sg-tile-v"><div class="sg-squircle sg-sq-mint"><span class="sg-ic" data-ic="i32"></span></div><span>الاختبارات</span></div>
+<div class="sg-tile-v"><div class="sg-squircle sg-sq-sky"><span class="sg-ic" data-ic="i33"></span></div><span>المكالمات</span></div>
+</div>
+<div class="sg-more-label sg-stagger">المحتوى</div>
+<div class="sg-grid-2 sg-stagger">
+<div class="sg-tile-h"><div class="sg-squircle sg-sq-rose"><span class="sg-ic" data-ic="i34"></span></div><div class="sg-tile-h-title">المدونة</div></div>
+<div class="sg-tile-h"><div class="sg-squircle sg-sq-plum"><span class="sg-ic" data-ic="i35"></span></div><div class="sg-tile-h-title">بودكاست</div></div>
+<div class="sg-tile-h"><div class="sg-squircle sg-sq-amber"><span class="sg-ic" data-ic="i36"></span></div><div class="sg-tile-h-title">التمارين</div></div>
+<div class="sg-tile-h"><div class="sg-squircle sg-sq-teal"><span class="sg-ic" data-ic="i37"></span></div><div><div class="sg-tile-h-title">سند ريلز</div><span class="sg-new-tag">جديد</span></div></div>
+</div>
+<div class="sg-vip-row sg-stagger">
+<div>
+<div class="sg-tile-h-title">باقة سند بريميوم</div>
+<div class="sg-hd-sub">الاشتراك نشط حتى 24/12/2026</div>
+</div>
+<div class="sg-squircle sg-sq-amber" style="width:36px;height:36px;border-radius:11px;">
+<span class="sg-ic" data-ic="i38"></span>
+</div>
+</div>
+</div>
+</div>
+<!-- Floating Frosted Bottom Navigation Dock -->
+<nav class="sg-dock" aria-label="التنقل السفلي">
+<button class="sg-dock-btn is-active" data-target="therapists" type="button">
+<span class="sg-ic" data-ic="i39"></span>
+<span>المعالجون</span>
+</button>
+<button class="sg-dock-btn" data-target="community" type="button">
+<span class="sg-ic" data-ic="i40"></span>
+<span>المجتمع</span>
+</button>
+<button class="sg-fab" type="button" aria-label="المحادثة السريعة">
+<span class="sg-ic" data-ic="i41"></span>
+</button>
+<button class="sg-dock-btn" data-target="badges" type="button">
+<span class="sg-ic" data-ic="i42"></span>
+<span>الأوسمة</span>
+</button>
+<button class="sg-dock-btn" data-target="more" type="button">
+<span class="sg-ic" data-ic="i43"></span>
+<span>المزيد</span>
+</button>
+</nav>
+<!-- Day-1 Glassmorphic Celebration Modal -->
+<div class="sg-modal-backdrop" id="sgCelebrationModal" role="dialog" aria-modal="true" aria-label="احتفاء اليوم الأول">
+<div class="sg-modal">
+<div class="sg-modal-halo" aria-hidden="true"></div>
+<span class="sg-mote"></span><span class="sg-mote"></span><span class="sg-mote"></span><span class="sg-mote"></span>
+<span class="sg-ic" data-ic="i44"></span>
+<div class="sg-modal-title">مبارك لك شارة بطل الشهر</div>
+<div class="sg-modal-copy">أتممت 100% من تحديات الشهر الموثّقة بهدوء والتزام. يمكنك تعليق الإطار الذهبي على ملفك الشخصي الآن.</div>
+<button class="sg-cta" id="sgModalEquip" type="button" style="margin-top:0;">تعليق الشارة بالبروفايل</button>
+<button class="sg-modal-sec" id="sgModalClose" type="button">مشاركة الإنجاز لاحقاً</button>
+</div>
+</div>
+</div>
+</section>
+<!-- Executive Control, Sound & 30-Day Arc Workbench -->
+<aside class="sg-panel">
+<div class="sg-box">
+<div class="sg-eyebrow"><span class="sg-eyebrow-dot"></span>SANAD SOFT GLASS · ACOUSTICS &amp; MOTION</div>
+<h1 class="sg-title">صوت هادئ، حركة ناعمة، وخطة شهرية كاملة</h1>
+<p class="sg-desc">اضغط أي عنصر داخل الهاتف أو جرّب أزرار الصوت والحركة وخريطة الثلاثين يوماً أدناه — كل الأصوات مصمّمة بهدوء (-16 LUFS) وبلا إيموجي.</p>
+</div>
+<div class="sg-box">
+<div class="sg-section-label">التبديل بين الشاشات الأربع</div>
+<div class="sg-switcher">
+<div class="sg-switcher-thumb" id="sgSwThumb"></div>
+<button class="sg-sw-btn is-active" data-target="therapists" type="button">المعالجون</button>
+<button class="sg-sw-btn" data-target="community" type="button">المجتمع</button>
+<button class="sg-sw-btn" data-target="badges" type="button">الأوسمة</button>
+<button class="sg-sw-btn" data-target="more" type="button">المزيد</button>
+</div>
+</div>
+<div class="sg-box">
+<div class="sg-sound-bar">
+<div class="sg-section-label" style="margin:0;">أستوديو الصوت والحركة (Web Audio)</div>
+<button class="sg-sound-toggle" id="sgSoundToggle" type="button">
+<span class="sg-wave" id="sgSoundWave"><i></i><i></i><i></i><i></i></span>
+<span>الصوت: مفعّل</span>
+</button>
+</div>
+<div class="sg-cue-row" style="margin-bottom:8px;">
+<button class="sg-cue-btn" data-cue="tap" type="button">نقرة زجاج</button>
+<button class="sg-cue-btn" data-cue="reaction" type="button">تفاعل</button>
+<button class="sg-cue-btn" data-cue="complete" type="button">إنجاز يومي</button>
+<button class="sg-cue-btn" data-cue="celebrate" type="button">وسام ذهبي</button>
+</div>
+<div class="sg-actions">
+<button class="sg-act-btn" id="sgSimUnlock" type="button"><span class="sg-ic" data-ic="i45"></span><span>فتح مؤقت 10 ساعات</span></button>
+<button class="sg-act-btn" id="sgOpenModal" type="button"><span class="sg-ic" data-ic="i46"></span><span>احتفاء اليوم الأول</span></button>
+<button class="sg-act-btn is-full" id="sgReplayMotion" type="button"><span class="sg-ic" data-ic="i47"></span><span>إعادة تشغيل حركة الدخول المتدرّج</span></button>
+</div>
+</div>
+<div class="sg-box">
+<div class="sg-month-head">
+<div class="sg-section-label" style="margin:0;">خريطة تحفيز الشهر الكامل (30 يوماً)</div>
+<span style="font-size:10px;opacity:.7;">15 برونز · 20 فضة · 30 ذهب</span>
+</div>
+<div class="sg-month-grid" id="sgMonthGrid"></div>
+<div class="sg-day-detail" id="sgDayDetail"><strong>اليوم 25 (أ4 · اليوم):</strong> التأمّل في رحلة الشهر — اضغط أي يوم لمعاينة تحدّيه</div>
+</div>
+</aside>
+</main>
+<script src="soft-glass-icons.js"></script>
+<script src="soft-glass-audio.js"></script>
+<script src="soft-glass.js"></script>
+</body>
+</html>

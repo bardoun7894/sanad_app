@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
+import 'soft_glass_tokens.dart';
 
 class AppTheme {
   AppTheme._();
@@ -28,6 +29,7 @@ class AppTheme {
     brightness: Brightness.light,
     primaryColor: AppColors.primary,
     scaffoldBackgroundColor: AppColors.backgroundLight,
+    extensions: const <ThemeExtension<dynamic>>[SoftGlassTokens.light],
     colorScheme: const ColorScheme.light(
       primary: AppColors.primary,
       secondary:
@@ -140,6 +142,7 @@ class AppTheme {
     brightness: Brightness.dark,
     primaryColor: AppColors.primary,
     scaffoldBackgroundColor: AppColors.backgroundDark,
+    extensions: const <ThemeExtension<dynamic>>[SoftGlassTokens.dark],
     colorScheme: const ColorScheme.dark(
       primary: AppColors.primary,
       secondary: AppColors.primary, // Mapped to primary

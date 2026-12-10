@@ -23,8 +23,13 @@ class ZegoCallService {
   static const String _channelSound = 'call';
 
   bool _initialized = false;
+  bool _inActiveCall = false;
   String? _currentUserId;
   void Function(String callID)? _onCallCompleted;
+
+  /// True while a Zego audio/video session is active. Used by Quiet Acoustics
+  /// and Sanad Reels to stay silent and never fight VoIP audio focus.
+  bool get isInCall => _inActiveCall;
 
   /// True only when the SDK reports a live invitation session. This is the
   /// signal that decides whether this device can *receive* a call — a device
@@ -62,6 +67,10 @@ class ZegoCallService {
     if (_initialized) {
       await uninit();
     }
+
+    // App Store screenshot runs: Zego would show the OS notification prompt and
+    // record a call registration for the demo user. Compile-time false normally.
+    if (const bool.fromEnvironment('STORE_SCREENSHOTS')) return false;
 
     final appId = AppConfig.zegoAppId;
     final appSign = AppConfig.zegoAppSign;
@@ -116,6 +125,7 @@ class ZegoCallService {
             ),
           ),
           requireConfig: (ZegoCallInvitationData data) {
+            _inActiveCall = true;
             final config = ZegoCallInvitationType.videoCall == data.type
                 ? ZegoUIKitPrebuiltCallConfig.oneOnOneVideoCall()
                 : ZegoUIKitPrebuiltCallConfig.oneOnOneVoiceCall();
@@ -178,6 +188,7 @@ class ZegoCallService {
     try {
       ZegoUIKitPrebuiltCallInvitationService().uninit();
       _initialized = false;
+      _inActiveCall = false;
       _currentUserId = null;
       debugPrint('ZegoCallService: Uninitialized');
     } catch (e, st) {
@@ -326,6 +337,7 @@ class ZegoCallService {
   // ---------------------------------------------------------------------------
 
   void _onCallEnd(ZegoCallEndEvent event, VoidCallback defaultAction) {
+    _inActiveCall = false;
     debugPrint('ZegoCallService: Call ended, reason: ${event.reason}');
     defaultAction();
 

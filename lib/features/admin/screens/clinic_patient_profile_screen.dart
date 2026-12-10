@@ -15,6 +15,8 @@ import '../models/clinical_note.dart';
 import '../services/admin_chat_service.dart';
 import '../../therapists/providers/therapist_assignment_provider.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../../core/utils/link_text_parser.dart';
+import '../widgets/patient_gamification_card.dart';
 
 // ── Pure-Dart helpers (top-level so they are unit-testable) ─────────────────
 
@@ -941,6 +943,12 @@ class _ClinicPatientProfileScreenState
                 // admin can pick the right therapist and understand the case.
                 _buildProfileInfoCard(isDark, userData),
                 const SizedBox(height: 24),
+                PatientGamificationCard(
+                  userId: widget.userId,
+                  userData: userData,
+                  isDark: isDark,
+                ),
+                const SizedBox(height: 24),
                 _SectionCard(
                   title: 'Recent Activity',
                   isDark: isDark,
@@ -1478,6 +1486,8 @@ class _ClinicPatientProfileScreenState
   }) async {
     final titleCtrl = TextEditingController();
     final bodyCtrl = TextEditingController();
+    final linkLabelCtrl = TextEditingController();
+    final linkUrlCtrl = TextEditingController();
     final formKey = GlobalKey<FormState>();
     var sending = false;
 
@@ -1490,37 +1500,83 @@ class _ClinicPatientProfileScreenState
                 ? 'Send notification to $userName'
                 : 'Send notification',
           ),
-          content: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  controller: titleCtrl,
-                  autofocus: true,
-                  maxLength: 80,
-                  decoration: const InputDecoration(
-                    labelText: 'Title',
-                    hintText: 'مثال: تذكير بموعدك',
+          content: SingleChildScrollView(
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: titleCtrl,
+                    autofocus: true,
+                    maxLength: 80,
+                    decoration: const InputDecoration(
+                      labelText: 'Title',
+                      hintText: 'مثال: تذكير بموعدك',
+                    ),
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Title is required'
+                        : null,
                   ),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Title is required'
-                      : null,
-                ),
-                const SizedBox(height: 8),
-                TextFormField(
-                  controller: bodyCtrl,
-                  maxLines: 4,
-                  maxLength: 300,
-                  decoration: const InputDecoration(
-                    labelText: 'Message',
-                    hintText: 'نص الإشعار…',
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: bodyCtrl,
+                    maxLines: 4,
+                    maxLength: 300,
+                    decoration: const InputDecoration(
+                      labelText: 'Message',
+                      hintText: 'نص الإشعار…',
+                    ),
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Message is required'
+                        : null,
                   ),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Message is required'
-                      : null,
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  const Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      'Attach clickable link (optional) / إرفاق رابط (اختياري)',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  TextFormField(
+                    controller: linkLabelCtrl,
+                    maxLength: 60,
+                    decoration: const InputDecoration(
+                      labelText: 'Link label / اسم غلاف الرابط',
+                      hintText: 'مثال: اضغط هنا',
+                      prefixIcon: Icon(Icons.label_outline_rounded, size: 18),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  TextFormField(
+                    controller: linkUrlCtrl,
+                    keyboardType: TextInputType.url,
+                    decoration: const InputDecoration(
+                      labelText: 'URL / الرابط',
+                      hintText: 'https://example.com',
+                      prefixIcon: Icon(Icons.link_rounded, size: 18),
+                    ),
+                    validator: (v) {
+                      final trimmed = v?.trim() ?? '';
+                      if (trimmed.isEmpty) {
+                        if (linkLabelCtrl.text.trim().isNotEmpty) {
+                          return 'Please enter the link URL';
+                        }
+                        return null;
+                      }
+                      if (normalizeSafeUrl(trimmed) == null) {
+                        return 'Enter a valid http/https URL';
+                      }
+                      return null;
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [
@@ -1535,10 +1591,16 @@ class _ClinicPatientProfileScreenState
                       if (!(formKey.currentState?.validate() ?? false)) return;
                       setLocal(() => sending = true);
                       try {
+                        final safeUrl = normalizeSafeUrl(linkUrlCtrl.text);
+                        final rawLabel = linkLabelCtrl.text.trim();
                         await AdminChatService().sendNotificationToUser(
                           userId: widget.userId,
                           title: titleCtrl.text.trim(),
                           body: bodyCtrl.text.trim(),
+                          linkUrl: safeUrl,
+                          linkLabel: safeUrl != null
+                              ? (rawLabel.isNotEmpty ? rawLabel : 'اضغط هنا')
+                              : null,
                         );
                         if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
                         if (mounted) {
@@ -1572,6 +1634,8 @@ class _ClinicPatientProfileScreenState
 
     titleCtrl.dispose();
     bodyCtrl.dispose();
+    linkLabelCtrl.dispose();
+    linkUrlCtrl.dispose();
   }
 
   Future<void> _generateReport(BuildContext ctx) async {

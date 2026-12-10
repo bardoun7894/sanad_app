@@ -71,6 +71,8 @@ class AppContent {
   final String title;
   final String titleEn;
   final String category;
+  final String categoryEn;
+  final List<String> tagsEn;
   final ContentType type;
   final String? contentText;
   final String? contentTextEn;
@@ -85,6 +87,8 @@ class AppContent {
     required this.title,
     this.titleEn = '',
     required this.category,
+    this.categoryEn = '',
+    this.tagsEn = const [],
     required this.type,
     this.contentText,
     this.contentTextEn,
@@ -102,6 +106,8 @@ class AppContent {
       title: data['title'] ?? '',
       titleEn: data['title_en'] ?? '',
       category: data['category'] ?? 'General',
+      categoryEn: (data['category_en'] as String?) ?? '',
+      tagsEn: List<String>.from(data['tags_en'] ?? const []),
       type: ContentType.values.firstWhere(
         (e) => e.name == (data['type'] ?? 'article'),
         orElse: () => ContentType.article,
@@ -123,6 +129,8 @@ class AppContent {
       'title': title,
       'title_en': titleEn,
       'category': category,
+      'category_en': categoryEn,
+      'tags_en': tagsEn,
       'type': type.name,
       'content_text': contentText,
       'content_text_en': contentTextEn,
@@ -139,6 +147,8 @@ class AppContent {
     String? title,
     String? titleEn,
     String? category,
+    String? categoryEn,
+    List<String>? tagsEn,
     ContentType? type,
     String? contentText,
     String? contentTextEn,
@@ -153,6 +163,8 @@ class AppContent {
       title: title ?? this.title,
       titleEn: titleEn ?? this.titleEn,
       category: category ?? this.category,
+      categoryEn: categoryEn ?? this.categoryEn,
+      tagsEn: tagsEn ?? this.tagsEn,
       type: type ?? this.type,
       contentText: contentText ?? this.contentText,
       contentTextEn: contentTextEn ?? this.contentTextEn,
@@ -290,6 +302,8 @@ class DailyChallenge {
   final int durationMinutes;
   final int order;
   final DateTime? publishDate;
+  final String? scheduledDate; // YYYY-MM-DD
+  final String? weekArc; // e.g., grounding, connection, clarity, reflection
   final bool isActive;
 
   DailyChallenge({
@@ -302,6 +316,8 @@ class DailyChallenge {
     this.durationMinutes = 5,
     this.order = 0,
     this.publishDate,
+    this.scheduledDate,
+    this.weekArc,
     this.isActive = true,
   });
 
@@ -322,6 +338,8 @@ class DailyChallenge {
       publishDate: data['publish_date'] != null
           ? (data['publish_date'] as Timestamp).toDate()
           : null,
+      scheduledDate: data['scheduled_date'] as String?,
+      weekArc: data['week_arc'] as String?,
       isActive: data['is_active'] ?? true,
     );
   }
@@ -337,6 +355,11 @@ class DailyChallenge {
       'order': order,
       'publish_date':
           publishDate != null ? Timestamp.fromDate(publishDate!) : null,
+      'scheduled_date':
+          (scheduledDate != null && scheduledDate!.isNotEmpty)
+              ? scheduledDate
+              : null,
+      'week_arc': (weekArc != null && weekArc!.isNotEmpty) ? weekArc : null,
       'is_active': isActive,
     };
   }
@@ -351,6 +374,8 @@ class DailyChallenge {
     int? durationMinutes,
     int? order,
     DateTime? publishDate,
+    String? scheduledDate,
+    String? weekArc,
     bool? isActive,
   }) {
     return DailyChallenge(
@@ -363,6 +388,8 @@ class DailyChallenge {
       durationMinutes: durationMinutes ?? this.durationMinutes,
       order: order ?? this.order,
       publishDate: publishDate ?? this.publishDate,
+      scheduledDate: scheduledDate ?? this.scheduledDate,
+      weekArc: weekArc ?? this.weekArc,
       isActive: isActive ?? this.isActive,
     );
   }

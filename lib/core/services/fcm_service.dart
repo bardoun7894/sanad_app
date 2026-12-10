@@ -1,5 +1,6 @@
 import 'notification_routing.dart';
 import 'dart:async';
+import 'dart:convert';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -8,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter/foundation.dart';
 import 'app_config.dart';
+import '../utils/link_text_parser.dart';
 
 // Platform check that works on web
 bool get _isAndroid =>
@@ -154,6 +156,9 @@ class FCMService {
 
   /// Request notification permissions
   Future<bool> requestPermission() async {
+    // App Store screenshot runs (integration_test/store_screenshots_test.dart) must not
+    // show the OS prompt. Compile-time false in every normal build.
+    if (const bool.fromEnvironment('STORE_SCREENSHOTS')) return false;
     final settings = await _messaging.requestPermission(
       alert: true,
       announcement: false,
@@ -259,6 +264,7 @@ class FCMService {
         final apnsReady = await _waitForApnsToken();
         if (apnsReady) {
           await _messaging.subscribeToTopic('user_$userId');
+          await _messaging.subscribeToTopic('official_sanad_posts');
         } else {
           debugPrint(
             'FCM: Skipping topic subscription — APNS token not available',
@@ -284,6 +290,7 @@ class FCMService {
       if (!kIsWeb) {
         try {
           await _messaging.unsubscribeFromTopic('user_$previousUserId');
+          await _messaging.unsubscribeFromTopic('official_sanad_posts');
         } catch (e, st) {
           _logError('unregisterUser.unsubscribe_topic', e, st);
         }
@@ -470,19 +477,27 @@ class FCMService {
     }
   }
 
-  /// Encode payload to string
+  /// Encode payload to string (JSON so URLs with ?, =, & stay intact)
   String _encodePayload(Map<String, dynamic> payload) {
-    return payload.entries.map((e) => '${e.key}=${e.value}').join('&');
+    return jsonEncode(payload);
   }
 
-  /// Decode payload from string
+  /// Decode payload from string (supports JSON and legacy k=v&k2=v2)
   Map<String, dynamic> _decodePayload(String? payload) {
     if (payload == null || payload.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(payload);
+      if (decoded is Map) {
+        return Map<String, dynamic>.from(decoded);
+      }
+    } catch (_) {
+      // Fallback for legacy payloads
+    }
     final map = <String, dynamic>{};
     for (final part in payload.split('&')) {
-      final kv = part.split('=');
-      if (kv.length == 2) {
-        map[kv[0]] = kv[1];
+      final eqIndex = part.indexOf('=');
+      if (eqIndex > 0) {
+        map[part.substring(0, eqIndex)] = part.substring(eqIndex + 1);
       }
     }
     return map;
@@ -515,7 +530,16 @@ class FCMService {
     final bookingId =
         data['bookingId'] as String? ?? data['booking_id'] as String?;
     final postId = data['postId'] as String? ?? data['post_id'] as String?;
-    final actionRoute = data['action_route'] as String?;
+    final actionRoute =
+        (data['action_route'] ?? data['route']) as String?;
+    final linkUrl =
+        (data['link_url'] ?? data['linkUrl']) as String?;
+
+    if (linkUrl != null && linkUrl.trim().isNotEmpty) {
+      debugPrint('FCM Navigate: launching external link $linkUrl');
+      launchSafeUrl(linkUrl);
+      return;
+    }
 
     if (_navigatorKey?.currentState == null) {
       debugPrint('FCM Navigate Error: Navigator key not set');
@@ -535,10 +559,14 @@ class FCMService {
     try {
       final goRouter = GoRouter.of(context);
 
-      // If action_route is provided, use it directly
+      // If action_route (or route) is provided, use it directly
       if (actionRoute != null && actionRoute.isNotEmpty) {
         debugPrint('Navigating to action route: $actionRoute');
-        goRouter.push(actionRoute);
+        if (actionRoute == '/') {
+          goRouter.go('/');
+        } else {
+          goRouter.push(actionRoute);
+        }
         return;
       }
 
@@ -547,6 +575,26 @@ class FCMService {
       if (therapistRoute != null) {
         debugPrint('Navigating to therapist booking: $therapistRoute');
         goRouter.push(therapistRoute);
+        return;
+      }
+
+      // Community notifications (comments, reactions, official Sanad posts)
+      final communityRoute = communityNotificationRoute(data);
+      if (communityRoute != null) {
+        debugPrint('Navigating to community route: $communityRoute');
+        goRouter.push(communityRoute);
+        return;
+      }
+
+      // Monthly gamification notifications (badges, 10h challenge ready, wallet)
+      final gamificationRoute = gamificationNotificationRoute(data);
+      if (gamificationRoute != null) {
+        debugPrint('Navigating to gamification route: $gamificationRoute');
+        if (gamificationRoute == '/') {
+          goRouter.go('/');
+        } else {
+          goRouter.push(gamificationRoute);
+        }
         return;
       }
 
@@ -586,8 +634,11 @@ class FCMService {
           break;
 
         case 'community':
+        case 'community_comment':
+        case 'community_reaction':
+        case 'community_official_reply':
+        case 'official_sanad_post':
         case FCMNotificationType.communityPost:
-          // Navigate to community screen (no specific post detail route)
           debugPrint('Navigating to community');
           goRouter.go('/community');
           break;

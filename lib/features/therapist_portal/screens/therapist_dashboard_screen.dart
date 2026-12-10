@@ -113,9 +113,10 @@ class _TherapistDashboardScreenState
                       if (state.hasUrgentAlerts) ...[
                         _buildSectionHeader(
                           context,
-                          title: '⚠️ ${strings.urgentAlerts}',
+                          title: strings.urgentAlerts,
+                          leadingIcon: Icons.warning_amber_rounded,
                           actionText: strings.viewAll,
-                          onAction: () => context.push('/therapist/chats'),
+                          onAction: () => context.push('/therapist/messages'),
                           isDark: isDark,
                           isUrgent: true,
                         ),
@@ -154,7 +155,7 @@ class _TherapistDashboardScreenState
                                     ),
                                     TextButton(
                                       onPressed: () => context.push(
-                                        '/therapist/chat/${chat.chatId}',
+                                        '/therapist/messages/${chat.chatId}',
                                       ),
                                       child: Text(strings.reply),
                                     ),
@@ -171,7 +172,8 @@ class _TherapistDashboardScreenState
                       if (state.hasWaitingUsers) ...[
                         _buildSectionHeader(
                           context,
-                          title: '🕐 ${strings.waitingQueue}',
+                          title: strings.waitingQueue,
+                          leadingIcon: Icons.schedule_rounded,
                           actionText: strings.viewAll,
                           onAction: () => context.push('/therapist/bookings'),
                           isDark: isDark,
@@ -404,24 +406,41 @@ class _TherapistDashboardScreenState
   Widget _buildSectionHeader(
     BuildContext context, {
     required String title,
+    IconData? leadingIcon,
     required String actionText,
     required VoidCallback onAction,
     required bool isDark,
     bool isUrgent = false,
   }) {
+    final titleColor = isUrgent
+        ? Colors.red
+        : (isDark ? Colors.white : AppColors.textPrimary);
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Flexible(
-          child: Text(
-            title,
-            overflow: TextOverflow.ellipsis,
-            maxLines: 1,
-            style: AppTypography.headingMedium.copyWith(
-              color: isUrgent
-                  ? Colors.red
-                  : (isDark ? Colors.white : AppColors.textPrimary),
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (leadingIcon != null) ...[
+                Icon(
+                  leadingIcon,
+                  size: 20,
+                  color: isUrgent ? Colors.red : AppColors.primary,
+                ),
+                const SizedBox(width: 8),
+              ],
+              Flexible(
+                child: Text(
+                  title,
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                  style: AppTypography.headingMedium.copyWith(
+                    color: titleColor,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
         GestureDetector(
@@ -791,30 +810,16 @@ class _TherapistDashboardScreenState
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => const SizedBox.shrink(),
       data: (metrics) {
-        // Calculate percentage changes from trend data
-        final ratingChange = metrics.ratingTrend.length >= 2
-            ? ((metrics.ratingTrend.last - metrics.ratingTrend.first) /
-                  metrics.ratingTrend.first *
-                  100)
-            : 0.0;
+        // Calculate percentage changes from trend data (guard against 0 denominator)
+        double pctChange(List<double> trend) {
+          if (trend.length < 2 || trend.first == 0) return 0.0;
+          return ((trend.last - trend.first) / trend.first) * 100;
+        }
 
-        final responseChange = metrics.responseTrend.length >= 2
-            ? ((metrics.responseTrend.last - metrics.responseTrend.first) /
-                  metrics.responseTrend.first *
-                  100)
-            : 0.0;
-
-        final completionChange = metrics.completionTrend.length >= 2
-            ? ((metrics.completionTrend.last - metrics.completionTrend.first) /
-                  metrics.completionTrend.first *
-                  100)
-            : 0.0;
-
-        final rebookingChange = metrics.rebookingTrend.length >= 2
-            ? ((metrics.rebookingTrend.last - metrics.rebookingTrend.first) /
-                  metrics.rebookingTrend.first *
-                  100)
-            : 0.0;
+        final ratingChange = pctChange(metrics.ratingTrend);
+        final responseChange = pctChange(metrics.responseTrend);
+        final completionChange = pctChange(metrics.completionTrend);
+        final rebookingChange = pctChange(metrics.rebookingTrend);
 
         return KPISparklineRow(
           kpiData: [

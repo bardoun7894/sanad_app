@@ -1,20 +1,29 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/app_typography.dart';
+import '../../../core/config/store_profile.dart';
 import '../../../core/l10n/language_provider.dart';
+import '../../../core/services/sanad_sound_service.dart';
+import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soft_glass_tokens.dart';
+import '../../../core/widgets/glass_card.dart';
 import '../models/post.dart';
 import '../services/community_safety_service.dart';
 import 'content_safety_menu.dart';
+import 'post_card_action_bar.dart';
+import 'post_card_interactions.dart';
+import 'reaction_picker_pill.dart';
 
-class PostCard extends ConsumerWidget {
+/// Soft-Glass Facebook-style community post card (zero emojis).
+/// Supports both member text posts and verified official Sanad Therapy posts
+/// with images, 6 zero-emoji SVG reactions, and BadgeAvatarFrame rings.
+class PostCard extends ConsumerStatefulWidget {
   final Post post;
   final Function(ReactionType) onReaction;
   final VoidCallback onBookmark;
   final VoidCallback onComment;
   final VoidCallback? onTap;
+  final ValueNotifier<String?>? activeReactionPickerPostId;
 
   const PostCard({
     super.key,
@@ -23,12 +32,88 @@ class PostCard extends ConsumerWidget {
     required this.onBookmark,
     required this.onComment,
     this.onTap,
+    this.activeReactionPickerPostId,
   });
+
+  @override
+  ConsumerState<PostCard> createState() => _PostCardState();
+}
+
+class _PostCardState extends ConsumerState<PostCard>
+    with SingleTickerProviderStateMixin {
+  bool _localShowReactionPicker = false;
+  late final AnimationController _reactionPopController;
+  late final Animation<double> _reactionPopScale;
+
+  bool get _showReactionPicker =>
+      widget.activeReactionPickerPostId != null
+      ? widget.activeReactionPickerPostId!.value == widget.post.id
+      : _localShowReactionPicker;
+
+  void _setShowReactionPicker(bool show) {
+    final shared = widget.activeReactionPickerPostId;
+    if (shared != null) {
+      shared.value = show ? widget.post.id : null;
+      return;
+    }
+    if (_localShowReactionPicker == show) return;
+    setState(() => _localShowReactionPicker = show);
+  }
+
+  void _onSharedPickerChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _triggerReactionPop() {
+    _reactionPopController.forward(from: 0.0);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.activeReactionPickerPostId?.addListener(_onSharedPickerChanged);
+    _reactionPopController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+    );
+    _reactionPopScale = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.0, end: 1.24).chain(
+          CurveTween(curve: Curves.easeOutCubic),
+        ),
+        weight: 45,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.24, end: 1.0).chain(
+          CurveTween(curve: Curves.easeOutBack),
+        ),
+        weight: 55,
+      ),
+    ]).animate(_reactionPopController);
+  }
+
+  @override
+  void didUpdateWidget(covariant PostCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.activeReactionPickerPostId !=
+        widget.activeReactionPickerPostId) {
+      oldWidget.activeReactionPickerPostId?.removeListener(
+        _onSharedPickerChanged,
+      );
+      widget.activeReactionPickerPostId?.addListener(_onSharedPickerChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.activeReactionPickerPostId?.removeListener(_onSharedPickerChanged);
+    _reactionPopController.dispose();
+    super.dispose();
+  }
 
   String _formatTime(DateTime dateTime, S s) {
     final now = DateTime.now();
     final diff = now.difference(dateTime);
-
     if (diff.inMinutes < 1) return s.justNow;
     if (diff.inMinutes < 60) return '${diff.inMinutes}${s.minutesAgo}';
     if (diff.inHours < 24) return '${diff.inHours}${s.hoursAgo}';
@@ -37,519 +122,277 @@ class PostCard extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final post = widget.post;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = SoftGlassTokens.of(context);
+    final s = ref.watch(stringsProvider);
+    final isArabic = ref.watch(languageProvider).language == AppLanguage.arabic;
+
+    final primaryText = isDark ? Colors.white : const Color(0xFF0F2933);
+    final secondaryText = isDark ? Colors.white70 : const Color(0xFF4F6B75);
     final categoryColor = PostCategoryData.getColor(post.category);
     final categoryIconColor = PostCategoryData.getIconColor(post.category);
-    final s = ref.watch(stringsProvider);
 
-    return Container(
-      margin: const EdgeInsetsDirectional.only(bottom: 16, start: 24, end: 24),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDark : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: isDark
-                ? Colors.black.withValues(alpha: 0.3)
-                : Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                child: Row(
-                  children: [
-                    // Avatar
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? AppColors.primary.withValues(alpha: 0.2)
-                            : AppColors.softBlue,
-                        shape: BoxShape.circle,
+    final officialDisplayName = isAppleCoachingBuild
+        ? (isArabic ? 'سند لايف كوتش' : 'Sanad Life Coach')
+        : (isArabic ? 'سند ثيرابي' : 'Sanad Therapy');
+
+    final primaryReaction = post.userReactions.isNotEmpty
+        ? post.userReactions.first
+        : null;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          GlassCard(
+            padding: EdgeInsets.zero,
+            borderColor: post.isOfficial
+                ? tokens.tealPrimary.withValues(alpha: 0.45)
+                : null,
+            onTap: () {
+              if (_showReactionPicker) {
+                _setShowReactionPicker(false);
+                return;
+              }
+              widget.onTap?.call();
+            },
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 12, 8),
+                  child: Row(
+                    children: [
+                      PostAuthorAvatar(
+                        post: post,
+                        tokens: tokens,
+                        isDark: isDark,
                       ),
-                      child: Center(
-                        child: post.author.isAnonymous
-                            ? Icon(
-                                Icons.person_outline_rounded,
-                                color: AppColors.primary,
-                                size: 22,
-                              )
-                            : Text(
-                                (post.author.isAnonymous ||
-                                        post.author.displayName.isEmpty)
-                                    ? '?'
-                                    : post.author.displayName[0].toUpperCase(),
-                                style: AppTypography.headingSmall.copyWith(
-                                  color: AppColors.primary,
-                                ),
-                              ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    // Name and time
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  post.author.isAnonymous
-                                      ? s.anonymous
-                                      : post.author.displayName,
-                                  style: AppTypography.labelLarge.copyWith(
-                                    color: isDark
-                                        ? Colors.white
-                                        : AppColors.textPrimary,
-                                    fontWeight: FontWeight.w600,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    post.isOfficial
+                                        ? officialDisplayName
+                                        : (post.author.isAnonymous
+                                              ? s.anonymous
+                                              : post.author.displayName),
+                                    style: AppTypography.labelLarge.copyWith(
+                                      color: primaryText,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
                                   ),
-                                  overflow: TextOverflow.ellipsis,
-                                  maxLines: 1,
                                 ),
-                              ),
-                              if (post.author.isAnonymous) ...[
-                                const SizedBox(width: 6),
-                                Icon(
-                                  Icons.visibility_off_outlined,
-                                  size: 14,
-                                  color: AppColors.textMuted,
+                                if (post.isOfficial) ...[
+                                  const SizedBox(width: 5),
+                                  Icon(
+                                    Icons.verified_rounded,
+                                    size: 16,
+                                    color: tokens.tealPrimary,
+                                  ),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Row(
+                              children: [
+                                Text(
+                                  _formatTime(post.createdAt, s),
+                                  style: AppTypography.caption.copyWith(
+                                    color: secondaryText,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: categoryColor.withValues(
+                                      alpha: 0.14,
+                                    ),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    PostCategoryData.getLabel(
+                                      post.category,
+                                      strings: s,
+                                    ),
+                                    style: AppTypography.caption.copyWith(
+                                      color: categoryIconColor,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
                                 ),
                               ],
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            _formatTime(post.createdAt, s),
-                            style: AppTypography.caption.copyWith(
-                              color: AppColors.textMuted,
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    // Category tag
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? categoryColor.withValues(alpha: 0.2)
-                            : categoryColor.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(
-                          AppTheme.radius2xl,
+                          ],
                         ),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            PostCategoryData.getIcon(post.category),
-                            size: 12,
-                            color: categoryIconColor,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            PostCategoryData.getLabel(
-                              post.category,
-                              strings: s,
+                      if (!post.isOfficial)
+                        ContentSafetyMenu(
+                          targetType: ReportTargetType.post,
+                          postId: post.id,
+                          authorId: post.author.id,
+                        )
+                      else
+                        IconButton(
+                          icon: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 180),
+                            transitionBuilder: (child, anim) =>
+                                ScaleTransition(scale: anim, child: child),
+                            child: Icon(
+                              post.isBookmarked
+                                  ? Icons.bookmark_rounded
+                                  : Icons.bookmark_border_rounded,
+                              key: ValueKey<bool>(post.isBookmarked),
+                              color: post.isBookmarked
+                                  ? tokens.tealPrimary
+                                  : secondaryText,
+                              size: 20,
                             ),
-                            style: AppTypography.caption.copyWith(
-                              color: categoryIconColor,
-                              fontWeight: FontWeight.w600,
-                            ),
                           ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(
-                      width: 36,
-                      child: ContentSafetyMenu(
-                        targetType: ReportTargetType.post,
-                        postId: post.id,
-                        authorId: post.author.id,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              // Content
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  post.content,
-                  style: AppTypography.bodyMedium.copyWith(
-                    color: isDark ? Colors.white : AppColors.textPrimary,
-                    height: 1.5,
+                          onPressed: () {
+                            HapticFeedback.lightImpact();
+                            widget.onBookmark();
+                          },
+                        ),
+                    ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              // Reactions display - forced LTR to prevent RTL cutoff
-              if (post.reactions.isNotEmpty)
-                Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+
+                // Post text content
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                  child: Text(
+                    post.content,
+                    style: AppTypography.bodyMedium.copyWith(
+                      color: primaryText,
+                      height: 1.55,
+                    ),
+                  ),
+                ),
+
+                // Official-only Image with pinch-to-zoom viewer
+                if (post.hasImage)
+                  PostImageAttachment(
+                    imageUrl: post.imageUrl!,
+                    tokens: tokens,
+                    secondaryText: secondaryText,
+                  ),
+
+                // Stats summary row (Facebook-style stacked SVGs + comment count)
+                if (post.totalReactions > 0 || post.commentCount > 0)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                     child: Row(
                       children: [
-                        Flexible(
-                          child: _ReactionSummary(reactions: post.reactions),
+                        ReactionSummaryBar(
+                          reactions: post.reactions,
+                          totalCount: post.totalReactions,
                         ),
-                        if (post.commentCount > 0) ...[
-                          const SizedBox(width: 8),
-                          Text(
-                            '${post.commentCount} ${s.comment}',
-                            style: AppTypography.caption.copyWith(
-                              color: AppColors.textMuted,
+                        const Spacer(),
+                        if (post.commentCount > 0)
+                          GestureDetector(
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              widget.onComment();
+                            },
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 180),
+                              transitionBuilder: (child, anim) =>
+                                  FadeTransition(opacity: anim, child: child),
+                              child: Text(
+                                isArabic
+                                    ? '${post.commentCount} تعليق'
+                                    : '${post.commentCount} comments',
+                                key: ValueKey<int>(post.commentCount),
+                                style: AppTypography.caption.copyWith(
+                                  color: secondaryText,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ),
                           ),
-                        ],
                       ],
                     ),
                   ),
+
+                Divider(height: 1, color: tokens.glassBorder),
+
+                // Facebook-style Action Bar: React / Comment / Share
+                PostCardActionBar(
+                  post: post,
+                  primaryReaction: primaryReaction,
+                  isArabic: isArabic,
+                  secondaryText: secondaryText,
+                  showReactionPicker: _showReactionPicker,
+                  reactionPopScale: _reactionPopScale,
+                  onTogglePicker: () =>
+                      _setShowReactionPicker(!_showReactionPicker),
+                  onDismissPicker: () => _setShowReactionPicker(false),
+                  onQuickReaction: (target) {
+                    _triggerReactionPop();
+                    widget.onReaction(target);
+                  },
+                  onComment: widget.onComment,
                 ),
-              // Divider
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Divider(
-                  height: 1,
-                  color: isDark ? AppColors.borderDark : AppColors.borderLight,
-                ),
-              ),
-              // Action buttons
-              Padding(
-                padding: const EdgeInsets.only(left: 8, right: 8, bottom: 12),
-                child: Row(
-                  children: [
-                    _ReactionButton(post: post, onReaction: onReaction),
-                    const SizedBox(width: 4),
-                    _ActionButton(
-                      icon: Icons.chat_bubble_outline_rounded,
-                      label: s.comment,
-                      onTap: onComment,
-                    ),
-                    const Spacer(),
-                    _ActionButton(
-                      icon: post.isBookmarked
-                          ? Icons.bookmark_rounded
-                          : Icons.bookmark_outline_rounded,
-                      label: s.save,
-                      isActive: post.isBookmarked,
-                      onTap: onBookmark,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ReactionSummary extends StatelessWidget {
-  final Map<ReactionType, int> reactions;
-
-  const _ReactionSummary({required this.reactions});
-
-  @override
-  Widget build(BuildContext context) {
-    final sortedReactions = reactions.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    final topReactions = sortedReactions.take(3);
-    final total = reactions.values.fold(0, (sum, count) => sum + count);
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      textDirection: TextDirection.ltr,
-      children: [
-        ...topReactions.map(
-          (entry) => Padding(
-            padding: const EdgeInsets.only(right: 2),
-            child: Text(
-              ReactionData.getEmoji(entry.key),
-              style: const TextStyle(fontSize: 14),
-              textDirection: TextDirection.ltr,
+              ],
             ),
           ),
-        ),
-        const SizedBox(width: 6),
-        Text(
-          total.toString(),
-          style: AppTypography.caption.copyWith(
-            color: AppColors.textMuted,
-            fontWeight: FontWeight.w600,
-          ),
-          textDirection: TextDirection.ltr,
-        ),
-      ],
-    );
-  }
-}
 
-class _ReactionButton extends ConsumerStatefulWidget {
-  final Post post;
-  final Function(ReactionType) onReaction;
-
-  const _ReactionButton({required this.post, required this.onReaction});
-
-  @override
-  ConsumerState<_ReactionButton> createState() => _ReactionButtonState();
-}
-
-class _ReactionButtonState extends ConsumerState<_ReactionButton> {
-  OverlayEntry? _overlayEntry;
-  final LayerLink _layerLink = LayerLink();
-
-  void _showReactionPicker() {
-    HapticFeedback.lightImpact();
-
-    _overlayEntry = OverlayEntry(
-      builder: (context) => _ReactionPickerOverlay(
-        layerLink: _layerLink,
-        userReactions: widget.post.userReactions,
-        onReaction: (type) {
-          widget.onReaction(type);
-          _hideReactionPicker();
-        },
-        onDismiss: _hideReactionPicker,
-      ),
-    );
-
-    Overlay.of(context).insert(_overlayEntry!);
-  }
-
-  void _hideReactionPicker() {
-    _overlayEntry?.remove();
-    _overlayEntry = null;
-  }
-
-  @override
-  void dispose() {
-    _hideReactionPicker();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final hasReacted = widget.post.userReactions.isNotEmpty;
-    final primaryReaction = hasReacted ? widget.post.userReactions.first : null;
-    final s = ref.watch(stringsProvider);
-
-    return CompositedTransformTarget(
-      link: _layerLink,
-      child: GestureDetector(
-        onTap: () {
-          if (hasReacted) {
-            widget.onReaction(primaryReaction!);
-          } else {
-            widget.onReaction(ReactionType.heart);
-          }
-        },
-        onLongPress: _showReactionPicker,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: hasReacted
-                ? (isDark
-                      ? AppColors.primary.withValues(alpha: 0.2)
-                      : AppColors.softBlue)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (hasReacted)
-                Text(
-                  ReactionData.getEmoji(primaryReaction!),
-                  style: const TextStyle(fontSize: 18),
-                )
-              else
-                Icon(
-                  Icons.favorite_outline_rounded,
-                  size: 20,
-                  color: AppColors.textMuted,
-                ),
-              const SizedBox(width: 6),
-              Text(
-                hasReacted
-                    ? ReactionData.getLabel(primaryReaction!, strings: s)
-                    : s.react,
-                style: AppTypography.labelMedium.copyWith(
-                  color: hasReacted ? AppColors.primary : AppColors.textMuted,
-                  fontWeight: hasReacted ? FontWeight.w600 : FontWeight.w500,
+          // Floating 6-reaction SVG pill (smooth scale + fade pop-in/out)
+          PositionedDirectional(
+            bottom: 52,
+            start: 12,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              reverseDuration: const Duration(milliseconds: 160),
+              switchInCurve: Curves.easeOutBack,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, anim) => FadeTransition(
+                opacity: anim,
+                child: ScaleTransition(
+                  scale: Tween<double>(begin: 0.88, end: 1.0).animate(anim),
+                  alignment: isArabic
+                      ? Alignment.bottomRight
+                      : Alignment.bottomLeft,
+                  child: child,
                 ),
               ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ReactionPickerOverlay extends StatelessWidget {
-  final LayerLink layerLink;
-  final Set<ReactionType> userReactions;
-  final Function(ReactionType) onReaction;
-  final VoidCallback onDismiss;
-
-  const _ReactionPickerOverlay({
-    required this.layerLink,
-    required this.userReactions,
-    required this.onReaction,
-    required this.onDismiss,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final screenWidth = MediaQuery.of(context).size.width;
-
-    return Stack(
-      children: [
-        // Dismiss area
-        Positioned.fill(
-          child: GestureDetector(
-            onTap: onDismiss,
-            behavior: HitTestBehavior.opaque,
-            child: Container(color: Colors.transparent),
-          ),
-        ),
-
-        // Picker - centered horizontally on screen, above button
-        CompositedTransformFollower(
-          link: layerLink,
-          targetAnchor: isRtl ? Alignment.topRight : Alignment.topLeft,
-          followerAnchor: isRtl ? Alignment.bottomRight : Alignment.bottomLeft,
-          offset: const Offset(0, -8),
-          child: Material(
-            color: Colors.transparent,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: screenWidth - 32),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                decoration: BoxDecoration(
-                  color: isDark ? AppColors.surfaceDark : Colors.white,
-                  borderRadius: BorderRadius.circular(AppTheme.radius2xl),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.15),
-                      blurRadius: 20,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: ReactionType.values.map((type) {
-                    final isSelected = userReactions.contains(type);
-                    return GestureDetector(
-                      onTap: () {
+              child: _showReactionPicker
+                  ? ReactionPickerPill(
+                      key: const ValueKey<String>('reaction_picker'),
+                      userReactions: post.userReactions,
+                      isArabic: isArabic,
+                      onSelect: (type) {
                         HapticFeedback.lightImpact();
-                        onReaction(type);
+                        _setShowReactionPicker(false);
+                        _triggerReactionPop();
+                        ref
+                            .read(sanadSoundServiceProvider)
+                            .play(SanadSoundCue.reaction);
+                        widget.onReaction(type);
                       },
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? AppColors.primary.withValues(alpha: 0.1)
-                              : Colors.transparent,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Text(
-                          ReactionData.getEmoji(type),
-                          style: TextStyle(fontSize: isSelected ? 26 : 22),
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
+                    )
+                  : const SizedBox.shrink(
+                      key: ValueKey<String>('reaction_picker_hidden'),
+                    ),
             ),
           ),
-        ),
-      ],
-    );
-  }
-}
-
-class _ActionButton extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool isActive;
-
-  const _ActionButton({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.isActive = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return InkWell(
-      // Changed GestureDetector to InkWell
-      onTap: () {
-        HapticFeedback.lightImpact();
-        onTap();
-      },
-      borderRadius: BorderRadius.circular(
-        AppTheme.radiusMd,
-      ), // Added borderRadius for InkWell
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: isActive
-              ? (isDark
-                    ? AppColors.primary.withValues(alpha: 0.2)
-                    : AppColors.softBlue)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 20,
-              color: isActive ? AppColors.primary : AppColors.textMuted,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: AppTypography.labelMedium.copyWith(
-                color: isActive ? AppColors.primary : AppColors.textMuted,
-                fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
+        ],
       ),
     );
   }

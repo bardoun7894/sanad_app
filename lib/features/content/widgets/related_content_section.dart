@@ -160,7 +160,7 @@ class _RelatedCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
-                        article.category!,
+                        article.localizedCategory(context),
                         style: const TextStyle(
                           color: AppColors.primary,
                           fontSize: 10,

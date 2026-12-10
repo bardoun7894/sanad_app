@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/streak_provider.dart';
+import '../../gamification/providers/monthly_gamification_provider.dart';
 
 /// Animated streak badge showing current streak count
 class StreakBadge extends ConsumerWidget {
@@ -16,8 +17,8 @@ class StreakBadge extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final streakData = ref.watch(streakProvider);
-    final streak = streakData.currentStreak;
-    final isActive = streakData.isStreakActive;
+    final streak = ref.watch(unifiedStreakCountProvider);
+    final isActive = streak > 0 || streakData.isStreakActive;
 
     if (streak == 0) {
       return const SizedBox.shrink();
@@ -197,8 +198,7 @@ class StreakIndicator extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final streakData = ref.watch(streakProvider);
-    final streak = streakData.currentStreak;
+    final streak = ref.watch(unifiedStreakCountProvider);
 
     if (streak == 0) {
       return const SizedBox.shrink();

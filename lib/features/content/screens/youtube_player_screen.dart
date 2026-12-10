@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
+import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/content_share_utils.dart';
@@ -17,6 +18,8 @@ class YouTubePlayerScreen extends StatefulWidget {
 }
 
 class _YouTubePlayerScreenState extends State<YouTubePlayerScreen> {
+  static const String _embedOrigin = 'https://sanadtherapy.com';
+
   late final WebViewController _controller;
   bool _isLoading = true;
   bool _hasError = false;
@@ -31,13 +34,13 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen> {
     final videoId = widget.content.youTubeVideoId;
     if (videoId == null) return;
 
-    // Use iframe embed HTML — far more reliable in WebViews than loading
-    // m.youtube.com (which triggers sign-in redirects, consent pages, etc.)
     final embedHtml =
         '''
 <!DOCTYPE html>
 <html>
 <head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -49,8 +52,9 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen> {
 <body>
   <div class="video-container">
     <iframe
-      src="https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&playsinline=1&rel=0&modestbranding=1"
-      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+      src="https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&playsinline=1&rel=0&modestbranding=1&origin=$_embedOrigin&widget_referrer=$_embedOrigin"
+      referrerpolicy="strict-origin-when-cross-origin"
+      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
       allowfullscreen>
     </iframe>
   </div>
@@ -58,7 +62,17 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen> {
 </html>
 ''';
 
-    final controller = WebViewController();
+    late final PlatformWebViewControllerCreationParams params;
+    if (WebViewPlatform.instance is WebKitWebViewPlatform) {
+      params = WebKitWebViewControllerCreationParams(
+        allowsInlineMediaPlayback: true,
+        mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{},
+      );
+    } else {
+      params = const PlatformWebViewControllerCreationParams();
+    }
+
+    final controller = WebViewController.fromPlatformCreationParams(params);
 
     if (controller.platform is AndroidWebViewController) {
       final androidController = controller.platform as AndroidWebViewController;
@@ -71,41 +85,41 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen> {
       ..setNavigationDelegate(
         NavigationDelegate(
           onPageStarted: (_) {
-            if (mounted)
+            if (mounted) {
               setState(() {
                 _isLoading = true;
                 _hasError = false;
               });
+            }
           },
           onPageFinished: (_) {
             if (mounted) setState(() => _isLoading = false);
           },
           onWebResourceError: (error) {
-            // Only show error for main frame failures, not sub-resources
             if (error.isForMainFrame == true) {
-              if (mounted)
+              if (mounted) {
                 setState(() {
                   _isLoading = false;
                   _hasError = true;
                 });
+              }
             }
           },
           onNavigationRequest: (request) {
-            // Allow YouTube embed and nocookie domains
             final url = request.url;
-            if (url.contains('youtube-nocookie.com') ||
+            if (url.startsWith(_embedOrigin) ||
+                url.contains('youtube-nocookie.com') ||
                 url.contains('youtube.com') ||
                 url.contains('youtu.be') ||
                 url.startsWith('about:')) {
               return NavigationDecision.navigate;
             }
-            // Open anything else (ads, external links) in external browser
             launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
             return NavigationDecision.prevent;
           },
         ),
       )
-      ..loadHtmlString(embedHtml, baseUrl: 'https://www.youtube-nocookie.com');
+      ..loadHtmlString(embedHtml, baseUrl: _embedOrigin);
   }
 
   void _openExternal() async {

@@ -102,4 +102,35 @@ class JournalRepository {
     final box = await _openBox();
     await box.delete(id);
   }
+
+  /// Permanently wipes all local encrypted journal entries and encryption keys.
+  /// Called during account deletion to honor Spec 006 FR-012.
+  Future<void> clearAll() async {
+    try {
+      final existing = _box;
+      if (existing != null && existing.isOpen) {
+        await existing.clear();
+        await existing.close();
+      } else if (Hive.isBoxOpen(_boxName)) {
+        final box = Hive.box(_boxName);
+        await box.clear();
+        await box.close();
+      }
+      _box = null;
+      await Hive.deleteBoxFromDisk(_boxName);
+    } catch (e) {
+      debugPrint('Failed clearing journal Hive box: $e');
+    }
+    try {
+      await _secureStorage.delete(key: _keyStorageKey);
+    } catch (_) {}
+    try {
+      if (Hive.isBoxOpen('journal_key_fallback')) {
+        await Hive.box('journal_key_fallback').delete(_keyStorageKey);
+      } else {
+        final fallback = await Hive.openBox('journal_key_fallback');
+        await fallback.delete(_keyStorageKey);
+      }
+    } catch (_) {}
+  }
 }

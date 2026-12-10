@@ -1,8 +1,12 @@
+import 'dart:ui';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/theme/soft_glass_tokens.dart';
+import '../core/theme/sanad_motion.dart';
+import '../core/services/sanad_sound_service.dart';
 import '../features/home/home_screen.dart';
 import '../features/chat/chat_screen.dart';
 import '../features/chat/screens/user_chat_list_screen.dart';
@@ -34,7 +38,6 @@ import '../features/therapist_chat/providers/therapist_chat_provider.dart'
     show userUnreadCountProvider;
 import '../features/subscription/screens/subscription_screen.dart';
 import '../features/subscription/screens/payment_method_screen.dart';
-import '../features/subscription/screens/apple_pay_screen.dart';
 import '../features/subscription/screens/card_payment_screen.dart';
 import '../features/subscription/screens/google_pay_screen.dart';
 import '../features/subscription/screens/paypal_payment_screen.dart';
@@ -49,6 +52,7 @@ import '../features/admin/screens/users_list_screen.dart';
 import '../features/admin/screens/verification_list_screen.dart';
 import '../features/admin/screens/admin_dashboard_screen.dart';
 import '../features/admin/screens/cms/content_management_screen.dart';
+import '../features/admin/screens/cms/official_posts_management_screen.dart';
 import '../features/admin/screens/cms/quotes_management_screen.dart';
 import '../features/admin/screens/cms/challenges_management_screen.dart';
 import '../features/admin/screens/cms/faqs_management_screen.dart';
@@ -106,13 +110,19 @@ import '../features/chat/screens/hybrid_chat_screen.dart';
 import '../features/more/faq_screen.dart';
 import '../features/more/static_page_screen.dart';
 import '../features/insights/insights_screen.dart';
+import '../features/gamification/screens/badge_cabinet_screen.dart';
+import '../features/gamification/screens/sanad_wallet_screen.dart';
+import '../features/reels/screens/reels_player_screen.dart';
+import '../features/admin/screens/cms/reels_management_screen.dart';
 import '../features/admin/screens/clinic_report_viewer_screen.dart';
 import '../features/admin/screens/ai_analytics_screen.dart';
+import '../features/admin/screens/user_journey_screen.dart';
 import '../features/admin/screens/mood_feed_screen.dart';
 import '../features/common/screens/maintenance_screen.dart';
 import '../features/common/screens/force_update_screen.dart';
 import '../core/providers/system_settings_provider.dart';
 import '../core/services/app_version_gate.dart';
+import '../core/services/user_journey_tracker.dart';
 import 'app_routes.dart';
 export 'app_routes.dart';
 
@@ -423,7 +433,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.community,
         name: 'community',
-        builder: (context, state) => const CommunityScreen(),
+        builder: (context, state) => CommunityScreen(
+          initialPostId: state.uri.queryParameters['postId'],
+          initialTab: state.uri.queryParameters['tab'],
+        ),
       ),
       GoRoute(
         path: AppRoutes.bookings,
@@ -579,17 +592,6 @@ final routerProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
-        path: AppRoutes.applePayPayment,
-        name: 'applePayPayment',
-        builder: (context, state) {
-          final args = PaymentRouteArgs.fromExtra(state.extra);
-          return ApplePayScreen(
-            product: args.product,
-            bookingId: args.bookingId,
-          );
-        },
-      ),
-      GoRoute(
         path: AppRoutes.freemiusPayment,
         name: 'freemiusPayment',
         builder: (context, state) {
@@ -644,6 +646,23 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.insights,
         name: 'insights',
         builder: (context, state) => const InsightsScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.badges,
+        name: 'badges',
+        builder: (context, state) => const BadgeCabinetScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.wallet,
+        name: 'wallet',
+        builder: (context, state) => const SanadWalletScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.reels,
+        name: 'reels',
+        builder: (context, state) => ReelsPlayerScreen(
+          initialReelId: state.uri.queryParameters['id'],
+        ),
       ),
 
       // Review route
@@ -825,6 +844,17 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const ContentManagementScreen(),
           ),
           GoRoute(
+            path: '/admin/cms/official-posts',
+            name: 'adminOfficialPosts',
+            builder: (context, state) =>
+                const OfficialPostsManagementScreen(),
+          ),
+          GoRoute(
+            path: '/admin/cms/reels',
+            name: 'adminReels',
+            builder: (context, state) => const ReelsManagementScreen(),
+          ),
+          GoRoute(
             path: '/admin/cms/challenges',
             name: 'adminChallenges',
             builder: (context, state) => const ChallengesManagementScreen(),
@@ -929,6 +959,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const AiAnalyticsScreen(),
           ),
           GoRoute(
+            path: AppRoutes.adminUserJourney,
+            name: 'adminUserJourney',
+            builder: (context, state) => const UserJourneyScreen(),
+          ),
+          GoRoute(
             path: '/admin/reports',
             name: 'adminReports',
             builder: (context, state) => const ReportsScreen(),
@@ -953,6 +988,17 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
 
+  // Track section visits and dwell time across all user-facing routes.
+  UserJourneyTracker.instance.start();
+  void trackCurrentRoute() {
+    final path = router.routerDelegate.currentConfiguration.uri.path;
+    UserJourneyTracker.instance.onRouteChanged(path);
+  }
+  router.routerDelegate.addListener(trackCurrentRoute);
+  ref.onDispose(() {
+    router.routerDelegate.removeListener(trackCurrentRoute);
+  });
+
   // Trigger refresh when auth state changes
   ref.listen(authProvider, (_, _) {
     router.refresh();
@@ -972,6 +1018,12 @@ class MainScaffold extends ConsumerStatefulWidget {
 class _MainScaffoldState extends ConsumerState<MainScaffold> {
   int _currentIndex = 0;
 
+  @override
+  void initState() {
+    super.initState();
+    UserJourneyTracker.instance.onMainTabChanged(_currentIndex);
+  }
+
   List<Widget> get _screens => [
     const HomeScreen(),
     const TherapySelectionScreen(), // Selection screen as entry point to therapists
@@ -980,11 +1032,13 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
     const MoreScreen(),
   ];
 
-  /// Handle tab selection with guest mode check
+  /// Handle tab selection with calm glide sound cue
   void _onTabSelected(int index) {
-    // Profile tab requires login - moved to More Screen items
-    // if (index == 4 && !_isAuthenticated) { ... }
-    setState(() => _currentIndex = index);
+    if (_currentIndex != index) {
+      ref.read(sanadSoundServiceProvider).play(SanadSoundCue.glide);
+      setState(() => _currentIndex = index);
+      UserJourneyTracker.instance.onMainTabChanged(index);
+    }
   }
 
   @override
@@ -998,52 +1052,67 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
   }
 
   Widget _buildBottomNavBar(dynamic s) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Theme.of(context).brightness == Brightness.dark
-            ? const Color(0xFF1F2937)
-            : Colors.white,
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(32),
-          topRight: Radius.circular(32),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            offset: const Offset(0, -8),
-            blurRadius: 30,
-          ),
-        ],
+    final tokens = SoftGlassTokens.of(context);
+
+    return ClipRRect(
+      borderRadius: const BorderRadius.only(
+        topLeft: Radius.circular(30),
+        topRight: Radius.circular(30),
       ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _buildNavItem(
-                icon: Icons.home_rounded,
-                label: s.navHome,
-                index: 0,
-              ),
-              _buildNavItem(
-                icon: Icons.medical_services_outlined,
-                label: s.navTherapists,
-                index: 1,
-              ),
-              _buildFloatingMessageButton(),
-              _buildNavItem(
-                icon: Icons.people_outline_rounded,
-                label: s.navCommunity,
-                index: 3,
-              ),
-              _buildNavItem(
-                icon: Icons.menu_rounded,
-                label: s.navMore,
-                index: 4,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(
+          sigmaX: tokens.blurSigmaChrome,
+          sigmaY: tokens.blurSigmaChrome,
+        ),
+        child: Container(
+          decoration: BoxDecoration(
+            color: tokens.glassSurface,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(30),
+              topRight: Radius.circular(30),
+            ),
+            border: Border(
+              top: BorderSide(color: tokens.glassBorder, width: 1.2),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: tokens.glassShadow,
+                offset: const Offset(0, -6),
+                blurRadius: 24,
               ),
             ],
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _buildNavItem(
+                    icon: Icons.home_rounded,
+                    label: s.navHome,
+                    index: 0,
+                  ),
+                  _buildNavItem(
+                    icon: Icons.medical_services_outlined,
+                    label: s.navTherapists,
+                    index: 1,
+                  ),
+                  _buildFloatingMessageButton(),
+                  _buildNavItem(
+                    icon: Icons.people_outline_rounded,
+                    label: s.navCommunity,
+                    index: 3,
+                  ),
+                  _buildNavItem(
+                    icon: Icons.menu_rounded,
+                    label: s.navMore,
+                    index: 4,
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -1055,22 +1124,42 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
     required String label,
     required int index,
   }) {
+    final tokens = SoftGlassTokens.of(context);
     final isActive = _currentIndex == index;
-    const activeColor = AppColors.primary;
+    final activeColor = tokens.tealPrimary;
     const inactiveColor = AppColors.navInactive;
 
     return GestureDetector(
       onTap: () => _onTabSelected(index),
       behavior: HitTestBehavior.opaque,
       child: SizedBox(
-        width: 56,
+        width: 58,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 26, color: isActive ? activeColor : inactiveColor),
-            const SizedBox(height: 4),
+            AnimatedContainer(
+              duration: SanadMotion.reduceMotion(context)
+                  ? Duration.zero
+                  : SanadMotion.micro,
+              curve: SanadMotion.calmOut,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: isActive
+                    ? activeColor.withValues(alpha: 0.14)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Icon(
+                icon,
+                size: 24,
+                color: isActive ? activeColor : inactiveColor,
+              ),
+            ),
+            const SizedBox(height: 3),
             Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 10,
                 fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
@@ -1098,74 +1187,83 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
 
   Widget _buildFloatingMessageButton() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = SoftGlassTokens.of(context);
     final isActive = _currentIndex == 2;
     final unreadCount = _unreadMessageCount();
 
     return GestureDetector(
       onTap: () => _onTabSelected(2),
-      child: Transform.translate(
-        offset: const Offset(0, -24),
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: AppColors.primary,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.primary.withValues(alpha: 0.4),
-                    offset: const Offset(0, 4),
-                    blurRadius: 16,
-                  ),
-                ],
-                border: Border.all(
-                  color: isDark ? const Color(0xFF1F2937) : Colors.white,
-                  width: 4,
-                ),
+      behavior: HitTestBehavior.opaque,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          AnimatedContainer(
+            duration: SanadMotion.reduceMotion(context)
+                ? Duration.zero
+                : SanadMotion.micro,
+            curve: SanadMotion.calmOut,
+            width: 50,
+            height: 50,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [tokens.tealPrimary, tokens.tealDeep],
               ),
-              child: Icon(
-                isActive
-                    ? Icons.chat_bubble_rounded
-                    : Icons.chat_bubble_outline_rounded,
-                size: 28,
-                color: Colors.white,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: tokens.tealPrimary.withValues(
+                    alpha: isActive ? 0.42 : 0.26,
+                  ),
+                  offset: const Offset(0, 4),
+                  blurRadius: isActive ? 16 : 12,
+                ),
+              ],
+              border: Border.all(
+                color: tokens.glassHighlight,
+                width: 2.2,
               ),
             ),
-            if (unreadCount > 0)
-              Positioned(
-                top: -2,
-                right: -2,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5),
-                  constraints: const BoxConstraints(
-                    minWidth: 20,
-                    minHeight: 20,
+            child: Icon(
+              isActive
+                  ? Icons.chat_bubble_rounded
+                  : Icons.chat_bubble_outline_rounded,
+              size: 24,
+              color: Colors.white,
+            ),
+          ),
+          if (unreadCount > 0)
+            Positioned(
+              top: -3,
+              right: -3,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                constraints: const BoxConstraints(
+                  minWidth: 19,
+                  minHeight: 19,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEF4444),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: isDark ? const Color(0xFF14222B) : Colors.white,
+                    width: 2,
                   ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEF4444),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: isDark ? const Color(0xFF1F2937) : Colors.white,
-                      width: 2,
-                    ),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    unreadCount > 9 ? '9+' : '$unreadCount',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      height: 1,
-                    ),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  unreadCount > 9 ? '9+' : '$unreadCount',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    height: 1,
                   ),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }

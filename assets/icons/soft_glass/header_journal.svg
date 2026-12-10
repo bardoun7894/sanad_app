@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="nbCover" x1="10" y1="14" x2="46" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8B5CF6"/>
+      <stop offset="100%" stop-color="#5B21B6"/>
+    </linearGradient>
+    <linearGradient id="nbPage" x1="14" y1="16" x2="46" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFDF9"/>
+      <stop offset="100%" stop-color="#F1E8FF"/>
+    </linearGradient>
+    <linearGradient id="nbRing" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#C4B5FD"/>
+      <stop offset="50%" stop-color="#7C3AED"/>
+      <stop offset="100%" stop-color="#4C1D95"/>
+    </linearGradient>
+    <linearGradient id="penBody" x1="36" y1="20" x2="54" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="55%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+  </defs>
+  <!-- Spark rays top-right -->
+  <path d="M47 10L49 14.5" stroke="#8B5CF6" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M52 15.5L55.5 17.5" stroke="#A78BFA" stroke-width="2.3" stroke-linecap="round"/>
+  <!-- Back violet cover -->
+  <rect x="11" y="15" width="35" height="41" rx="8" fill="url(#nbCover)"/>
+  <!-- Warm paper sheet -->
+  <rect x="14.5" y="17.5" width="30.5" height="35.5" rx="6" fill="url(#nbPage)"/>
+  <!-- Spiral binder rings -->
+  <rect x="16.5" y="10.5" width="4.4" height="10.5" rx="2.2" fill="url(#nbRing)"/>
+  <rect x="24" y="10.5" width="4.4" height="10.5" rx="2.2" fill="url(#nbRing)"/>
+  <rect x="31.5" y="10.5" width="4.4" height="10.5" rx="2.2" fill="url(#nbRing)"/>
+  <rect x="39" y="10.5" width="4.4" height="10.5" rx="2.2" fill="url(#nbRing)"/>
+  <!-- Soft notebook lines -->
+  <rect x="20" y="27.5" width="17" height="3.2" rx="1.6" fill="#C4B5FD"/>
+  <rect x="20" y="34.5" width="14" height="3.2" rx="1.6" fill="#DDD6FE"/>
+  <rect x="20" y="41.5" width="10.5" height="3.2" rx="1.6" fill="#DDD6FE"/>
+  <!-- Glossy 3D blue pen resting diagonally -->
+  <g transform="rotate(28 45 36)">
+    <rect x="41.5" y="19" width="8" height="27" rx="4" fill="url(#penBody)"/>
+    <rect x="41.5" y="27" width="8" height="3.4" fill="#F59E0B"/>
+    <path d="M42.2 44.5L45.5 52.5L48.8 44.5H42.2Z" fill="#93C5FD"/>
+    <path d="M44.3 49.5L45.5 52.5L46.7 49.5H44.3Z" fill="#1E3A8A"/>
+    <path d="M43.8 22V41" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="1.6" stroke-linecap="round"/>
+  </g>
+</svg>

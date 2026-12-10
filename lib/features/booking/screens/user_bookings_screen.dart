@@ -13,14 +13,21 @@ import '../../therapists/repositories/therapist_repository.dart';
 import '../../therapist_chat/models/therapist_chat.dart';
 import '../../therapist_chat/providers/therapist_chat_access_provider.dart';
 import '../providers/user_booking_provider.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import '../../../core/theme/soft_glass_tokens.dart';
+import '../../../core/services/sanad_sound_service.dart';
+import '../../../core/widgets/glass_card.dart';
+import '../../../core/widgets/sanad_glass_background.dart';
 import '../../../core/widgets/loading_state_widget.dart';
 import '../../../core/widgets/error_state_widget.dart';
-import '../../../core/widgets/empty_state_widget.dart';
 import '../../reviews/providers/review_provider.dart';
 
 // Provider to fetch therapist details for a specific booking
 final bookingTherapistProvider =
-    FutureProvider.family<TherapistProfile?, String>((ref, therapistId) {
+    FutureProvider.autoDispose.family<TherapistProfile?, String>((
+      ref,
+      therapistId,
+    ) {
       return ref
           .watch(therapistRepositoryProvider)
           .getTherapistById(therapistId);
@@ -59,10 +66,11 @@ class _UserBookingsScreenState extends ConsumerState<UserBookingsScreen>
     final s = ref.watch(stringsProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
+    final tokens = SoftGlassTokens.of(context);
+
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.backgroundDark
-          : AppColors.backgroundLight,
+      extendBodyBehindAppBar: true,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: Text(
           s.myBookings, // "My Sessions" / "حجوزاتي"
@@ -72,58 +80,65 @@ class _UserBookingsScreenState extends ConsumerState<UserBookingsScreen>
           ),
         ),
         backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         centerTitle: true,
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-            child: Container(
-              height: 52,
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? const Color(0xFF1F2937)
-                    : const Color(0xFFF1F5F9), // Slate-100
-                borderRadius: BorderRadius.circular(26), // Pill shape
-              ),
-              child: TabBar(
-                controller: _tabController,
-                indicatorSize: TabBarIndicatorSize.tab,
-                dividerColor: Colors.transparent,
-                indicator: BoxDecoration(
-                  borderRadius: BorderRadius.circular(22),
-                  color: isDark ? const Color(0xFF374151) : Colors.white,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.04),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
+      body: SanadGlassBackground(
+        child: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                child: Container(
+                  height: 50,
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: tokens.glassSurface,
+                    borderRadius: BorderRadius.circular(26),
+                    border: Border.all(color: tokens.glassBorder),
+                  ),
+                  child: TabBar(
+                    controller: _tabController,
+                    indicatorSize: TabBarIndicatorSize.tab,
+                    dividerColor: Colors.transparent,
+                    indicator: BoxDecoration(
+                      borderRadius: BorderRadius.circular(22),
+                      color: tokens.glassSurfaceElevated,
+                      boxShadow: [
+                        BoxShadow(
+                          color: tokens.glassShadow,
+                          blurRadius: 10,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
-                  ],
+                    labelColor: tokens.tealPrimary,
+                    unselectedLabelColor: isDark
+                        ? const Color(0xFF94A3B8)
+                        : const Color(0xFF64748B),
+                    labelStyle: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontFamily: 'Tajawal',
+                    ),
+                    unselectedLabelStyle: const TextStyle(
+                      fontWeight: FontWeight.w500,
+                      fontFamily: 'Tajawal',
+                    ),
+                    tabs: [
+                      Tab(text: s.upcoming), // "Upcoming" / "القادمة"
+                      Tab(text: s.tabHistory), // "History" / "التاريخ"
+                    ],
+                  ),
                 ),
-                labelColor: isDark ? Colors.white : AppColors.primary,
-                unselectedLabelColor: isDark
-                    ? const Color(0xFF94A3B8)
-                    : const Color(0xFF64748B),
-                labelStyle: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontFamily: 'Tajawal',
-                ),
-                unselectedLabelStyle: const TextStyle(
-                  fontWeight: FontWeight.w500,
-                  fontFamily: 'Tajawal',
-                ),
-                tabs: [
-                  Tab(text: s.upcoming), // "Upcoming" / "القادمة"
-                  Tab(text: s.tabHistory), // "History" / "التاريخ"
-                ],
               ),
-            ),
+              Expanded(
+                child: _UserBookingsContent(tabController: _tabController),
+              ),
+            ],
           ),
-          Expanded(child: _UserBookingsContent(tabController: _tabController)),
-        ],
+        ),
       ),
     );
   }
@@ -143,6 +158,124 @@ class _UserBookingsContent extends StatelessWidget {
   }
 }
 
+class _SoftGlassBookingsEmptyCard extends StatelessWidget {
+  const _SoftGlassBookingsEmptyCard({
+    required this.title,
+    required this.subtitle,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final String title;
+  final String subtitle;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = SoftGlassTokens.of(context);
+
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 108),
+        child: GlassCard(
+          borderRadius: 28,
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 38),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 88,
+                height: 88,
+                decoration: BoxDecoration(
+                  color: tokens.glassSurfaceElevated,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: tokens.glassBorder, width: 1.4),
+                  boxShadow: [
+                    BoxShadow(
+                      color: tokens.tealPrimary.withValues(alpha: 0.14),
+                      blurRadius: 22,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                alignment: Alignment.center,
+                child: SvgPicture.asset(
+                  'assets/icons/soft_glass/calendar_empty.svg',
+                  width: 52,
+                  height: 52,
+                ),
+              ),
+              const SizedBox(height: 24),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: AppTypography.headingMedium.copyWith(
+                  color: isDark ? Colors.white : AppColors.textPrimary,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: AppTypography.bodyMedium.copyWith(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.72)
+                      : AppColors.textSecondary,
+                  height: 1.45,
+                ),
+              ),
+              if (actionLabel != null && onAction != null) ...[
+                const SizedBox(height: 26),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [tokens.tealPrimary, tokens.tealDeep],
+                    ),
+                    borderRadius: BorderRadius.circular(999),
+                    boxShadow: [
+                      BoxShadow(
+                        color: tokens.tealPrimary.withValues(alpha: 0.28),
+                        blurRadius: 16,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: ElevatedButton.icon(
+                    onPressed: onAction,
+                    icon: const Icon(Icons.add_rounded, size: 20),
+                    label: Text(
+                      actionLabel!,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.transparent,
+                      shadowColor: Colors.transparent,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 28,
+                        vertical: 14,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _UpcomingBookingsList extends ConsumerWidget {
   const _UpcomingBookingsList();
 
@@ -154,12 +287,14 @@ class _UpcomingBookingsList extends ConsumerWidget {
     return bookingsAsync.when(
       data: (bookings) {
         if (bookings.isEmpty) {
-          return EmptyStateWidget(
-            icon: Icons.calendar_month_rounded,
-            message: s.noUpcomingSessions,
-            description: s.scheduledSessionsAppearHere,
+          return _SoftGlassBookingsEmptyCard(
+            title: s.noUpcomingSessions,
+            subtitle: s.scheduledSessionsAppearHere,
             actionLabel: s.bookSession,
-            onAction: () => context.push(AppRoutes.therapists),
+            onAction: () {
+              ref.read(sanadSoundServiceProvider).play(SanadSoundCue.tap);
+              context.push(AppRoutes.therapists);
+            },
           );
         }
 
@@ -167,7 +302,7 @@ class _UpcomingBookingsList extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(
             horizontal: 20,
             vertical: 24,
-          ), // More padding
+          ),
           itemCount: bookings.length,
           separatorBuilder: (context, index) => const SizedBox(height: 20),
           itemBuilder: (context, index) {
@@ -196,10 +331,9 @@ class _PastBookingsList extends ConsumerWidget {
     return bookingsAsync.when(
       data: (bookings) {
         if (bookings.isEmpty) {
-          return EmptyStateWidget(
-            icon: Icons.history_rounded,
-            message: s.noSessionHistory,
-            description: s.pastSessionsArchivedHere,
+          return _SoftGlassBookingsEmptyCard(
+            title: s.noSessionHistory,
+            subtitle: s.pastSessionsArchivedHere,
           );
         }
 
@@ -259,8 +393,8 @@ class _UserBookingCard extends ConsumerWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(
-              isDark ? 0.2 : 0.05,
+            color: Colors.black.withValues(
+              alpha: isDark ? 0.2 : 0.05,
             ), // Very subtle shadow
             blurRadius: 10,
             offset: const Offset(0, 4),

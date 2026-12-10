@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'models/mood_enums.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soft_glass_tokens.dart';
 import '../../core/widgets/sanad_button.dart';
+import '../../core/widgets/sanad_glass_background.dart';
 import '../../core/l10n/language_provider.dart';
 import 'models/mood_entry.dart';
 import 'providers/mood_tracker_provider.dart';
@@ -67,9 +70,10 @@ class MoodTrackerScreen extends ConsumerWidget {
                   shape: BoxShape.circle,
                 ),
                 child: Center(
-                  child: Text(
-                    MoodMetadata.getEmoji(entry.mood),
-                    style: const TextStyle(fontSize: 32),
+                  child: SvgPicture.asset(
+                    MoodTypeExtension.svgAsset(entry.mood),
+                    width: 36,
+                    height: 36,
                   ),
                 ),
               ),
@@ -161,40 +165,13 @@ class MoodTrackerScreen extends ConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final s = ref.watch(stringsProvider);
 
-    // Determine current mood color for ambient background
-    Color moodColor = AppColors.primary;
-    if (state.todayEntry != null) {
-      moodColor = _getMoodColor(state.todayEntry!.mood, false);
-    }
-
+    final tokens = SoftGlassTokens.of(context);
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.backgroundDark
-          : AppColors.backgroundLight,
-      body: Stack(
-        children: [
-          // Ambient Mood Background
-          Positioned.fill(
-            child: AnimatedContainer(
-              duration: const Duration(seconds: 1),
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(0, -0.6),
-                  radius: 1.2,
-                  colors: [
-                    moodColor.withValues(alpha: isDark ? 0.15 : 0.05),
-                    isDark
-                        ? AppColors.backgroundDark
-                        : AppColors.backgroundLight,
-                  ],
-                ),
-              ),
-            ),
-          ),
-
-          SafeArea(
-            child: Column(
-              children: [
+      backgroundColor: tokens.canvasBase,
+      body: SanadGlassBackground(
+        child: SafeArea(
+          child: Column(
+            children: [
                 // Header
                 _Header(
                   onBack: () => Navigator.of(context).pop(),
@@ -312,8 +289,7 @@ class MoodTrackerScreen extends ConsumerWidget {
               ],
             ),
           ),
-        ],
-      ),
+        ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showLogMoodSheet(context, ref),
         backgroundColor: AppColors.primary,
@@ -477,9 +453,10 @@ class _TodayMoodCard extends ConsumerWidget {
               shape: BoxShape.circle,
             ),
             child: Center(
-              child: Text(
-                MoodMetadata.getEmoji(entry!.mood),
-                style: const TextStyle(fontSize: 28),
+              child: SvgPicture.asset(
+                MoodTypeExtension.svgAsset(entry!.mood),
+                width: 30,
+                height: 30,
               ),
             ),
           ),

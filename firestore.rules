@@ -77,15 +77,18 @@ service cloud.firestore {
       // Authenticated users can read any profile (needed for community/chat)
       // Owner and Admin can write
       allow get: if isAuthenticated();
-      // Consent is recorded only by the authenticated callable via the Admin SDK.
-      allow create: if !request.resource.data.keys().hasAny(['ai_privacy_consent']) &&
+      // Consent and earned badge frames are written only by Cloud Functions via Admin SDK.
+      allow create: if !request.resource.data.keys().hasAny([
+          'ai_privacy_consent', 'equipped_badge_tier', 'equipped_badge_month'
+        ]) &&
         (isAdmin() || (isOwner(userId) &&
         request.resource.data.get('role', 'user') in ['user', 'therapist'] &&
         !request.resource.data.keys().hasAny(['app_store_original_transaction_id', 'app_store_environment', 'app_store_purchase_date']) &&
         request.resource.data.get('payment_gateway', '') != 'app_store'));
-      // Apple entitlements are written by the Admin SDK after server verification.
-      // A client cannot switch gateway to escape this protection or claim an Apple transaction.
-      allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ai_privacy_consent']) &&
+      // Apple entitlements and equipped badges are written by the Admin SDK after server verification.
+      allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'ai_privacy_consent', 'equipped_badge_tier', 'equipped_badge_month'
+        ]) &&
         (isAdmin() || (isOwner(userId) && hasSafeRoleChange() &&
         !request.resource.data.diff(resource.data).affectedKeys()
           .hasAny(['app_store_original_transaction_id', 'app_store_environment', 'app_store_purchase_date']) &&
@@ -131,6 +134,33 @@ service cloud.firestore {
         allow read: if isOwner(userId) || isAdmin() ||
           isAssignedTherapistFor(userId);
         allow write: if isOwner(userId) || isAdmin();
+      }
+
+      // Monthly Challenge Logs (Spec 008 — server-authoritative 10h timer ledger)
+      match /monthly_challenge_logs/{dateKey} {
+        allow read: if isOwner(userId) || isAdmin() ||
+          isAssignedTherapistFor(userId);
+        allow write: if isAdmin();
+      }
+
+      // Monthly Badges Archive (Spec 008 — server-awarded Gold/Silver/Bronze)
+      match /monthly_badges/{yearMonth} {
+        allow read: if isOwner(userId) || isAdmin() ||
+          isAssignedTherapistFor(userId);
+        allow write: if isAdmin();
+      }
+
+      // Unified Gamification Summary (Spec 008 — single source of truth)
+      match /gamification/{docId} {
+        allow read: if isOwner(userId) || isAdmin() ||
+          isAssignedTherapistFor(userId);
+        allow write: if isAdmin();
+      }
+
+      // Sanad Gold Coin Wallet Ledger (Spec 008 v2 — server-authoritative coins)
+      match /wallet_transactions/{txId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow write: if isAdmin();
       }
 
       // Clinical Notes Subcollection — staff-private. Written by admins and
@@ -332,17 +362,31 @@ service cloud.firestore {
     match /posts/{postId} {
       allow read: if true; // Publicly visible
 
+      // Spec 009: Regular users may only create text-only 'people' posts
+      // (no image_url, no post_source == 'sanad_official').
+      // Admins may create official Sanad Therapy posts with image_url.
       allow create: if isAuthenticated() && (
-        request.resource.data.author_id == request.auth.uid ||
-        isAdmin()
+        isAdmin() || (
+          request.resource.data.author_id == request.auth.uid &&
+          (!('post_source' in request.resource.data) ||
+            request.resource.data.post_source == 'people') &&
+          (!('image_url' in request.resource.data) ||
+            request.resource.data.image_url == null ||
+            request.resource.data.image_url == '')
+        )
       );
 
-      // Author can update/delete their own posts
+      // Author can update/delete their own posts (cannot escalate to official/image)
       // Any authenticated user can update engagement fields (reactions, comments count, reports)
-      // Admin can update any field (moderation: report_count reset, moderated_by, etc.)
+      // Admin can update any field (moderation, official posts)
       allow update: if isAuthenticated() && (
-        resource.data.author_id == request.auth.uid ||
         isAdmin() ||
+        (resource.data.author_id == request.auth.uid &&
+          (!('post_source' in request.resource.data) ||
+            request.resource.data.post_source == 'people') &&
+          (!('image_url' in request.resource.data) ||
+            request.resource.data.image_url == null ||
+            request.resource.data.image_url == '')) ||
         // Allow updating only engagement counters and metadata
         (request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['reactions', 'comments_count', 'report_count', 'updated_at']))
@@ -355,8 +399,20 @@ service cloud.firestore {
       // Comments Subcollection
       match /comments/{commentId} {
         allow read: if true;
-        allow create: if isAuthenticated();
-        allow update, delete: if isAuthenticated() && (
+        // Spec 009: Only admins may set is_official_reply == true.
+        allow create: if isAuthenticated() && (
+          isAdmin() ||
+          (!('is_official_reply' in request.resource.data) ||
+            request.resource.data.is_official_reply == false)
+        );
+        allow update: if isAuthenticated() && (
+          isAdmin() || (
+            resource.data.author_id == request.auth.uid &&
+            (!('is_official_reply' in request.resource.data) ||
+              request.resource.data.is_official_reply == false)
+          )
+        );
+        allow delete: if isAuthenticated() && (
           resource.data.author_id == request.auth.uid || isAdmin()
         );
       }
@@ -604,11 +660,20 @@ service cloud.firestore {
 
     // Chat Handoffs (AI-to-Therapist transitions)
     match /chat_handoffs/{handoffId} {
-      // Admin can read all, therapists can read assigned, users can read own
+      function isUnassignedPendingHandoff() {
+        return resource.data.status == 'pending' && (
+          !('therapist_id' in resource.data) ||
+          resource.data.therapist_id == null ||
+          resource.data.therapist_id == ''
+        );
+      }
+
+      // Admin can read all, therapists can read assigned or unassigned pending, users can read own
       allow get: if isAuthenticated() && (
         isAdmin() ||
         resource.data.user_id == request.auth.uid ||
-        resource.data.therapist_id == request.auth.uid
+        resource.data.therapist_id == request.auth.uid ||
+        (isTherapist() && isUnassignedPendingHandoff())
       );
       allow list: if isAuthenticated() && (
         isAdmin() ||
@@ -618,12 +683,20 @@ service cloud.firestore {
       );
       // Authenticated users can create (system creates on their behalf)
       allow create: if isAuthenticated();
-      // Admin and assigned therapist can update
+      // Admin, assigned therapist, or therapist claiming an unassigned pending handoff
       allow update: if isAuthenticated() && (
         isAdmin() ||
-        resource.data.therapist_id == request.auth.uid
+        resource.data.therapist_id == request.auth.uid ||
+        (isTherapist() &&
+          isUnassignedPendingHandoff() &&
+          request.resource.data.therapist_id == request.auth.uid)
       );
       allow delete: if isAdmin();
+    }
+
+    // Maintenance Subscribers (notify-when-back opt-in during maintenance)
+    match /maintenance_subscribers/{userId} {
+      allow read, write: if isOwner(userId) || isAdmin();
     }
 
     // Risk Alerts (Crisis Detection)
@@ -664,6 +737,37 @@ service cloud.firestore {
     match /signup_failures/{uid} {
       allow create, update: if isOwner(uid) || isAdmin();
       allow read, list, delete: if isAdmin();
+    }
+
+    // Sanad Reels — short vertical wellness videos (Spec 010)
+    match /reels/{reelId} {
+      allow read: if (resource.data.is_published == true) || isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isAuthenticated() &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['views_count', 'likes_count'])
+      );
+
+      match /likes/{uid} {
+        allow read: if isAuthenticated();
+        allow write: if isOwner(uid) || isAdmin();
+      }
+    }
+
+    // User Journey Telemetry — screen visits and dwell time per app section
+    // Authenticated users can only create events tagged with their own uid;
+    // only admins can read or clean up journey analytics.
+    match /user_journey_events/{eventId} {
+      allow create: if isAuthenticated() &&
+        request.resource.data.uid == request.auth.uid &&
+        request.resource.data.section is string &&
+        request.resource.data.section.size() > 0 &&
+        request.resource.data.section.size() <= 40 &&
+        request.resource.data.duration_seconds is number &&
+        request.resource.data.duration_seconds >= 1 &&
+        request.resource.data.duration_seconds <= 3600;
+      allow read, update, delete: if isAdmin();
     }
 
     // Default Deny

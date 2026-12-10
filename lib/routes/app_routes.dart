@@ -40,8 +40,11 @@ class AppRoutes {
   static const String aboutSanad = '/about-sanad';
   static const String faqs = '/faqs';
 
-  // AI / Insights routes
+  // AI / Insights & Gamification / Reels routes
   static const String insights = '/insights';
+  static const String badges = '/badges';
+  static const String wallet = '/wallet';
+  static const String reels = '/reels';
   static const String adminPatientReports = '/admin/patients/reports';
 
   // Payment routes
@@ -50,7 +53,6 @@ class AppRoutes {
   static const String googlePayPayment = '/google-pay-payment';
   static const String paypalPayment = '/paypal-payment';
   static const String cardPayment = '/card-payment';
-  static const String applePayPayment = '/apple-pay';
   static const String freemiusPayment = '/freemius-payment';
   static const String bankTransfer = '/bank-transfer';
   static const String receiptUpload = '/receipt-upload';
@@ -74,6 +76,7 @@ class AppRoutes {
   static const String adminDataManagement = '/admin/data-management';
   static const String adminCrisisAlerts = '/admin/crisis-alerts';
   static const String adminAiAnalytics = '/admin/ai-analytics';
+  static const String adminUserJourney = '/admin/user-journey';
   static const String adminSignupHealth = '/admin/signup-health';
   static const String adminMoods = '/admin/moods';
 
@@ -109,6 +112,7 @@ class AppRoutes {
     therapists,
     therapistProfile,
     community,
+    reels,
     login,
     signup,
     forgotPassword,

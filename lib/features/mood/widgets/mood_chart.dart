@@ -1,5 +1,6 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import '../models/mood_enums.dart';
 import 'package:intl/intl.dart';
 import '../../../core/theme/app_colors.dart';
@@ -67,19 +68,27 @@ class _MoodChartState extends State<MoodChart> {
     return label.isNotEmpty ? label.substring(0, 1) : '';
   }
 
-  String _getMoodLabel(int value) {
+  MoodType? _moodForScore(int value) {
     switch (value) {
       case 5:
-        return '😊';
+        return MoodType.happy;
       case 4:
-        return '😌';
+        return MoodType.calm;
+      case 3:
+        return MoodType.anxious;
       case 2:
-        return '😴';
+        return MoodType.tired;
       case 1:
-        return '😢';
+        return MoodType.sad;
       default:
-        return '';
+        return null;
     }
+  }
+
+  String _getMoodLabel(int value) {
+    final mood = _moodForScore(value);
+    if (mood == null) return '';
+    return MoodTypeExtension.localizedLabel(mood, widget.strings);
   }
 
   @override
@@ -238,9 +247,15 @@ class _MoodChartState extends State<MoodChart> {
               interval: 1,
               getTitlesWidget: (value, meta) {
                 if (value == 0 || value == 6) return const SizedBox.shrink();
-                return Text(
-                  _getMoodLabel(value.toInt()),
-                  style: const TextStyle(fontSize: 14),
+                final mood = _moodForScore(value.toInt());
+                if (mood == null) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: SvgPicture.asset(
+                    MoodTypeExtension.svgAsset(mood),
+                    width: 18,
+                    height: 18,
+                  ),
                 );
               },
             ),
@@ -287,7 +302,13 @@ class _MoodChartState extends State<MoodChart> {
             getTooltipItems: (touchedSpots) {
               return touchedSpots.map((spot) {
                 final mood = _getMoodLabel(spot.y.toInt());
-                return LineTooltipItem(mood, const TextStyle(fontSize: 20));
+                return LineTooltipItem(
+                  mood,
+                  AppTypography.labelSmall.copyWith(
+                    color: isDark ? Colors.white : AppColors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                );
               }).toList();
             },
           ),

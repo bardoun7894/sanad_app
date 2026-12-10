@@ -240,6 +240,19 @@ class _TherapistRow extends StatelessWidget {
                             isDark ? AppColors.textLight : AppColors.textDark,
                       ),
                     ),
+                    if (therapist.reviewCount > 0) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        langCode == 'ar'
+                            ? '(${therapist.reviewCount} تقييم)'
+                            : '(${therapist.reviewCount} reviews)',
+                        style: AppTypography.bodySmall.copyWith(
+                          color: isDark
+                              ? AppColors.textMuted
+                              : AppColors.textMutedLight,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ],

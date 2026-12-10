@@ -1,13 +1,15 @@
-import '../../../core/config/store_profile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/config/booking_pricing.dart';
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_shadows.dart';
-import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/app_typography.dart';
+import '../../../core/config/store_profile.dart';
 import '../../../core/l10n/language_provider.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
 import '../models/therapist.dart';
+import 'therapist_card_compact.dart';
+
+export 'therapist_card_compact.dart';
 
 class TherapistCard extends ConsumerWidget {
   final Therapist therapist;
@@ -24,439 +26,352 @@ class TherapistCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final s = ref.watch(stringsProvider);
-    final langState = ref.watch(languageProvider);
-    final langCode = langState.language.code;
+    final langCode = ref.watch(languageProvider).language.code;
 
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 16),
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
-          borderRadius: BorderRadius.circular(AppTheme.radiusXl),
-          boxShadow: AppShadows.soft,
-          border: Border.all(
-            color: isDark ? AppColors.borderDark : AppColors.borderLight,
-          ),
-        ),
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Avatar
-                  Container(
-                    width: 72,
-                    height: 72,
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? AppColors.primary.withValues(alpha: 0.2)
-                          : AppColors.softBlue,
-                      borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-                    ),
-                    child: therapist.imageUrl != null
-                        ? ClipRRect(
-                            borderRadius: BorderRadius.circular(
-                              AppTheme.radiusLg,
-                            ),
-                            child: Image.network(
-                              therapist.imageUrl!,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) =>
-                                  _buildAvatarPlaceholder(),
-                            ),
-                          )
-                        : _buildAvatarPlaceholder(),
-                  ),
-                  const SizedBox(width: 14),
-
-                  // Info
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                therapist.localizedName(langCode),
-                                style: AppTypography.headingSmall.copyWith(
-                                  color: isDark
-                                      ? Colors.white
-                                      : AppColors.textPrimary,
-                                ),
-                              ),
-                            ),
-                            if (therapist.isAvailableToday)
-                              Container(
-                                width: 8,
-                                height: 8,
-                                decoration: const BoxDecoration(
-                                  color: AppColors.success,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        if (!isAppleCoachingBuild)
-                          Text(
-                            therapist.localizedTitle(langCode),
-                            style: AppTypography.bodySmall.copyWith(
-                              color: AppColors.textMuted,
-                            ),
-                          ),
-                        const SizedBox(height: 8),
-
-                        // Rating and experience
-                        Row(
-                          children: [
-                            if (therapist.rating > 0) ...[
-                              Icon(
-                                Icons.star_rounded,
-                                size: 16,
-                                color: AppColors.moodHappy,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                therapist.rating.toStringAsFixed(1),
-                                style: AppTypography.labelMedium.copyWith(
-                                  color: isDark
-                                      ? Colors.white
-                                      : AppColors.textPrimary,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              if (therapist.reviewCount > 0 &&
-                                  therapist.reviews.isNotEmpty)
-                                Flexible(
-                                  child: Text(
-                                    ' (${therapist.reviewCount})',
-                                    style: AppTypography.caption.copyWith(
-                                      color: AppColors.textMuted,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                    maxLines: 1,
-                                  ),
-                                ),
-                              const SizedBox(width: 12),
-                            ],
-                            Icon(
-                              Icons.work_outline_rounded,
-                              size: 14,
-                              color: AppColors.textMuted,
-                            ),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                '${therapist.yearsExperience} ${s.years}',
-                                style: AppTypography.caption.copyWith(
-                                  color: AppColors.textMuted,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                                maxLines: 1,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(22),
+          child: Ink(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: AlignmentDirectional.topStart,
+                end: AlignmentDirectional.bottomEnd,
+                colors: isDark
+                    ? const [Color(0xFF172934), Color(0xFF101D26)]
+                    : const [Color(0xFFFFFFFF), Color(0xFFF2FAFC)],
               ),
-            ),
-
-            // Specialties (clinical; hidden on the Apple coaching build)
-            if (!isAppleCoachingBuild)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: SizedBox(
-                  height: 28,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: therapist.specialties.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 8),
-                    itemBuilder: (context, index) {
-                      final specialty = therapist.specialties[index];
-                      final bgColor = SpecialtyData.getColor(specialty);
-                      final iconColor = SpecialtyData.getIconColor(specialty);
-
-                      return Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? bgColor.withValues(alpha: 0.2)
-                              : bgColor.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(
-                            AppTheme.radius2xl,
-                          ),
-                        ),
-                        child: Text(
-                          SpecialtyData.getLabel(specialty, strings: s),
-                          style: AppTypography.caption.copyWith(
-                            color: iconColor,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: AppColors.primary.withValues(alpha: isDark ? 0.28 : 0.17),
+                width: 1.1,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: isDark
+                      ? Colors.black.withValues(alpha: 0.34)
+                      : const Color(0xFF0C5A67).withValues(alpha: 0.08),
+                  blurRadius: 18,
+                  offset: const Offset(0, 7),
                 ),
-              ),
-
-            const SizedBox(height: 12),
-
-            // Divider
-            Divider(
-              height: 1,
-              color: isDark ? AppColors.borderDark : AppColors.borderLight,
+                if (!isDark)
+                  BoxShadow(
+                    color: const Color(0xFF0C5A67).withValues(alpha: 0.03),
+                    blurRadius: 4,
+                    offset: const Offset(0, 1),
+                  ),
+              ],
             ),
-
-            // Footer
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                children: [
-                  // Price
-                  Column(
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+                  child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        kBookingFlatPriceDisplay,
-                        style: AppTypography.headingSmall.copyWith(
-                          color: AppColors.primary,
-                        ),
+                      TherapistPortraitFrame(
+                        therapist: therapist,
+                        isDark: isDark,
                       ),
-                      Text(
-                        s.perSession,
-                        style: AppTypography.caption.copyWith(
-                          color: AppColors.textMuted,
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    therapist.localizedName(langCode),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.headingSmall.copyWith(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                      color: isDark
+                                          ? Colors.white
+                                          : const Color(0xFF0C222D),
+                                    ),
+                                  ),
+                                ),
+                                if (therapist.rating > 0) ...[
+                                  const SizedBox(width: 8),
+                                  TherapistRatingPill(
+                                    therapist: therapist,
+                                    isDark: isDark,
+                                  ),
+                                ],
+                              ],
+                            ),
+                            if (!isAppleCoachingBuild) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                therapist.localizedTitle(langCode),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.bodySmall.copyWith(
+                                  color: isDark
+                                      ? const Color(0xFFA6BCC8)
+                                      : const Color(0xFF4B6472),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.work_outline_rounded,
+                                  size: 14,
+                                  color: isDark
+                                      ? const Color(0xFF7AD7E6)
+                                      : const Color(0xFF0E768A),
+                                ),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    '${therapist.yearsExperience} ${s.years}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.caption.copyWith(
+                                      color: isDark
+                                          ? const Color(0xFFC2D7E2)
+                                          : const Color(0xFF334E5C),
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                if (therapist.sessionTypes.isNotEmpty) ...[
+                                  const SizedBox(width: 10),
+                                  for (final type
+                                      in therapist.sessionTypes.take(3))
+                                    Padding(
+                                      padding: const EdgeInsetsDirectional.only(
+                                        end: 5,
+                                      ),
+                                      child: Container(
+                                        width: 24,
+                                        height: 24,
+                                        decoration: BoxDecoration(
+                                          color: isDark
+                                              ? Colors.white
+                                                  .withValues(alpha: 0.08)
+                                              : Colors.white,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: AppColors.primary.withValues(
+                                              alpha: isDark ? 0.25 : 0.18,
+                                            ),
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          SessionTypeData.getIcon(type),
+                                          size: 12,
+                                          color: isDark
+                                              ? const Color(0xFF7AD7E6)
+                                              : AppColors.primary,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ],
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
+                ),
+                if (!isAppleCoachingBuild && therapist.specialties.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                    child: SizedBox(
+                      height: 26,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: therapist.specialties.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 7),
+                        itemBuilder: (context, index) {
+                          final specialty = therapist.specialties[index];
+                          final bgColor = SpecialtyData.getColor(specialty);
+                          final iconColor =
+                              SpecialtyData.getIconColor(specialty);
 
-                  const Spacer(),
-
-                  // Availability
-                  if (therapist.nextAvailable != null)
-                    Flexible(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: therapist.isAvailableToday
-                              ? AppColors.success.withValues(alpha: 0.1)
-                              : (isDark
-                                    ? AppColors.backgroundDark
-                                    : AppColors.backgroundLight),
-                          borderRadius: BorderRadius.circular(
-                            AppTheme.radiusSm,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.access_time_rounded,
-                              size: 14,
-                              color: therapist.isAvailableToday
-                                  ? AppColors.success
-                                  : AppColors.textMuted,
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
                             ),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                therapist.nextAvailable!,
-                                style: AppTypography.caption.copyWith(
-                                  color: therapist.isAvailableToday
-                                      ? AppColors.success
-                                      : AppColors.textMuted,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                                maxLines: 1,
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? bgColor.withValues(alpha: 0.2)
+                                  : bgColor.withValues(alpha: 0.11),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              SpecialtyData.getLabel(specialty, strings: s),
+                              style: AppTypography.caption.copyWith(
+                                color: iconColor,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 10.5,
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                  const SizedBox(width: 12),
-
-                  // Book button
-                  GestureDetector(
-                    onTap: onBookNow,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary,
-                        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                      ),
-                      child: Text(
-                        s.bookNow,
-                        style: AppTypography.labelMedium.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
+                          );
+                        },
                       ),
                     ),
                   ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAvatarPlaceholder() {
-    final initials = therapist.name
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((e) => e.isNotEmpty)
-        .map((e) => e[0])
-        .take(2)
-        .join()
-        .toUpperCase();
-    return Center(
-      child: Text(
-        initials.isNotEmpty ? initials : 'T',
-        style: AppTypography.headingMedium.copyWith(color: AppColors.primary),
-      ),
-    );
-  }
-}
-
-// Compact version for horizontal lists
-class TherapistCardCompact extends ConsumerWidget {
-  final Therapist therapist;
-  final VoidCallback onTap;
-
-  const TherapistCardCompact({
-    super.key,
-    required this.therapist,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final langCode = ref.watch(languageProvider).language.code;
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 160,
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
-          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-          boxShadow: AppShadows.soft,
-          border: Border.all(
-            color: isDark ? AppColors.borderDark : AppColors.borderLight,
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Avatar
-            Center(
-              child: Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? AppColors.primary.withValues(alpha: 0.2)
-                      : AppColors.softBlue,
-                  shape: BoxShape.circle,
+                Container(
+                  height: 1,
+                  color: AppColors.primary.withValues(
+                    alpha: isDark ? 0.18 : 0.1,
+                  ),
                 ),
-                child: Center(
-                  child: Builder(
-                    builder: (context) {
-                      final initials = therapist.name
-                          .trim()
-                          .split(RegExp(r'\s+'))
-                          .where((e) => e.isNotEmpty)
-                          .map((e) => e[0])
-                          .take(2)
-                          .join()
-                          .toUpperCase();
-                      return Text(
-                        initials.isNotEmpty ? initials : 'T',
-                        style: AppTypography.labelLarge.copyWith(
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.w700,
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 11,
+                  ),
+                  child: Row(
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            kBookingFlatPriceDisplay,
+                            style: AppTypography.headingSmall.copyWith(
+                              color: isDark
+                                  ? const Color(0xFF7AD7E6)
+                                  : const Color(0xFF0C5A67),
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            s.perSession,
+                            style: AppTypography.caption.copyWith(
+                              color: isDark
+                                  ? const Color(0xFFA6BCC8)
+                                  : const Color(0xFF5D7685),
+                              fontSize: 10.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(width: 10),
+                      if (therapist.nextAvailable != null)
+                        Expanded(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: therapist.isAvailableToday
+                                    ? const Color(0xFF10B981).withValues(
+                                        alpha: isDark ? 0.18 : 0.1,
+                                      )
+                                    : (isDark
+                                        ? Colors.white.withValues(alpha: 0.06)
+                                        : const Color(0xFFEFF5F7)),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.schedule_rounded,
+                                    size: 13,
+                                    color: therapist.isAvailableToday
+                                        ? const Color(0xFF059669)
+                                        : AppColors.textMuted,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      therapist.nextAvailable!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.caption.copyWith(
+                                        color: therapist.isAvailableToday
+                                            ? (isDark
+                                                ? const Color(0xFF6EE7B7)
+                                                : const Color(0xFF047857))
+                                            : AppColors.textMuted,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 10.5,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        const Spacer(),
+                      const SizedBox(width: 10),
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: onBookNow ?? onTap,
+                          borderRadius: BorderRadius.circular(999),
+                          child: Ink(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 15,
+                              vertical: 9,
+                            ),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFF1594AC), Color(0xFF0E768A)],
+                              ),
+                              borderRadius: BorderRadius.circular(999),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF1594AC)
+                                      .withValues(alpha: 0.28),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  s.bookNow,
+                                  style: AppTypography.labelMedium.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  isRtl
+                                      ? Icons.arrow_back_rounded
+                                      : Icons.arrow_forward_rounded,
+                                  size: 14,
+                                  color: Colors.white,
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // Name
-            Text(
-              therapist.localizedName(langCode),
-              style: AppTypography.labelLarge.copyWith(
-                color: isDark ? Colors.white : AppColors.textPrimary,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: 2),
-
-            // Title
-            if (!isAppleCoachingBuild)
-              Text(
-                therapist.localizedTitle(langCode),
-                style: AppTypography.caption.copyWith(
-                  color: AppColors.textMuted,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            const SizedBox(height: 8),
-
-            // Rating
-            Row(
-              children: [
-                Icon(Icons.star_rounded, size: 14, color: AppColors.moodHappy),
-                const SizedBox(width: 4),
-                Text(
-                  therapist.rating.toStringAsFixed(1),
-                  style: AppTypography.caption.copyWith(
-                    color: isDark ? Colors.white : AppColors.textPrimary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  kBookingFlatPriceDisplay,
-                  style: AppTypography.caption.copyWith(
-                    color: AppColors.primary,
-                    fontWeight: FontWeight.w700,
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
-          ],
+          ),
         ),
       ),
     );

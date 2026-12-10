@@ -35,7 +35,6 @@ import '../features/journal/screens/journal_insights_screen.dart';
 import '../features/journal/models/journal_entry.dart';
 import '../features/subscription/screens/subscription_screen.dart';
 import '../features/subscription/screens/payment_method_screen.dart';
-import '../features/subscription/screens/apple_pay_screen.dart';
 import '../features/subscription/screens/card_payment_screen.dart';
 import '../features/subscription/screens/google_pay_screen.dart';
 import '../features/subscription/screens/paypal_payment_screen.dart';
@@ -71,6 +70,9 @@ import '../features/reviews/screens/leave_review_screen.dart';
 import '../features/notifications/notification_screen.dart';
 import '../features/splash/splash_screen.dart';
 import '../features/insights/insights_screen.dart';
+import '../features/gamification/screens/badge_cabinet_screen.dart';
+import '../features/gamification/screens/sanad_wallet_screen.dart';
+import '../features/reels/screens/reels_player_screen.dart';
 import '../features/common/screens/maintenance_screen.dart';
 import '../core/providers/system_settings_provider.dart';
 import 'app_routes.dart';
@@ -314,7 +316,10 @@ final userRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.community,
         name: 'community',
-        builder: (context, state) => const CommunityScreen(),
+        builder: (context, state) => CommunityScreen(
+          initialPostId: state.uri.queryParameters['postId'],
+          initialTab: state.uri.queryParameters['tab'],
+        ),
       ),
       GoRoute(
         path: AppRoutes.bookings,
@@ -467,17 +472,6 @@ final userRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) {
           final args = PaymentRouteArgs.fromExtra(state.extra);
           return CardPaymentScreen(product: args.product);
-        },
-      ),
-      GoRoute(
-        path: AppRoutes.applePayPayment,
-        name: 'applePayPayment',
-        builder: (context, state) {
-          final args = PaymentRouteArgs.fromExtra(state.extra);
-          return ApplePayScreen(
-            product: args.product,
-            bookingId: args.bookingId,
-          );
         },
       ),
       GoRoute(
@@ -659,6 +653,23 @@ final userRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.insights,
         name: 'insights',
         builder: (context, state) => const InsightsScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.badges,
+        name: 'badges',
+        builder: (context, state) => const BadgeCabinetScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.wallet,
+        name: 'wallet',
+        builder: (context, state) => const SanadWalletScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.reels,
+        name: 'reels',
+        builder: (context, state) => ReelsPlayerScreen(
+          initialReelId: state.uri.queryParameters['id'],
+        ),
       ),
     ],
   );

@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/l10n/language_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
-import '../../../core/l10n/language_provider.dart';
+import '../../../core/widgets/empty_state_widget.dart';
+import '../../../core/widgets/error_state_widget.dart';
+import '../../../core/widgets/loading_state_widget.dart';
+import '../../../core/widgets/sanad_glass_background.dart';
 import '../models/content_models.dart';
 import '../providers/content_provider.dart';
 import 'content_detail_screen.dart';
-import '../../../core/widgets/loading_state_widget.dart';
-import '../../../core/widgets/error_state_widget.dart';
-import '../../../core/widgets/empty_state_widget.dart';
 
 class ExercisesScreen extends ConsumerWidget {
   const ExercisesScreen({super.key});
@@ -20,214 +22,380 @@ class ExercisesScreen extends ConsumerWidget {
     final exercisesAsync = ref.watch(exercisesProvider);
 
     return Scaffold(
+      extendBodyBehindAppBar: true,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: Text(
           s.exercises,
           style: AppTypography.displayMedium.copyWith(
             color: isDark ? Colors.white : AppColors.textPrimary,
             fontSize: 20,
+            fontWeight: FontWeight.w800,
           ),
         ),
         centerTitle: true,
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
       ),
-      body: exercisesAsync.when(
-        loading: () => LoadingStateWidget(message: s.loadingContent),
-        error: (e, _) => ErrorStateWidget(
-          message: s.errorLoadingData,
-          retryLabel: s.retry,
-          onRetry: () => ref.invalidate(exercisesProvider),
-        ),
-        data: (exercises) {
-          if (exercises.isEmpty) {
-            return EmptyStateWidget(
-              icon: Icons.fitness_center_outlined,
-              message: s.noContentYet,
-              description: s.contentComingSoon,
-              iconColor: Colors.green,
-            );
-          }
-          return RefreshIndicator(
-            onRefresh: () async => ref.invalidate(exercisesProvider),
-            child: GridView.builder(
-              padding: const EdgeInsets.all(16),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                childAspectRatio: 0.72,
-              ),
-              itemCount: exercises.length,
-              itemBuilder: (context, index) =>
-                  _buildExerciseCard(context, exercises[index], isDark),
+      body: SanadGlassBackground(
+        child: SafeArea(
+          child: exercisesAsync.when(
+            loading: () => LoadingStateWidget(message: s.loadingContent),
+            error: (e, _) => ErrorStateWidget(
+              message: s.errorLoadingData,
+              retryLabel: s.retry,
+              onRetry: () => ref.invalidate(exercisesProvider),
             ),
-          );
-        },
-      ),
-    );
-  }
+            data: (exercises) {
+              if (exercises.isEmpty) {
+                return EmptyStateWidget(
+                  icon: Icons.self_improvement_rounded,
+                  message: s.noContentYet,
+                  description: s.contentComingSoon,
+                  iconColor: const Color(0xFF0E9F6E),
+                );
+              }
+              return RefreshIndicator(
+                color: const Color(0xFF0E9F6E),
+                onRefresh: () async => ref.invalidate(exercisesProvider),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final width = constraints.maxWidth;
+                    final crossAxisCount = width >= 960
+                        ? 4
+                        : (width >= 620 ? 3 : 2);
+                    final mainAxisExtent = width >= 620 ? 302.0 : 284.0;
 
-  Widget _buildExerciseCard(
-    BuildContext context,
-    ContentItem item,
-    bool isDark,
-  ) {
-    final hasThumbnail =
-        item.thumbnailUrl != null && item.thumbnailUrl!.isNotEmpty;
-
-    return GestureDetector(
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => ContentDetailScreen(item: item)),
-      ),
-      child: Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1F2937) : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
-              blurRadius: 10,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              flex: 3,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (hasThumbnail)
-                    Image.network(
-                      item.thumbnailUrl!,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) =>
-                          _buildPlaceholderImage(isDark),
-                    )
-                  else
-                    _buildPlaceholderImage(isDark),
-                  if (item.formattedDuration.isNotEmpty)
-                    Positioned(
-                      top: 8,
-                      left: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.access_time_rounded,
-                              size: 10,
-                              color: Colors.white70,
-                            ),
-                            const SizedBox(width: 2),
-                            Text(
-                              item.formattedDuration,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 9,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
+                    return GridView.builder(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: crossAxisCount,
+                        mainAxisSpacing: 14,
+                        crossAxisSpacing: 14,
+                        mainAxisExtent: mainAxisExtent,
                       ),
-                    ),
-                ],
-              ),
-            ),
-            Expanded(
-              flex: 2,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (item.category != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.green.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          item.category!,
-                          style: AppTypography.bodySmall.copyWith(
-                            color: Colors.green,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 10,
+                      itemCount: exercises.length,
+                      itemBuilder: (context, index) => _ExerciseGridCard(
+                        item: exercises[index],
+                        isDark: isDark,
+                        ctaLabel:
+                            ref.watch(languageProvider).language ==
+                                AppLanguage.arabic
+                            ? 'ابدأ التمرين'
+                            : 'Start Exercise',
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                ContentDetailScreen(item: exercises[index]),
                           ),
                         ),
                       ),
-                    const SizedBox(height: 3),
-                    Text(
-                      item.localizedTitle(context),
-                      style: AppTypography.headingSmall.copyWith(
-                        fontSize: 13,
-                        color: isDark ? Colors.white : AppColors.textPrimary,
-                        fontWeight: FontWeight.w700,
-                        height: 1.2,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 3),
-                    Flexible(
-                      child: Text(
-                        item.localizedDescription(context),
-                        style: AppTypography.bodySmall.copyWith(
-                          color: AppColors.textSecondary,
-                          fontSize: 11,
-                          height: 1.3,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
+                    );
+                  },
                 ),
-              ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ExerciseGridCard extends StatelessWidget {
+  final ContentItem item;
+  final bool isDark;
+  final String ctaLabel;
+  final VoidCallback onTap;
+
+  const _ExerciseGridCard({
+    required this.item,
+    required this.isDark,
+    required this.ctaLabel,
+    required this.onTap,
+  });
+
+  static const _accent = Color(0xFF0D9488);
+
+  String _cleanExcerpt(BuildContext context) {
+    final raw = item.localizedDescription(context);
+    if (raw.isEmpty) return '';
+    return raw
+        .replaceAll(RegExp(r'<[^>]*>'), ' ')
+        .replaceAll(RegExp(r'[#*_`~>\[\]]'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final hasThumbnail =
+        item.thumbnailUrl != null && item.thumbnailUrl!.isNotEmpty;
+    final categoryLabel = item.localizedCategory(context);
+    final durationLabel = item.localizedDuration(context);
+    final excerpt = _cleanExcerpt(context);
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Ink(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: isDark
+                  ? const [Color(0xFF15292E), Color(0xFF0F1E22)]
+                  : const [Color(0xFFFFFFFF), Color(0xFFF2FAF8)],
             ),
-          ],
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: _accent.withValues(alpha: isDark ? 0.3 : 0.18),
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: isDark
+                    ? Colors.black.withValues(alpha: 0.34)
+                    : const Color(0xFF0D6E64).withValues(alpha: 0.08),
+                blurRadius: 18,
+                offset: const Offset(0, 7),
+              ),
+              if (!isDark)
+                BoxShadow(
+                  color: const Color(0xFF0D6E64).withValues(alpha: 0.03),
+                  blurRadius: 4,
+                  offset: const Offset(0, 1),
+                ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(19),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: 126,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (hasThumbnail)
+                        Image.network(
+                          item.thumbnailUrl!,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => _buildPlaceholder(),
+                        )
+                      else
+                        _buildPlaceholder(),
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: 46,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.black.withValues(alpha: 0.32),
+                                Colors.transparent,
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (categoryLabel.isNotEmpty)
+                        PositionedDirectional(
+                          top: 9,
+                          start: 9,
+                          end: durationLabel.isNotEmpty ? 66 : 9,
+                          child: Align(
+                            alignment: AlignmentDirectional.topStart,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? const Color(0xFF0E2326)
+                                        .withValues(alpha: 0.88)
+                                    : Colors.white.withValues(alpha: 0.94),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                categoryLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: isDark
+                                      ? const Color(0xFF5EEAD4)
+                                      : const Color(0xFF0F766E),
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (durationLabel.isNotEmpty)
+                        PositionedDirectional(
+                          top: 9,
+                          end: 9,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0C222D)
+                                  .withValues(alpha: 0.72),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.schedule_rounded,
+                                  size: 10,
+                                  color: Colors.white70,
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  durationLabel,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.localizedTitle(context),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.headingSmall.copyWith(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                            color: isDark
+                                ? Colors.white
+                                : const Color(0xFF0C222D),
+                            height: 1.28,
+                          ),
+                        ),
+                        if (excerpt.isNotEmpty) ...[
+                          const SizedBox(height: 5),
+                          Expanded(
+                            child: Text(
+                              excerpt,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.bodySmall.copyWith(
+                                fontSize: 11.5,
+                                color: isDark
+                                    ? const Color(0xFFA6BCC8)
+                                    : const Color(0xFF536E7A),
+                                height: 1.38,
+                              ),
+                            ),
+                          ),
+                        ] else
+                          const Spacer(),
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.only(top: 8),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              top: BorderSide(
+                                color: _accent.withValues(
+                                  alpha: isDark ? 0.2 : 0.12,
+                                ),
+                              ),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  ctaLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.labelSmall.copyWith(
+                                    color: isDark
+                                        ? const Color(0xFF5EEAD4)
+                                        : const Color(0xFF0F766E),
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 11.5,
+                                  ),
+                                ),
+                              ),
+                              Container(
+                                width: 24,
+                                height: 24,
+                                decoration: BoxDecoration(
+                                  color: _accent.withValues(
+                                    alpha: isDark ? 0.24 : 0.12,
+                                  ),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  isRtl
+                                      ? Icons.arrow_back_rounded
+                                      : Icons.arrow_forward_rounded,
+                                  size: 13,
+                                  color: isDark
+                                      ? const Color(0xFF5EEAD4)
+                                      : const Color(0xFF0F766E),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildPlaceholderImage(bool isDark) {
+  Widget _buildPlaceholder() {
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: isDark
-              ? [const Color(0xFF312E81), const Color(0xFF1F2937)]
-              : [
-                  Colors.green.withValues(alpha: 0.12),
-                  Colors.green.withValues(alpha: 0.04),
-                ],
+              ? const [Color(0xFF173D3C), Color(0xFF0F2225)]
+              : const [Color(0xFFDDF5F0), Color(0xFFEAF8F6)],
         ),
       ),
       child: Center(
         child: Icon(
-          Icons.fitness_center_outlined,
-          size: 32,
-          color: Colors.green.withValues(alpha: 0.35),
+          Icons.self_improvement_rounded,
+          size: 36,
+          color: _accent.withValues(alpha: 0.45),
         ),
       ),
     );

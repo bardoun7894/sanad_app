@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_shadows.dart';
+import 'package:flutter/services.dart';
+
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
+import 'home_card_motion.dart';
 
+/// Next-session card. Empty state invites the first booking with an
+/// illustration; booked state highlights therapist + time on a teal accent.
 class SessionCard extends StatelessWidget {
   final String title;
   final String dateTime;
@@ -26,183 +29,296 @@ class SessionCard extends StatelessWidget {
     this.isLoading = false,
   });
 
+  static const _teal = Color(0xFF0E768A);
+  static const _ink = Color(0xFF0C222D);
+  static const _muted = Color(0xFF5D7685);
+
   IconData get _sessionIcon {
     switch (sessionType) {
       case 'audio':
-        return Icons.phone_outlined;
+        return Icons.phone_in_talk_rounded;
       case 'chat':
-        return Icons.chat_outlined;
+        return Icons.chat_bubble_outline_rounded;
       case 'video':
       default:
-        return Icons.videocam_outlined;
+        return Icons.videocam_rounded;
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (isLoading) return _buildLoadingState(isDark);
 
-    if (isLoading) {
-      return _buildLoadingState(isDark);
-    }
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: AppTheme.spacingXl),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: AppShadows.soft,
-          border: Border.all(
-            color: isDark ? AppColors.borderDark : AppColors.borderLight,
-          ),
-        ),
-        child: Row(
-          children: [
-            // Session type icon
-            Stack(
-              alignment: Alignment.center,
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: isEmpty
-                        ? (isDark ? Colors.grey.withValues(alpha: 0.2) : Colors.grey.shade100)
-                        : (isDark
-                            ? AppColors.primary.withValues(alpha: 0.15)
-                            : AppColors.softBlue),
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: (isEmpty ? AppColors.textMuted : AppColors.primary).withValues(alpha: 0.15),
-                        blurRadius: 6,
-                        spreadRadius: 1,
-                      ),
+    final radius = BorderRadius.circular(22);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingXl),
+      child: HomeEntrance(
+        child: HomePressScale(
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap == null
+                  ? null
+                  : () {
+                      HapticFeedback.selectionClick();
+                      onTap!();
+                    },
+              borderRadius: radius,
+              child: Ink(
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  gradient: LinearGradient(
+                    begin: AlignmentDirectional.topStart,
+                    end: AlignmentDirectional.bottomEnd,
+                    colors: isDark
+                        ? const [Color(0xFF172934), Color(0xFF101D26)]
+                        : isEmpty
+                        ? const [Color(0xFFFFFFFF), Color(0xFFF4FAFB)]
+                        : const [Color(0xFFEAF6F8), Color(0xFFFFFFFF)],
+                  ),
+                  border: Border.all(
+                    color: _teal.withValues(alpha: isDark ? 0.3 : 0.16),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: isDark
+                          ? Colors.black.withValues(alpha: 0.32)
+                          : const Color(0xFF0C5A67).withValues(alpha: 0.08),
+                      blurRadius: 18,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    children: [
+                      isEmpty ? const _Thumb() : _iconTile(),
+                      const SizedBox(width: 14),
+                      Expanded(child: _copy(context, isDark)),
+                      const SizedBox(width: 10),
+                      isEmpty ? _bookPill(context) : _calendarButton(isDark),
                     ],
                   ),
                 ),
-                Icon(
-                  isEmpty ? Icons.event_busy_outlined : _sessionIcon,
-                  size: 18,
-                  color: isEmpty ? AppColors.textMuted : AppColors.primary,
-                ),
-              ],
-            ),
-            const SizedBox(width: 14),
-
-            // Text content
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: AppTypography.labelLarge.copyWith(
-                      color: isDark ? Colors.white : AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  if (therapistName != null && !isEmpty) ...[
-                    Text(
-                      therapistName!,
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 1),
-                  ],
-                  Text(
-                    dateTime,
-                    style: AppTypography.caption.copyWith(
-                      color: AppColors.textMuted,
-                    ),
-                  ),
-                ],
               ),
             ),
-
-            // Calendar button or book button
-            GestureDetector(
-              onTap: isEmpty ? onTap : onCalendarTap,
-              child: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: isEmpty
-                      ? AppColors.primary.withValues(alpha: 0.1)
-                      : (isDark
-                          ? AppColors.surfaceDark
-                          : AppColors.backgroundLight),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  isEmpty ? Icons.add : Icons.calendar_today_outlined,
-                  size: 18,
-                  color: isEmpty
-                      ? AppColors.primary
-                      : (isDark ? AppColors.textMuted : AppColors.textSecondary),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildLoadingState(bool isDark) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: AppTheme.spacingXl),
-      padding: const EdgeInsets.all(AppTheme.spacingLg),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
-        borderRadius: BorderRadius.circular(AppTheme.radiusXl),
-        boxShadow: AppShadows.soft,
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
+  Widget _copy(BuildContext context, bool isDark) {
+    final ar = Localizations.maybeLocaleOf(context)?.languageCode != 'en';
+    final strong = isDark ? Colors.white : _ink;
+    final soft = isDark ? const Color(0xFFA6BCC8) : _muted;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.caption.copyWith(
+            color: isDark ? const Color(0xFF7AD7E6) : _teal,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.2,
+          ),
         ),
-      ),
-      child: Row(
-        children: [
-          // Shimmer icon placeholder
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
-              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+        const SizedBox(height: 4),
+        if (isEmpty) ...[
+          Text(
+            dateTime,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.labelLarge.copyWith(
+              color: strong,
+              fontWeight: FontWeight.w800,
             ),
           ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          const SizedBox(height: 2),
+          Text(
+            ar ? 'ابدأ أول جلسة لك مع أخصائي' : 'Start your first session',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.caption.copyWith(color: soft),
+          ),
+        ] else ...[
+          if (therapistName != null) ...[
+            Text(
+              therapistName!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.labelLarge.copyWith(
+                color: strong,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: _teal.withValues(alpha: isDark ? 0.22 : 0.1),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 120,
-                  height: 14,
-                  decoration: BoxDecoration(
-                    color: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  width: 80,
-                  height: 12,
-                  decoration: BoxDecoration(
-                    color: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
-                    borderRadius: BorderRadius.circular(4),
+                Icon(Icons.schedule_rounded, size: 13, color: soft),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    dateTime,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.caption.copyWith(
+                      color: isDark ? Colors.white : _ink,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
         ],
+      ],
+    );
+  }
+
+  Widget _iconTile() {
+    return Container(
+      width: 56,
+      height: 56,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF1594AC), Color(0xFF0C5A67)],
+        ),
+        borderRadius: BorderRadius.circular(17),
+        boxShadow: [
+          BoxShadow(
+            color: _teal.withValues(alpha: 0.3),
+            blurRadius: 12,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: Icon(_sessionIcon, size: 24, color: Colors.white),
+    );
+  }
+
+  Widget _bookPill(BuildContext context) {
+    final ar = Localizations.maybeLocaleOf(context)?.languageCode != 'en';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0C5A67),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            ar ? 'احجز' : 'Book',
+            style: AppTypography.caption.copyWith(
+              color: Colors.white,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(width: 4),
+          const HomeArrowNudge(color: Colors.white, size: 14),
+        ],
+      ),
+    );
+  }
+
+  Widget _calendarButton(bool isDark) {
+    return InkWell(
+      onTap: onCalendarTap ?? onTap,
+      borderRadius: BorderRadius.circular(13),
+      child: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.white,
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: _teal.withValues(alpha: 0.18)),
+        ),
+        child: Icon(
+          Icons.calendar_today_rounded,
+          size: 17,
+          color: isDark ? const Color(0xFF7AD7E6) : _teal,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLoadingState(bool isDark) {
+    final block = isDark ? Colors.white12 : const Color(0xFFE7F2F5);
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: AppTheme.spacingXl),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF172934) : Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: _teal.withValues(alpha: isDark ? 0.22 : 0.12),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: block,
+              borderRadius: BorderRadius.circular(17),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(width: 120, height: 13, color: block),
+                const SizedBox(height: 8),
+                Container(width: 84, height: 11, color: block),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Thumb extends StatelessWidget {
+  const _Thumb();
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(17),
+      child: SizedBox(
+        width: 64,
+        height: 64,
+        child: KenBurnsImage(
+          child: Image.asset(
+            'assets/images/home_session.jpg',
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => const ColoredBox(
+              color: Color(0xFFE7F2F5),
+              child: Icon(
+                Icons.event_available_rounded,
+                color: Color(0xFF0E768A),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

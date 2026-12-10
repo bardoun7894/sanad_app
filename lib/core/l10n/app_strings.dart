@@ -431,6 +431,7 @@ class AppStrings {
   static const String withTherapist = 'مع';
   static const String selectDate = 'اختر التاريخ';
   static const String selectTime = 'اختر الوقت';
+  static const String pleaseSelectTimeSlot = 'يرجى اختيار وقت الجلسة أولاً';
   static const String sudanTimeNotice = 'جميع المواعيد بتوقيت السودان';
   static const String sudanTimeLabel = 'بتوقيت السودان';
   static const String slotJustBooked = 'تم حجز هذا الموعد للتو، يرجى اختيار موعد آخر';
@@ -1036,7 +1037,7 @@ class AppStrings {
   static const String bankTransferMessage =
       'السلام عليكم، أريد الاشتراك في باقة «\$productName» والدفع عبر التحويل البنكي. يرجى إرسال بيانات الحساب البنكي لي.\n\nالباقة: \$productName\nالمبلغ: \$amount\nرقم المرجع: \$refCode';
   static const String bankTransferBookingMessage =
-      'السلام عليكم، أريد حجز جلسة مع المعالج \$therapistName والدفع عبر التحويل البنكي. يرجى إرسال بيانات الحساب البنكي لي.\n\nالمعالج: \$therapistName\nالتاريخ: \$date\nالوقت: \$time بتوقيت السودان\nالمبلغ: \$amount\nرقم المرجع: \$refCode';
+      'السلام عليكم، أريد حجز جلسة مع الأخصائي \$therapistName والدفع عبر التحويل البنكي. يرجى إرسال بيانات الحساب البنكي لي.\n\nالأخصائي: \$therapistName\nالتاريخ: \$date\nالوقت: \$time بتوقيت السودان\nالمبلغ: \$amount\nرقم المرجع: \$refCode';
   static const String planFree = 'الباقة المجانية';
   static const String planWeeklyTier = 'الباقة الأسبوعية';
   static const String planBasicTier = 'الباقة الأساسية';

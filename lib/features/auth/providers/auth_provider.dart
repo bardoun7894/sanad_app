@@ -8,6 +8,7 @@ import '../../../core/services/storage_service.dart';
 import '../models/auth_user.dart';
 import '../repositories/auth_repository.dart';
 import '../services/token_storage_service.dart';
+import '../utils/login_sync_patch.dart';
 import '../../therapist_portal/models/therapist_profile.dart';
 import '../../../core/services/fcm_service.dart';
 import '../../../core/services/presence_service.dart';
@@ -616,18 +617,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
           }
         }
 
-        // Update existing user's last login and sync basic info.
-        // Guard email with a null-check: phone-auth users have no
-        // firebaseUser.email, so writing it unconditionally would NULL OUT an
-        // email the user had saved during profile completion on every login.
-        await userRef.update({
-          'last_login': FieldValue.serverTimestamp(),
-          if (firebaseUser.email != null) 'email': firebaseUser.email,
-          if (firebaseUser.displayName != null)
-            'name': firebaseUser.displayName,
-          if (firebaseUser.photoURL != null)
-            'avatar_url': firebaseUser.photoURL,
-        });
+        // Update existing user's last login without ever overwriting customized
+        // name, avatar_url, or email with provider defaults (Spec 007).
+        final loginPatch = buildExistingUserLoginPatch(
+          existingData: data,
+          authEmail: firebaseUser.email,
+          authDisplayName: firebaseUser.displayName,
+          authPhotoUrl: firebaseUser.photoURL,
+        );
+        await userRef.update(loginPatch);
 
         return {'role': role, 'therapistStatus': therapistStatus};
       }
@@ -757,21 +755,87 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
-  /// Sign up with email and password
+  /// Sign up with email and password.
+  /// Isolates `sendEmailVerification` so rate-limiting or transient email
+  /// delivery errors never masquerade as failed account creation (Spec 007).
   Future<void> signUpWithEmail(String email, String password) async {
     state = state.copyWith(isLoading: true, clearError: true);
 
     try {
       await _authRepository.signUpWithEmail(email, password);
-      // Send email verification (Google/Apple users are auto-verified)
-      await _authRepository.sendEmailVerification();
-      // User should complete profile next
-      // State will be updated by authStateChanges listener
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
         errorMessage: AuthRepository.mapFirebaseException(e),
       );
+      return;
+    }
+
+    // Best-effort verification email: account is already created so we never
+    // block onboarding if Firebase rate-limits or drops this call.
+    try {
+      await _authRepository.sendEmailVerification();
+    } catch (e, st) {
+      debugPrint('Non-fatal sendEmailVerification error after signup: $e');
+      debugPrintStack(stackTrace: st);
+      final uid = firebase_auth.FirebaseAuth.instance.currentUser?.uid;
+      if (uid != null) {
+        await _logSignupFailure(
+          uid: uid,
+          stage: 'email_verification_send',
+          error: e,
+          attemptedFields: const ['email_verification'],
+        );
+      }
+    }
+  }
+
+  /// Resend Firebase verification link for email-password accounts.
+  Future<String?> resendEmailVerification() async {
+    try {
+      await _authRepository.sendEmailVerification();
+      return null;
+    } catch (e) {
+      return AuthRepository.mapFirebaseException(e);
+    }
+  }
+
+  /// Immediately sync edited profile name/avatar into cached AuthUser state
+  /// and best-effort FirebaseAuth profile without triggering a login clobber.
+  Future<void> syncLocalProfileEdit({
+    String? displayName,
+    String? photoUrl,
+  }) async {
+    final current = state.user;
+    if (current == null) return;
+
+    final cleanName = displayName?.trim();
+    final updatedUser = current.copyWith(
+      displayName: (cleanName != null && cleanName.isNotEmpty)
+          ? cleanName
+          : current.displayName,
+      photoUrl: photoUrl ?? current.photoUrl,
+    );
+    state = state.copyWith(user: updatedUser);
+
+    try {
+      await _tokenStorage.saveUser(updatedUser);
+    } catch (e) {
+      debugPrint('Failed to persist updated AuthUser cache: $e');
+    }
+
+    try {
+      final fbUser = firebase_auth.FirebaseAuth.instance.currentUser;
+      if (fbUser != null) {
+        if (cleanName != null && cleanName.isNotEmpty) {
+          await fbUser.updateDisplayName(cleanName);
+        }
+        if (photoUrl != null && photoUrl.startsWith('https://')) {
+          await fbUser.updatePhotoURL(photoUrl);
+        }
+      }
+    } catch (e) {
+      debugPrint('Best-effort FirebaseAuth profile sync skipped: $e');
     }
   }
 

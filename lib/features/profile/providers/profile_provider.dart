@@ -46,8 +46,15 @@ class ProfileState {
 
 class ProfileNotifier extends StateNotifier<ProfileState> {
   final ProfileService _service;
+  final Future<void> Function(String? displayName, String? photoUrl)?
+  _onProfileSynced;
 
-  ProfileNotifier(this._service) : super(const ProfileState());
+  ProfileNotifier(
+    this._service, {
+    Future<void> Function(String? displayName, String? photoUrl)?
+    onProfileSynced,
+  }) : _onProfileSynced = onProfileSynced,
+       super(const ProfileState());
 
   Future<void> syncWithAuth(AuthUser? authUser) async {
     if (authUser == null) {
@@ -58,8 +65,12 @@ class ProfileNotifier extends StateNotifier<ProfileState> {
     state = state.copyWith(isLoading: true, clearError: true);
 
     try {
-      // Try to load existing profile from Firestore
-      final existingProfile = await _service.getUserProfile(authUser.uid);
+      // Prefer server when online so saved name/avatar edits never revert
+      // to stale local cache on restart (Spec 007).
+      final existingProfile = await _service.getUserProfile(
+        authUser.uid,
+        preferServer: true,
+      );
 
       if (existingProfile != null) {
         state = state.copyWith(user: existingProfile, isLoading: false);
@@ -116,7 +127,7 @@ class ProfileNotifier extends StateNotifier<ProfileState> {
     }
   }
 
-  Future<void> updateProfile({
+  Future<bool> updateProfile({
     String? name,
     String? email,
     String? phone,
@@ -124,48 +135,56 @@ class ProfileNotifier extends StateNotifier<ProfileState> {
     DateTime? dateOfBirth,
     String? gender,
   }) async {
-    if (state.user == null) return;
+    if (state.user == null) return false;
 
     state = state.copyWith(isSaving: true, clearError: true);
 
     try {
       // If the avatar is a freshly picked local file, upload it to Storage
-      // first and persist the resulting download URL — never store file:// in
-      // Firestore (it won't survive across devices or app reinstalls).
+      // first and surface any failure cleanly so the sheet stays open instead
+      // of silently discarding the selected photo (Spec 007 / US1).
       String? resolvedAvatarUrl = avatarUrl;
       if (avatarUrl != null && avatarUrl.startsWith('file://')) {
-        try {
-          final localPath = avatarUrl.replaceFirst('file://', '');
-          final bytes = await File(localPath).readAsBytes();
-          final storage = StorageService();
-          resolvedAvatarUrl = await storage.uploadFile(
-            path: 'profile_photos/${state.user!.id}.jpg',
-            data: bytes,
-            contentType: 'image/jpeg',
-          );
-        } catch (e) {
-          debugPrint('Avatar upload failed, keeping previous: $e');
-          resolvedAvatarUrl = state.user!.avatarUrl;
-        }
+        final localPath = avatarUrl.replaceFirst('file://', '');
+        final bytes = await File(localPath).readAsBytes();
+        final storage = StorageService();
+        resolvedAvatarUrl = await storage.uploadFile(
+          path: 'profile_photos/${state.user!.id}.jpg',
+          data: bytes,
+          contentType: 'image/jpeg',
+        );
       }
 
+      final trimmedName = name?.trim();
       final updatedProfile = state.user!.copyWith(
-        name: name,
-        email: email,
-        phone: phone,
+        name: (trimmedName != null && trimmedName.isNotEmpty)
+            ? trimmedName
+            : state.user!.name,
+        email: email?.trim(),
+        phone: phone?.trim(),
         avatarUrl: resolvedAvatarUrl,
         dateOfBirth: dateOfBirth,
         gender: gender,
       );
 
-      // Save to Firestore
-      await _service.saveUserProfile(updatedProfile);
+      // Save to Firestore and lock profile_customized=true so provider defaults
+      // never overwrite user edits on relaunch.
+      await _service.saveUserProfile(updatedProfile, markCustomized: true);
       state = state.copyWith(user: updatedProfile, isSaving: false);
+
+      // Immediately refresh AuthUser + best-effort FirebaseAuth profile sync
+      // so Home greeting & headers update without restart.
+      if (_onProfileSynced != null) {
+        await _onProfileSynced(updatedProfile.name, updatedProfile.avatarUrl);
+      }
+      return true;
     } catch (e) {
+      debugPrint('Profile update failed: $e');
       state = state.copyWith(
         isSaving: false,
         error: 'Failed to update profile: $e',
       );
+      return false;
     }
   }
 
@@ -326,11 +345,18 @@ final profileProvider = StateNotifierProvider<ProfileNotifier, ProfileState>((
   ref,
 ) {
   final service = ref.watch(profileServiceProvider);
-  final notifier = ProfileNotifier(service);
+  final notifier = ProfileNotifier(
+    service,
+    onProfileSynced: (displayName, photoUrl) => ref
+        .read(authProvider.notifier)
+        .syncLocalProfileEdit(displayName: displayName, photoUrl: photoUrl),
+  );
 
   // Listen for auth changes to sync profile
   ref.listen<AuthUser?>(currentUserProvider, (previous, next) {
-    notifier.syncWithAuth(next);
+    if (previous?.uid != next?.uid) {
+      notifier.syncWithAuth(next);
+    }
   });
 
   // Initial sync

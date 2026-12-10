@@ -9,22 +9,26 @@ import 'streak_provider.dart';
 class DailyChallengeState {
   final DailyChallenge? challenge;
   final bool isLoading;
+  final bool isSkipped;
   final String? error;
 
   const DailyChallengeState({
     this.challenge,
     this.isLoading = false,
+    this.isSkipped = false,
     this.error,
   });
 
   DailyChallengeState copyWith({
     DailyChallenge? challenge,
     bool? isLoading,
+    bool? isSkipped,
     String? error,
   }) {
     return DailyChallengeState(
       challenge: challenge ?? this.challenge,
       isLoading: isLoading ?? this.isLoading,
+      isSkipped: isSkipped ?? this.isSkipped,
       error: error,
     );
   }
@@ -38,10 +42,20 @@ final dailyChallengeProvider =
 
 class DailyChallengeNotifier extends StateNotifier<DailyChallengeState> {
   final Ref _ref;
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final FirebaseFirestore? _firestoreOverride;
 
-  DailyChallengeNotifier(this._ref) : super(const DailyChallengeState()) {
-    _loadTodaysChallenge();
+  FirebaseFirestore get _firestore =>
+      _firestoreOverride ?? FirebaseFirestore.instance;
+
+  DailyChallengeNotifier(
+    this._ref, {
+    FirebaseFirestore? firestore,
+    bool autoLoad = true,
+  }) : _firestoreOverride = firestore,
+       super(const DailyChallengeState()) {
+    if (autoLoad) {
+      _loadTodaysChallenge();
+    }
   }
 
   String? get _userId => FirebaseAuth.instance.currentUser?.uid;
@@ -92,17 +106,27 @@ class DailyChallengeNotifier extends StateNotifier<DailyChallengeState> {
         // Use demo challenge if none in Firestore
         challenge = DemoChallenges.getToday();
       } else {
-        // Admin-pinned model: show the active challenge with the lowest
-        // `order`. Docs missing `order` sort to the end (so a deliberately
-        // ordered challenge always wins); ties break by id for stability.
-        final docs = [...challengeQuery.docs]..sort((a, b) {
+        // Monthly calendar model (Spec 008): prefer an active challenge pinned
+        // to today's `scheduled_date` (YYYY-MM-DD). Fall back to the lowest
+        // `order` challenge so admin-pinned order still works when unscheduled.
+        final todayKey =
+            '${today.year.toString().padLeft(4, '0')}-'
+            '${today.month.toString().padLeft(2, '0')}-'
+            '${today.day.toString().padLeft(2, '0')}';
+        final scheduledMatches = challengeQuery.docs
+            .where((d) => (d.data()['scheduled_date'] as String?) == todayKey)
+            .toList();
+        final pool = scheduledMatches.isNotEmpty
+            ? scheduledMatches
+            : [...challengeQuery.docs];
+        pool.sort((a, b) {
           final ao = (a.data()['order'] as num?)?.toInt() ?? 1 << 30;
           final bo = (b.data()['order'] as num?)?.toInt() ?? 1 << 30;
           if (ao != bo) return ao.compareTo(bo);
           return a.id.compareTo(b.id);
         });
-        final data = docs.first.data();
-        data['id'] = docs.first.id;
+        final data = Map<String, dynamic>.from(pool.first.data());
+        data['id'] = pool.first.id;
         challenge = DailyChallenge.fromJson(data);
       }
 
@@ -164,12 +188,16 @@ class DailyChallengeNotifier extends StateNotifier<DailyChallengeState> {
     }
   }
 
-  /// Skip today's challenge (doesn't affect streak)
+  /// Skip today's challenge (doesn't affect streak or grant coins)
   void skipChallenge() {
     if (state.challenge == null) return;
-    state = DailyChallengeState(
-      challenge: state.challenge!.copyWith(isCompleted: true),
-    );
+    state = state.copyWith(isSkipped: true);
+  }
+
+  /// Restore a skipped challenge for today
+  void restoreSkippedChallenge() {
+    if (state.challenge == null) return;
+    state = state.copyWith(isSkipped: false);
   }
 
   /// Refresh the challenge
