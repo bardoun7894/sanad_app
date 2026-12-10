@@ -75,6 +75,7 @@ import '../features/admin/widgets/clinic_shell.dart';
 import '../features/admin/screens/cms/psych_tests_management_screen.dart';
 import '../features/admin/screens/cms/journaling_prompts_management_screen.dart';
 import '../features/admin/screens/cms/mood_advice_management_screen.dart';
+import '../features/admin/screens/cms/seasonal_splash_management_screen.dart';
 import '../features/journal/screens/journal_gate.dart';
 import '../features/journal/screens/journal_entry_screen.dart';
 import '../features/journal/screens/journal_lock_screen.dart';
@@ -884,6 +885,12 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/admin/cms/mood-advice',
             name: 'adminMoodAdvice',
             builder: (context, state) => const MoodAdviceManagementScreen(),
+          ),
+          GoRoute(
+            path: '/admin/cms/seasonal-splash',
+            name: 'adminSeasonalSplash',
+            builder: (context, state) =>
+                const SeasonalSplashManagementScreen(),
           ),
           GoRoute(
             path: '/admin/therapists',

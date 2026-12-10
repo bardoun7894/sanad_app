@@ -98,6 +98,7 @@ class BreadcrumbNav extends ConsumerWidget {
       'community': s.community,
       'moods': isAr ? 'المشاعر' : 'Moods',
       'analytics': s.analytics,
+      'user-journey': isAr ? 'رحلة المستخدم' : 'User Journey',
       'ai-analytics': s.aiAnalytics,
       'reports': s.sidebarReports,
       'payments': s.sidebarBilling,
@@ -113,6 +114,7 @@ class BreadcrumbNav extends ConsumerWidget {
       'psych-tests': isAr ? 'الاختبارات النفسية' : 'Psych Tests',
       'journaling': isAr ? 'تمارين التدوين' : 'Journaling Prompts',
       'mood-advice': isAr ? 'نصائح المزاج' : 'Mood Advice',
+      'seasonal-splash': isAr ? 'شاشة الترحيب الموسمية' : 'Seasonal Splash',
       'settings': s.appSettings,
       'data-management': s.sidebarDataManagement,
     };
