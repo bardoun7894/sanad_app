@@ -5,10 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/l10n/app_strings.dart';
+import '../../../core/l10n/language_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/responsive.dart';
 import '../providers/admin_users_provider.dart';
+import '../providers/users_telemetry_provider.dart';
 import '../widgets/admin_bento_ui.dart';
 import '../../subscription/models/subscription_product.dart';
 import '../services/admin_chat_service.dart';
@@ -79,6 +81,8 @@ class UsersListScreen extends ConsumerStatefulWidget {
 
 class _UsersListScreenState extends ConsumerState<UsersListScreen> {
   final _searchController = TextEditingController();
+  final Set<String> _selectedUserIds = <String>{};
+  bool _runningBulkAction = false;
 
   @override
   void initState() {
@@ -97,8 +101,19 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
   /// Exports the CURRENTLY DISPLAYED (filtered) users as a UTF-8 CSV file.
   /// Web-only download (admin dashboard is a Flutter-web target); on other
   /// platforms [downloadCsvOnWeb] is a no-op.
-  void _exportUsersCsv(List<AdminUser> users) {
-    final csv = buildUsersCsv(users);
+  void _exportUsersCsv(
+    List<AdminUser> users, {
+    Map<String, UserTelemetry> telemetry = const {},
+  }) {
+    final csv = buildUsersCsv(
+      users,
+      goldCoinsByUid: {
+        for (final e in telemetry.entries) e.key: e.value.goldCoins,
+      },
+      lastActiveByUid: {
+        for (final e in telemetry.entries) e.key: e.value.lastActiveAt,
+      },
+    );
     final now = DateTime.now();
     final stamp =
         '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
@@ -110,11 +125,223 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
     }
   }
 
+  Future<void> _showBulkNotifyDialog(
+    List<AdminUser> selectedUsers,
+    bool isAr,
+  ) async {
+    final titleCtrl = TextEditingController();
+    final bodyCtrl = TextEditingController();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: isDark ? AppColors.adminSurface : Colors.white,
+        title: Text(
+          isAr
+              ? 'إرسال إشعار جماعي (${selectedUsers.length})'
+              : 'Send Bulk Notification (${selectedUsers.length})',
+        ),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleCtrl,
+                decoration: InputDecoration(
+                  labelText: isAr ? 'عنوان الإشعار' : 'Notification Title',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: bodyCtrl,
+                maxLines: 3,
+                decoration: InputDecoration(
+                  labelText: isAr ? 'نص الإشعار' : 'Notification Body',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(isAr ? 'إلغاء' : 'Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              if (titleCtrl.text.trim().isEmpty ||
+                  bodyCtrl.text.trim().isEmpty) {
+                return;
+              }
+              Navigator.pop(ctx, true);
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+            ),
+            child: Text(isAr ? 'إرسال' : 'Send'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+    setState(() => _runningBulkAction = true);
+    try {
+      final db = FirebaseFirestore.instance;
+      const chunkSize = 400;
+      for (var i = 0; i < selectedUsers.length; i += chunkSize) {
+        final chunk = selectedUsers.sublist(
+          i,
+          (i + chunkSize).clamp(0, selectedUsers.length),
+        );
+        final batch = db.batch();
+        for (final u in chunk) {
+          final refDoc = db.collection('notifications').doc();
+          batch.set(refDoc, {
+            'user_id': u.id,
+            'title': titleCtrl.text.trim(),
+            'body': bodyCtrl.text.trim(),
+            'type': 'system',
+            'is_read': false,
+            'created_at': FieldValue.serverTimestamp(),
+            'source': 'admin_bulk_users',
+          });
+        }
+        await batch.commit();
+      }
+      if (!mounted) return;
+      setState(() {
+        _runningBulkAction = false;
+        _selectedUserIds.clear();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.statusSuccess,
+          content: Text(
+            isAr
+                ? 'تم إرسال الإشعار إلى ${selectedUsers.length} مستخدم'
+                : 'Sent notification to ${selectedUsers.length} users',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _runningBulkAction = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.statusDanger,
+          content: Text('$e'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _showBulkRoleDialog(
+    List<AdminUser> selectedUsers,
+    bool isAr,
+  ) async {
+    String targetRole = 'user';
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: isDark ? AppColors.adminSurface : Colors.white,
+          title: Text(
+            isAr
+                ? 'تغيير الدور جماعياً (${selectedUsers.length})'
+                : 'Bulk Change Role (${selectedUsers.length})',
+          ),
+          content: DropdownButtonFormField<String>(
+            initialValue: targetRole,
+            decoration: InputDecoration(
+              labelText: isAr ? 'الدور الجديد' : 'New Role',
+              border: const OutlineInputBorder(),
+            ),
+            items: [
+              DropdownMenuItem(
+                value: 'user',
+                child: Text(isAr ? 'مستخدم' : 'User'),
+              ),
+              DropdownMenuItem(
+                value: 'therapist',
+                child: Text(isAr ? 'أخصائي' : 'Therapist'),
+              ),
+              DropdownMenuItem(
+                value: 'admin',
+                child: Text(isAr ? 'مشرف' : 'Admin'),
+              ),
+            ],
+            onChanged: (v) {
+              if (v != null) setDialogState(() => targetRole = v);
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(isAr ? 'إلغاء' : 'Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+              ),
+              child: Text(isAr ? 'تأكيد' : 'Confirm'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _runningBulkAction = true);
+    try {
+      final notifier = ref.read(adminUsersProvider.notifier);
+      for (final u in selectedUsers) {
+        await notifier.updateUserRole(u.id, targetRole);
+      }
+      if (!mounted) return;
+      setState(() {
+        _runningBulkAction = false;
+        _selectedUserIds.clear();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.statusSuccess,
+          content: Text(
+            isAr
+                ? 'تم تحديث دور ${selectedUsers.length} مستخدم'
+                : 'Updated role for ${selectedUsers.length} users',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _runningBulkAction = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.statusDanger,
+          content: Text('$e'),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(adminUsersProvider);
     final filter = ref.watch(usersFilterProvider);
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
+    final telemetryMap =
+        ref.watch(usersTelemetryProvider).valueOrNull ?? const <String, UserTelemetry>{};
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final incompleteCount =
+        state.users.where((u) => !u.hasCompleteProfile).length;
 
     // Filter users based on search and filters
     final filteredUsers = state.users.where((user) {
@@ -139,15 +366,22 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
         if (filter.statusFilter == 'free' && user.isPremium) return false;
       }
 
-      // Profile filter: named (real signups) vs unknown (no name)
+      // Profile filter: named (registered), unknown (guests), incomplete (missing profile fields)
       if (filter.profileFilter != null) {
         final unknown = isUnknownUser(user);
         if (filter.profileFilter == 'named' && unknown) return false;
         if (filter.profileFilter == 'unknown' && !unknown) return false;
+        if (filter.profileFilter == 'incomplete' && user.hasCompleteProfile) {
+          return false;
+        }
       }
 
       return true;
     }).toList();
+
+    final selectedUsers = filteredUsers
+        .where((u) => _selectedUserIds.contains(u.id))
+        .toList();
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -158,16 +392,33 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
           children: [
             // Header
             _buildHeader(
-                isDark, state.users.length, filteredUsers.length, filteredUsers),
-            const SizedBox(height: 24),
+              isDark,
+              isAr,
+              state.users.length,
+              filteredUsers.length,
+              filteredUsers,
+              telemetryMap,
+              incompleteCount,
+              filter,
+            ),
+            const SizedBox(height: 20),
 
             // Search and Filter Bar
-            _buildSearchAndFilters(isDark, filter),
-            const SizedBox(height: 16),
+            _buildSearchAndFilters(isDark, isAr, filter),
+            const SizedBox(height: 12),
 
             // Filter Chips
-            _buildFilterChips(isDark, filter),
-            const SizedBox(height: 16),
+            _buildFilterChips(isDark, isAr, filter),
+            if (selectedUsers.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _buildBulkActionsBar(
+                isDark: isDark,
+                isAr: isAr,
+                selectedUsers: selectedUsers,
+                telemetry: telemetryMap,
+              ),
+            ],
+            const SizedBox(height: 12),
 
             // Error View
             if (state.error != null) _buildErrorBanner(state.error!),
@@ -178,7 +429,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
                   ? const Center(child: CircularProgressIndicator())
                   : filteredUsers.isEmpty
                   ? _buildEmptyState(isDark)
-                  : _buildUsersTable(isDark, filteredUsers),
+                  : _buildUsersTable(isDark, isAr, filteredUsers, telemetryMap),
             ),
           ],
         ),
@@ -186,8 +437,76 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
     );
   }
 
-  Widget _buildHeader(bool isDark, int totalCount, int filteredCount,
-      List<AdminUser> filteredUsers) {
+  Widget _buildBulkActionsBar({
+    required bool isDark,
+    required bool isAr,
+    required List<AdminUser> selectedUsers,
+    required Map<String, UserTelemetry> telemetry,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.primary.withValues(alpha: isDark ? 0.2 : 0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.35)),
+      ),
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Icon(Icons.checklist_rounded, color: AppColors.primary, size: 18),
+          Text(
+            isAr
+                ? 'تم تحديد ${selectedUsers.length} مستخدم'
+                : '${selectedUsers.length} selected',
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: isDark ? Colors.white : AppColors.textPrimary,
+            ),
+          ),
+          OutlinedButton.icon(
+            onPressed: _runningBulkAction
+                ? null
+                : () => _exportUsersCsv(selectedUsers, telemetry: telemetry),
+            icon: const Icon(Icons.download_rounded, size: 16),
+            label: Text(isAr ? 'تصدير المحددين' : 'Export Selected'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _runningBulkAction
+                ? null
+                : () => _showBulkNotifyDialog(selectedUsers, isAr),
+            icon: const Icon(Icons.notifications_active_outlined, size: 16),
+            label: Text(isAr ? 'إرسال إشعار جماعي' : 'Bulk Notify'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _runningBulkAction
+                ? null
+                : () => _showBulkRoleDialog(selectedUsers, isAr),
+            icon: const Icon(Icons.admin_panel_settings_outlined, size: 16),
+            label: Text(isAr ? 'تغيير الدور' : 'Bulk Role'),
+          ),
+          TextButton(
+            onPressed: _runningBulkAction
+                ? null
+                : () => setState(() => _selectedUserIds.clear()),
+            child: Text(isAr ? 'إلغاء التحديد' : 'Clear'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeader(
+    bool isDark,
+    bool isAr,
+    int totalCount,
+    int filteredCount,
+    List<AdminUser> filteredUsers,
+    Map<String, UserTelemetry> telemetry,
+    int incompleteCount,
+    UsersFilter filter,
+  ) {
     final isMobile = AdminResponsive.isMobile(context);
 
     final titleAndStats = Column(
@@ -204,7 +523,9 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
         ),
         const SizedBox(height: 4),
         Text(
-          '$filteredCount of $totalCount users',
+          isAr
+              ? '$filteredCount من $totalCount مستخدم'
+              : '$filteredCount of $totalCount users',
           style: TextStyle(
             fontSize: 14,
             color: isDark
@@ -215,26 +536,56 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
       ],
     );
 
+    final isIncompleteActive = filter.profileFilter == 'incomplete';
     final actions = Wrap(
       spacing: 12,
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        FilterChip(
+          selected: isIncompleteActive,
+          avatar: Icon(
+            Icons.person_off_outlined,
+            size: 16,
+            color: isIncompleteActive
+                ? Colors.white
+                : AppColors.statusWarning,
+          ),
+          label: Text(
+            isAr
+                ? 'الملفات الناقصة ($incompleteCount)'
+                : 'Incomplete ($incompleteCount)',
+          ),
+          selectedColor: AppColors.statusWarning,
+          labelStyle: TextStyle(
+            color: isIncompleteActive
+                ? Colors.white
+                : (isDark ? Colors.white : AppColors.textPrimary),
+            fontWeight: FontWeight.w600,
+          ),
+          onSelected: (selected) {
+            ref.read(usersFilterProvider.notifier).state = selected
+                ? filter.copyWith(profileFilter: 'incomplete')
+                : filter.copyWith(clearProfile: true);
+          },
+        ),
         _ActionButton(
           icon: Icons.file_download_outlined,
           label: AppStrings.adminExport,
           isDark: isDark,
           onPressed: filteredUsers.isEmpty
               ? null
-              : () => _exportUsersCsv(filteredUsers),
+              : () => _exportUsersCsv(filteredUsers, telemetry: telemetry),
           isDisabled: filteredUsers.isEmpty,
         ),
         _ActionButton(
           icon: Icons.refresh_rounded,
           label: AppStrings.adminRefresh,
           isDark: isDark,
-          onPressed: () =>
-              ref.read(adminUsersProvider.notifier).loadUsers(),
+          onPressed: () {
+            ref.read(adminUsersProvider.notifier).loadUsers();
+            ref.invalidate(usersTelemetryProvider);
+          },
         ),
       ],
     );
@@ -259,7 +610,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
     );
   }
 
-  Widget _buildSearchAndFilters(bool isDark, UsersFilter filter) {
+  Widget _buildSearchAndFilters(bool isDark, bool isAr, UsersFilter filter) {
     final isMobile = AdminResponsive.isMobile(context);
 
     if (isMobile) {
@@ -288,7 +639,9 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
                 fontSize: 14,
               ),
               decoration: InputDecoration(
-                hintText: 'Search users by name or email...',
+                hintText: isAr
+                    ? 'بحث بالاسم أو البريد أو رقم الهاتف...'
+                    : 'Search users by name, email, or phone...',
                 hintStyle: TextStyle(
                   color: isDark
                       ? AppColors.adminTextSecondary
@@ -331,17 +684,26 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
             children: [
               Expanded(
                 child: _FilterDropdown(
-                  label: 'Role',
+                  label: isAr ? 'الدور' : 'Role',
                   value: filter.roleFilter,
                   isDark: isDark,
-                  items: const [
-                    DropdownMenuItem(value: null, child: Text('All Roles')),
-                    DropdownMenuItem(value: 'user', child: Text('User')),
+                  items: [
+                    DropdownMenuItem(
+                      value: null,
+                      child: Text(isAr ? 'كل الأدوار' : 'All Roles'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'user',
+                      child: Text(isAr ? 'مستخدم' : 'User'),
+                    ),
                     DropdownMenuItem(
                       value: 'therapist',
-                      child: Text('Therapist'),
+                      child: Text(isAr ? 'أخصائي' : 'Therapist'),
                     ),
-                    DropdownMenuItem(value: 'admin', child: Text('Admin')),
+                    DropdownMenuItem(
+                      value: 'admin',
+                      child: Text(isAr ? 'مشرف' : 'Admin'),
+                    ),
                   ],
                   onChanged: (value) {
                     ref.read(usersFilterProvider.notifier).state = value == null
@@ -353,13 +715,22 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
               const SizedBox(width: 12),
               Expanded(
                 child: _FilterDropdown(
-                  label: 'Status',
+                  label: isAr ? 'الاشتراك' : 'Status',
                   value: filter.statusFilter,
                   isDark: isDark,
-                  items: const [
-                    DropdownMenuItem(value: null, child: Text('All Status')),
-                    DropdownMenuItem(value: 'premium', child: Text('Premium')),
-                    DropdownMenuItem(value: 'free', child: Text('Free')),
+                  items: [
+                    DropdownMenuItem(
+                      value: null,
+                      child: Text(isAr ? 'الكل' : 'All Status'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'premium',
+                      child: Text(isAr ? 'بريميوم' : 'Premium'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'free',
+                      child: Text(isAr ? 'مجاني' : 'Free'),
+                    ),
                   ],
                   onChanged: (value) {
                     ref.read(usersFilterProvider.notifier).state = value == null
@@ -371,13 +742,26 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
               const SizedBox(width: 12),
               Expanded(
                 child: _FilterDropdown(
-                  label: 'Profile',
+                  label: isAr ? 'الملف' : 'Profile',
                   value: filter.profileFilter,
                   isDark: isDark,
-                  items: const [
-                    DropdownMenuItem(value: null, child: Text('All Profiles')),
-                    DropdownMenuItem(value: 'named', child: Text('Registered')),
-                    DropdownMenuItem(value: 'unknown', child: Text('Guests')),
+                  items: [
+                    DropdownMenuItem(
+                      value: null,
+                      child: Text(isAr ? 'كل الملفات' : 'All Profiles'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'named',
+                      child: Text(isAr ? 'مسجّلون' : 'Registered'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'incomplete',
+                      child: Text(isAr ? 'ملفات ناقصة' : 'Incomplete'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'unknown',
+                      child: Text(isAr ? 'ضيوف' : 'Guests'),
+                    ),
                   ],
                   onChanged: (value) {
                     ref.read(usersFilterProvider.notifier).state = value == null
@@ -419,7 +803,9 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
                 fontSize: 14,
               ),
               decoration: InputDecoration(
-                hintText: 'Search users by name or email...',
+                hintText: isAr
+                    ? 'بحث بالاسم أو البريد أو رقم الهاتف...'
+                    : 'Search users by name, email, or phone...',
                 hintStyle: TextStyle(
                   color: isDark
                       ? AppColors.adminTextSecondary
@@ -460,14 +846,26 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
         ),
         const SizedBox(width: 16),
         _FilterDropdown(
-          label: 'Role',
+          label: isAr ? 'الدور' : 'Role',
           value: filter.roleFilter,
           isDark: isDark,
-          items: const [
-            DropdownMenuItem(value: null, child: Text('All Roles')),
-            DropdownMenuItem(value: 'user', child: Text('User')),
-            DropdownMenuItem(value: 'therapist', child: Text('Therapist')),
-            DropdownMenuItem(value: 'admin', child: Text('Admin')),
+          items: [
+            DropdownMenuItem(
+              value: null,
+              child: Text(isAr ? 'كل الأدوار' : 'All Roles'),
+            ),
+            DropdownMenuItem(
+              value: 'user',
+              child: Text(isAr ? 'مستخدم' : 'User'),
+            ),
+            DropdownMenuItem(
+              value: 'therapist',
+              child: Text(isAr ? 'أخصائي' : 'Therapist'),
+            ),
+            DropdownMenuItem(
+              value: 'admin',
+              child: Text(isAr ? 'مشرف' : 'Admin'),
+            ),
           ],
           onChanged: (value) {
             ref.read(usersFilterProvider.notifier).state = value == null
@@ -477,13 +875,22 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
         ),
         const SizedBox(width: 12),
         _FilterDropdown(
-          label: 'Status',
+          label: isAr ? 'الاشتراك' : 'Status',
           value: filter.statusFilter,
           isDark: isDark,
-          items: const [
-            DropdownMenuItem(value: null, child: Text('All Status')),
-            DropdownMenuItem(value: 'premium', child: Text('Premium')),
-            DropdownMenuItem(value: 'free', child: Text('Free')),
+          items: [
+            DropdownMenuItem(
+              value: null,
+              child: Text(isAr ? 'الكل' : 'All Status'),
+            ),
+            DropdownMenuItem(
+              value: 'premium',
+              child: Text(isAr ? 'بريميوم' : 'Premium'),
+            ),
+            DropdownMenuItem(
+              value: 'free',
+              child: Text(isAr ? 'مجاني' : 'Free'),
+            ),
           ],
           onChanged: (value) {
             ref.read(usersFilterProvider.notifier).state = value == null
@@ -493,13 +900,26 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
         ),
         const SizedBox(width: 12),
         _FilterDropdown(
-          label: 'Profile',
+          label: isAr ? 'الملف' : 'Profile',
           value: filter.profileFilter,
           isDark: isDark,
-          items: const [
-            DropdownMenuItem(value: null, child: Text('All Profiles')),
-            DropdownMenuItem(value: 'named', child: Text('Registered')),
-            DropdownMenuItem(value: 'unknown', child: Text('Guests')),
+          items: [
+            DropdownMenuItem(
+              value: null,
+              child: Text(isAr ? 'كل الملفات' : 'All Profiles'),
+            ),
+            DropdownMenuItem(
+              value: 'named',
+              child: Text(isAr ? 'مسجّلون' : 'Registered'),
+            ),
+            DropdownMenuItem(
+              value: 'incomplete',
+              child: Text(isAr ? 'ملفات ناقصة' : 'Incomplete'),
+            ),
+            DropdownMenuItem(
+              value: 'unknown',
+              child: Text(isAr ? 'ضيوف' : 'Guests'),
+            ),
           ],
           onChanged: (value) {
             ref.read(usersFilterProvider.notifier).state = value == null
@@ -511,7 +931,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
     );
   }
 
-  Widget _buildFilterChips(bool isDark, UsersFilter filter) {
+  Widget _buildFilterChips(bool isDark, bool isAr, UsersFilter filter) {
     final hasFilters =
         filter.roleFilter != null ||
         filter.statusFilter != null ||
@@ -521,13 +941,24 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
 
     if (!hasFilters) return const SizedBox.shrink();
 
+    String profileLabel(String code) {
+      switch (code) {
+        case 'named':
+          return isAr ? 'مسجّلون' : 'Registered';
+        case 'incomplete':
+          return isAr ? 'ملفات ناقصة' : 'Incomplete';
+        default:
+          return isAr ? 'ضيوف' : 'Guests';
+      }
+    }
+
     return Wrap(
       spacing: 8,
       runSpacing: 8,
       children: [
         if (filter.searchQuery.isNotEmpty)
           _FilterChip(
-            label: 'Search: "${filter.searchQuery}"',
+            label: '${isAr ? 'بحث' : 'Search'}: "${filter.searchQuery}"',
             isDark: isDark,
             onRemove: () {
               _searchController.clear();
@@ -538,7 +969,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
           ),
         if (filter.roleFilter != null)
           _FilterChip(
-            label: 'Role: ${filter.roleFilter}',
+            label: '${isAr ? 'الدور' : 'Role'}: ${filter.roleFilter}',
             isDark: isDark,
             onRemove: () {
               ref.read(usersFilterProvider.notifier).state = filter.copyWith(
@@ -548,7 +979,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
           ),
         if (filter.statusFilter != null)
           _FilterChip(
-            label: 'Status: ${filter.statusFilter}',
+            label: '${isAr ? 'الاشتراك' : 'Status'}: ${filter.statusFilter}',
             isDark: isDark,
             onRemove: () {
               ref.read(usersFilterProvider.notifier).state = filter.copyWith(
@@ -558,8 +989,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
           ),
         if (filter.profileFilter != null)
           _FilterChip(
-            label:
-                'Profile: ${filter.profileFilter == 'named' ? 'Registered' : 'Guests'}',
+            label: '${isAr ? 'الملف' : 'Profile'}: ${profileLabel(filter.profileFilter!)}',
             isDark: isDark,
             onRemove: () {
               ref.read(usersFilterProvider.notifier).state = filter.copyWith(
@@ -573,7 +1003,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
             ref.read(usersFilterProvider.notifier).state = UsersFilter();
           },
           icon: const Icon(Icons.clear_all_rounded, size: 16),
-          label: const Text('Clear all'),
+          label: Text(isAr ? 'مسح الفلاتر' : 'Clear all'),
           style: TextButton.styleFrom(
             foregroundColor: AppColors.primary,
             padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -643,13 +1073,20 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
     );
   }
 
-  Widget _buildUsersTable(bool isDark, List<AdminUser> users) {
+  Widget _buildUsersTable(
+    bool isDark,
+    bool isAr,
+    List<AdminUser> users,
+    Map<String, UserTelemetry> telemetryMap,
+  ) {
+    final allSelected =
+        users.isNotEmpty && users.every((u) => _selectedUserIds.contains(u.id));
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isNarrow = constraints.maxWidth < 600;
-        final tableMinWidth = constraints.maxWidth < 500
-            ? constraints.maxWidth
-            : (constraints.maxWidth < 700 ? 700.0 : constraints.maxWidth);
+        final isNarrow = constraints.maxWidth < 700;
+        final tableMinWidth = constraints.maxWidth < 960
+            ? (isNarrow ? constraints.maxWidth : 960.0)
+            : constraints.maxWidth;
         return Container(
           decoration: AdminBento.cardDecoration(isDark),
           clipBehavior: Clip.antiAlias,
@@ -662,27 +1099,70 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
                   width: tableMinWidth,
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 14,
+                      horizontal: 16,
+                      vertical: 12,
                     ),
                     decoration: BoxDecoration(
                       color: AdminBento.surfaceMuted(isDark),
                     ),
                     child: Row(
                       children: [
+                        SizedBox(
+                          width: 36,
+                          child: Checkbox(
+                            value: allSelected,
+                            onChanged: (checked) {
+                              setState(() {
+                                if (checked == true) {
+                                  _selectedUserIds.addAll(users.map((u) => u.id));
+                                } else {
+                                  _selectedUserIds.removeAll(users.map((u) => u.id));
+                                }
+                              });
+                            },
+                            activeColor: AppColors.primary,
+                          ),
+                        ),
                         _TableHeader(
-                          'Patient',
+                          isAr ? 'المستخدم' : 'Patient',
                           flex: isNarrow ? 2 : 3,
                           isDark: isDark,
                         ),
                         if (!isNarrow)
-                          _TableHeader('Last Mood', flex: 1, isDark: isDark),
-                        _TableHeader('Status', flex: 1, isDark: isDark),
-                        _TableHeader('Role', flex: 1, isDark: isDark),
-                        if (!isNarrow)
-                          _TableHeader('Joined', flex: 1, isDark: isDark),
+                          _TableHeader(
+                            isAr ? 'آخر مزاج' : 'Last Mood',
+                            flex: 1,
+                            isDark: isDark,
+                          ),
                         _TableHeader(
-                          'Actions',
+                          isAr ? 'العملات الذهبية' : 'Gold Coins',
+                          flex: 1,
+                          isDark: isDark,
+                        ),
+                        if (!isNarrow)
+                          _TableHeader(
+                            isAr ? 'آخر نشاط' : 'Last Activity',
+                            flex: 1,
+                            isDark: isDark,
+                          ),
+                        _TableHeader(
+                          isAr ? 'الاشتراك' : 'Status',
+                          flex: 1,
+                          isDark: isDark,
+                        ),
+                        _TableHeader(
+                          isAr ? 'الدور' : 'Role',
+                          flex: 1,
+                          isDark: isDark,
+                        ),
+                        if (!isNarrow)
+                          _TableHeader(
+                            isAr ? 'التسجيل' : 'Joined',
+                            flex: 1,
+                            isDark: isDark,
+                          ),
+                        _TableHeader(
+                          isAr ? 'إجراءات' : 'Actions',
                           flex: 1,
                           isDark: isDark,
                           centered: true,
@@ -711,9 +1191,24 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
                       ),
                       itemBuilder: (context, index) {
                         final user = users[index];
+                        final telemetry = telemetryMap[user.id];
                         return _UserRow(
                           user: user,
                           isDark: isDark,
+                          isAr: isAr,
+                          isSelected: _selectedUserIds.contains(user.id),
+                          goldCoins: telemetry?.goldCoins ?? 0,
+                          lastActiveAt:
+                              telemetry?.lastActiveAt ?? user.updatedAt ?? user.createdAt,
+                          onToggleSelect: (selected) {
+                            setState(() {
+                              if (selected) {
+                                _selectedUserIds.add(user.id);
+                              } else {
+                                _selectedUserIds.remove(user.id);
+                              }
+                            });
+                          },
                           onTap: () => context.push('/admin/users/${user.id}'),
                           onRoleChange: (newRole) => _showRoleConfirmDialog(
                             context,
@@ -1282,6 +1777,11 @@ class _TableHeader extends StatelessWidget {
 class _UserRow extends StatelessWidget {
   final AdminUser user;
   final bool isDark;
+  final bool isAr;
+  final bool isSelected;
+  final int goldCoins;
+  final DateTime? lastActiveAt;
+  final ValueChanged<bool> onToggleSelect;
   final VoidCallback onTap;
   final Function(String) onRoleChange;
   final VoidCallback onTogglePremium;
@@ -1289,6 +1789,11 @@ class _UserRow extends StatelessWidget {
   const _UserRow({
     required this.user,
     required this.isDark,
+    required this.isAr,
+    required this.isSelected,
+    required this.goldCoins,
+    required this.lastActiveAt,
+    required this.onToggleSelect,
     required this.onTap,
     required this.onRoleChange,
     required this.onTogglePremium,
@@ -1324,9 +1829,17 @@ class _UserRow extends StatelessWidget {
         onTap: onTap,
         hoverColor: AppColors.primary.withValues(alpha: 0.05),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
             children: [
+              SizedBox(
+                width: 36,
+                child: Checkbox(
+                  value: isSelected,
+                  onChanged: (v) => onToggleSelect(v ?? false),
+                  activeColor: AppColors.primary,
+                ),
+              ),
               // Patient Info
               Expanded(
                 flex: isNarrow ? 2 : 3,
@@ -1541,6 +2054,79 @@ class _UserRow extends StatelessWidget {
                         ],
                       );
                     },
+                  ),
+                ),
+
+              // Gold Coins
+              Expanded(
+                flex: 1,
+                child: Builder(
+                  builder: (context) {
+                    final milestone = coinMilestoneLabel(goldCoins, isAr: isAr);
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.monetization_on_rounded,
+                              size: 15,
+                              color: Color(0xFFD97706),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '$goldCoins',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? Colors.white
+                                    : AppColors.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (milestone != null) ...[
+                          const SizedBox(height: 2),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFD97706).withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              milestone,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFD97706),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    );
+                  },
+                ),
+              ),
+
+              // Last Activity
+              if (!isNarrow)
+                Expanded(
+                  flex: 1,
+                  child: Text(
+                    formatRelativeActivity(lastActiveAt, isAr: isAr),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: isDark
+                          ? AppColors.adminTextSecondary
+                          : AppColors.textSecondary,
+                    ),
                   ),
                 ),
 

@@ -40,11 +40,11 @@ class JourneyKpiSection extends StatelessWidget {
         color: AppColors.primary,
       ),
       JourneyKpiData(
-        title: isAr ? 'إجمالي الحسابات والجدد' : 'Total & New Users',
+        title: isAr ? 'إجمالي الحسابات المسجلة' : 'Registered Accounts',
         value: '${t.users}',
         subtitle: isAr
-            ? '+${t.newUsers} مستخدم جديد خلال ${data.windowDays} يوماً'
-            : '+${t.newUsers} new in last ${data.windowDays}d',
+            ? '+${t.newUsers} جديد خلال ${data.windowDays} يوماً • بدون الزوار والتجربة'
+            : '+${t.newUsers} new in ${data.windowDays}d • excludes guests & demo',
         icon: Icons.person_add_alt_1_rounded,
         color: const Color(0xFF0EA5E9),
       ),
@@ -59,7 +59,7 @@ class JourneyKpiSection extends StatelessWidget {
                 ? 'التتبع مفعّل — سيبدأ الامتلاء مع استخدام التحديث'
                 : 'Tracking active — populates as users update'),
         icon: Icons.timer_rounded,
-        color: const Color(0xFF8B5CF6),
+        color: const Color(0xFF0D9488),
       ),
       JourneyKpiData(
         title: isAr ? 'القسم الأكثر جذباً' : 'Most Visited Section',

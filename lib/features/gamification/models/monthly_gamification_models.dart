@@ -542,6 +542,9 @@ class WalletTransaction {
   final String challengeId;
   final String titleAr;
   final String titleEn;
+  final String reason;
+  final String actorUid;
+  final String actorName;
   final int balanceAfter;
   final DateTime? createdAt;
 
@@ -554,6 +557,9 @@ class WalletTransaction {
     this.challengeId = '',
     this.titleAr = 'مكافأة إنجاز التحدي اليومي',
     this.titleEn = 'Daily Challenge Reward',
+    this.reason = '',
+    this.actorUid = '',
+    this.actorName = '',
     this.balanceAfter = 0,
     this.createdAt,
   });
@@ -577,6 +583,9 @@ class WalletTransaction {
       titleAr:
           (data['title_ar'] as String?) ?? 'مكافأة إنجاز التحدي اليومي',
       titleEn: (data['title_en'] as String?) ?? 'Daily Challenge Reward',
+      reason: (data['reason'] as String?) ?? '',
+      actorUid: (data['actor_uid'] as String?) ?? '',
+      actorName: (data['actor_name'] as String?) ?? '',
       balanceAfter: (data['balance_after'] as num?)?.toInt() ?? 0,
       createdAt: _parseTimestamp(data['created_at']),
     );

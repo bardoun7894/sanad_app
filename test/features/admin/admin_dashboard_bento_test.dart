@@ -119,7 +119,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('185'), findsOneWidget);
-      expect(find.text('SAR 48.5k'), findsOneWidget);
+      expect(find.text('\$48.5k'), findsOneWidget);
       expect(find.byType(ClinicPulseCard), findsOneWidget);
       expect(find.text('سارة أحمد'), findsOneWidget);
       expect(tester.takeException(), isNull);

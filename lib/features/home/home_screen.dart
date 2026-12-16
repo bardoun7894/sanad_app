@@ -10,6 +10,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/soft_glass_tokens.dart';
 import '../../core/widgets/sanad_glass_background.dart';
 import '../../core/l10n/language_provider.dart';
+import '../../core/providers/system_settings_provider.dart';
 import '../../core/services/soft_update_service.dart';
 import '../../core/widgets/login_prompt.dart';
 import '../../routes/app_routes.dart';
@@ -273,6 +274,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final isPremium = ref.watch(isPremiumProvider);
 
     final dailyQuoteAsync = ref.watch(dailyQuoteProvider);
+    final systemSettings =
+        ref.watch(systemSettingsProvider).valueOrNull ?? const SystemSettings();
 
     // Get current user and profile data
     final currentUser = ref.watch(currentUserProvider);
@@ -365,10 +368,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
               const SizedBox(height: AppTheme.spacingXl),
 
-              // Musaid Sanad Stage 1 Card (directly below MoodSelector, no mascot on Home)
-              const MusaidSanadHomeCard(),
-
-              const SizedBox(height: AppTheme.spacing2xl),
+              // Musaid Sanad Stage 1 Card (controlled by Admin instant toggle)
+              if (systemSettings.showMusaidHomeCard) ...[
+                const MusaidSanadHomeCard(),
+                const SizedBox(height: AppTheme.spacing2xl),
+              ],
 
               // Daily Challenge Card
               DailyChallengeCard(
@@ -386,27 +390,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
               const SizedBox(height: AppTheme.spacing2xl),
 
-              // Daily Quote Card with Data
-              dailyQuoteAsync.when(
-                data: (quote) => quote != null
-                    ? DailyQuoteCard(
-                        quote: quote.localizedText(context),
-                        author: quote.localizedAuthor(context),
-                        onShareTap: () {
-                          SharePlus.instance.share(
-                            ShareParams(
-                              text:
-                                  '${quote.localizedText(context)}\n\n- ${quote.localizedAuthor(context)}\n\n${s.sharedViaSanad}',
-                            ),
-                          );
-                        },
-                      )
-                    : const SizedBox.shrink(),
-                loading: () => const LoadingStateWidget(),
-                error: (error, stackTrace) => const SizedBox.shrink(),
-              ),
-
-              const SizedBox(height: AppTheme.spacing2xl),
+              // Daily Quote Card (controlled by Admin instant toggle — hidden by default without deleting quotes/schedule)
+              if (systemSettings.showDailyQuoteCard) ...[
+                dailyQuoteAsync.when(
+                  data: (quote) => quote != null
+                      ? DailyQuoteCard(
+                          quote: quote.localizedText(context),
+                          author: quote.localizedAuthor(context),
+                          onShareTap: () {
+                            SharePlus.instance.share(
+                              ShareParams(
+                                text:
+                                    '${quote.localizedText(context)}\n\n- ${quote.localizedAuthor(context)}\n\n${s.sharedViaSanad}',
+                              ),
+                            );
+                          },
+                        )
+                      : const SizedBox.shrink(),
+                  loading: () => const LoadingStateWidget(),
+                  error: (error, stackTrace) => const SizedBox.shrink(),
+                ),
+                const SizedBox(height: AppTheme.spacing2xl),
+              ],
 
               // Mood-Based Recommendations Section (اخترنا لك)
               HomeContentSectionHeader(

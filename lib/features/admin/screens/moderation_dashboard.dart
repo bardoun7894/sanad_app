@@ -6,6 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/responsive.dart';
 import '../providers/admin_community_provider.dart';
 import '../widgets/admin_bento_ui.dart';
+import '../widgets/therapist_reviews_moderation_tab.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../community/models/post.dart';
 import '../../community/repositories/community_repository.dart';
@@ -62,7 +63,7 @@ class _ModerationDashboardState extends ConsumerState<ModerationDashboard>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _tabController = TabController(length: 6, vsync: this);
     Future.microtask(() {
       ref.read(adminCommunityProvider.notifier).refresh();
       ref.read(adminReportsProvider.notifier).refresh();
@@ -131,6 +132,7 @@ class _ModerationDashboardState extends ConsumerState<ModerationDashboard>
                         type: 'approved',
                       ),
                       const _ReportsList(),
+                      const TherapistReviewsModerationTab(),
                     ],
                   ),
           ),
@@ -175,21 +177,21 @@ class _ModerationDashboardState extends ConsumerState<ModerationDashboard>
         if (selectedPosts.isNotEmpty) ...[
           _BulkActionButton(
             icon: Icons.check_circle_rounded,
-            label: 'Approve (${selectedPosts.length})',
+            label: 'اعتماد (${selectedPosts.length})',
             color: AppColors.statusSuccess,
             onPressed: () => _bulkAction('approve'),
             isDark: isDark,
           ),
           _BulkActionButton(
             icon: Icons.flag_rounded,
-            label: 'Flag',
+            label: 'تمييز للمراجعة',
             color: AppColors.statusWarning,
             onPressed: () => _bulkAction('flag'),
             isDark: isDark,
           ),
           _BulkActionButton(
             icon: Icons.delete_rounded,
-            label: 'Delete',
+            label: 'حذف',
             color: AppColors.statusDanger,
             onPressed: () => _bulkAction('delete'),
             isDark: isDark,
@@ -197,7 +199,7 @@ class _ModerationDashboardState extends ConsumerState<ModerationDashboard>
         ],
         _ActionButton(
           icon: Icons.refresh_rounded,
-          label: 'Refresh',
+          label: 'تحديث',
           onPressed: () {
             ref.read(adminCommunityProvider.notifier).refresh();
             ref.read(adminReportsProvider.notifier).refresh();
@@ -509,30 +511,36 @@ class _ModerationDashboardState extends ConsumerState<ModerationDashboard>
         ),
         dividerColor: Colors.transparent,
         tabs: [
-          _TabWithBadge(label: 'All', count: allCount, isDark: isDark),
+          _TabWithBadge(label: 'الكل', count: allCount, isDark: isDark),
           _TabWithBadge(
-            label: 'Reported',
+            label: 'مُبلّغ عنها',
             count: reportedCount,
             isDark: isDark,
             badgeColor: AppColors.statusWarning,
           ),
           _TabWithBadge(
-            label: 'Flagged',
+            label: 'مميّزة',
             count: flaggedCount,
             isDark: isDark,
             badgeColor: AppColors.statusDanger,
           ),
           _TabWithBadge(
-            label: 'Approved',
+            label: 'معتمدة',
             count: approvedCount,
             isDark: isDark,
             badgeColor: AppColors.statusSuccess,
           ),
           _TabWithBadge(
-            label: 'User reports',
+            label: 'بلاغات المستخدمين',
             count: ref.watch(adminReportsProvider).reports.length,
             isDark: isDark,
             badgeColor: AppColors.statusDanger,
+          ),
+          _TabWithBadge(
+            label: 'تقييمات الأخصائيين',
+            count: ref.watch(adminTherapistReviewsProvider).valueOrNull?.length ?? 0,
+            isDark: isDark,
+            badgeColor: Colors.amber.shade700,
           ),
         ],
       ),

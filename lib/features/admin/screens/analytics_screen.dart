@@ -12,6 +12,7 @@ import '../utils/pdf_download_stub.dart'
     if (dart.library.js_interop) '../utils/pdf_download_web.dart';
 import '../utils/report_pdf.dart';
 import '../widgets/admin_bento_ui.dart';
+import '../widgets/content_conversion_analytics_card.dart';
 import '../../../core/l10n/app_strings.dart';
 
 class AnalyticsScreen extends ConsumerWidget {
@@ -286,6 +287,10 @@ class AnalyticsScreen extends ConsumerWidget {
                       );
               },
             ),
+            const SizedBox(height: 24),
+
+            // Row 5: Content Conversion Analytics & Per-Content Rating Score
+            const ContentConversionAnalyticsCard(),
           ],
         ),
       ),

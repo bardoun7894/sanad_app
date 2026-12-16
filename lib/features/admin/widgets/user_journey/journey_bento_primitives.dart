@@ -66,7 +66,7 @@ class JourneySectionHeaderRow extends StatelessWidget {
           OutlinedButton.icon(
             onPressed: onExport,
             icon: const Icon(Icons.download_rounded, size: 16),
-            label: Text(isAr ? 'Excel' : 'Excel'),
+            label: Text(isAr ? 'تصدير Excel' : 'Excel'),
             style: OutlinedButton.styleFrom(
               foregroundColor: const Color(0xFF15803D),
               side: const BorderSide(color: Color(0xFF15803D)),

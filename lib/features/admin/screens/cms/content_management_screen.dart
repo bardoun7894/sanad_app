@@ -4,8 +4,12 @@ import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import '../../providers/admin_content_provider.dart';
 import '../../models/cms_models.dart';
+import '../../widgets/admin_templates_sheet.dart';
+import '../../widgets/pre_publish_media_validator.dart';
+import '../../../../core/l10n/language_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/glass_card.dart';
+import 'cms_editor_helpers.dart';
 import 'rich_text_helpers.dart';
 
 class ContentManagementScreen extends ConsumerStatefulWidget {
@@ -46,6 +50,7 @@ class _ContentManagementScreenState
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(adminContentProvider);
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final textColor =
@@ -64,14 +69,17 @@ class _ContentManagementScreenState
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        title: Text('Content Management', style: TextStyle(color: textColor)),
+        title: Text(
+          isAr ? 'إدارة المحتوى' : 'Content Management',
+          style: TextStyle(color: textColor),
+        ),
         actions: [
           if (_currentTab > 0 && state.contentList.any((c) => !c.isPublished))
             TextButton.icon(
               icon: const Icon(Icons.publish_rounded, color: AppColors.primary),
-              label: const Text(
-                'Publish all drafts',
-                style: TextStyle(color: AppColors.primary),
+              label: Text(
+                isAr ? 'نشر جميع المسودات' : 'Publish all drafts',
+                style: const TextStyle(color: AppColors.primary),
               ),
               onPressed: () => _publishAllDrafts(state.contentList),
             ),
@@ -91,10 +99,10 @@ class _ContentManagementScreenState
               : AppColors.textSecondary,
           indicatorColor: AppColors.primary,
           indicatorWeight: 3,
-          tabs: const [
-            Tab(text: 'Daily Tip'),
-            Tab(text: 'Articles'),
-            Tab(text: 'Exercises'),
+          tabs: [
+            Tab(text: isAr ? 'النصيحة اليومية' : 'Daily Tip'),
+            Tab(text: isAr ? 'المقالات' : 'Articles'),
+            Tab(text: isAr ? 'التمارين' : 'Exercises'),
           ],
         ),
       ),
@@ -117,8 +125,18 @@ class _ContentManagementScreenState
         controller: _tabController,
         children: [
           _buildDailyTipTab(state, textColor, isDark),
-          _buildContentList(articles, textColor, isDark, 'No articles yet'),
-          _buildContentList(exercises, textColor, isDark, 'No exercises yet'),
+          _buildContentList(
+            articles,
+            textColor,
+            isDark,
+            isAr ? 'لا توجد مقالات بعد' : 'No articles yet',
+          ),
+          _buildContentList(
+            exercises,
+            textColor,
+            isDark,
+            isAr ? 'لا توجد تمارين بعد' : 'No exercises yet',
+          ),
         ],
       ),
     );
@@ -690,6 +708,8 @@ class _ContentManagementScreenState
     AppContent? content,
     ContentType defaultType = ContentType.article,
   }) {
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
+    final existingItems = ref.read(adminContentProvider).contentList;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final dialogBg = isDark ? AppColors.adminSurface : Colors.white;
@@ -697,6 +717,9 @@ class _ContentManagementScreenState
     final secondaryText = isDark ? Colors.white70 : AppColors.textSecondary;
     final hintText = isDark ? Colors.white30 : AppColors.textMuted;
     final borderColor = isDark ? Colors.white24 : AppColors.border;
+    final cardSurface = isDark
+        ? Colors.white.withValues(alpha: 0.04)
+        : const Color(0xFFF8FAFC);
     final isEditing = content != null;
     final titleController = TextEditingController(text: content?.title ?? '');
     final titleEnController = TextEditingController(
@@ -739,351 +762,772 @@ class _ContentManagementScreenState
       'energetic',
       'angry',
     ];
+    const moodTagAr = <String, String>{
+      'happy': 'سعيد',
+      'calm': 'هادئ',
+      'sad': 'حزين',
+      'anxious': 'قلق',
+      'tired': 'متعب',
+      'energetic': 'نشيط',
+      'angry': 'غاضب',
+    };
 
-    showDialog(
+    Map<String, Object> captureSnapshot() => {
+      'title': titleController.text,
+      'titleEn': titleEnController.text,
+      'category': categoryController.text,
+      'categoryEn': categoryEnController.text,
+      'tagsEn': tagsEnController.text,
+      'description': descriptionController.text,
+      'descriptionEn': descriptionEnController.text,
+      'type': type,
+      'moodTags': Set<String>.from(selectedMoodTags),
+    };
+
+    final initialSnapshot = captureSnapshot();
+    final undoStack = <Map<String, Object>>[];
+    String? appliedTemplateId;
+
+    void restoreSnapshot(Map<String, Object> snap) {
+      titleController.text = snap['title'] as String;
+      titleEnController.text = snap['titleEn'] as String;
+      categoryController.text = snap['category'] as String;
+      categoryEnController.text = snap['categoryEn'] as String;
+      tagsEnController.text = snap['tagsEn'] as String;
+      descriptionController.text = snap['description'] as String;
+      descriptionEnController.text = snap['descriptionEn'] as String;
+      type = snap['type'] as ContentType;
+      selectedMoodTags
+        ..clear()
+        ..addAll(snap['moodTags'] as Set<String>);
+    }
+
+    bool hasChangesFromInitial() {
+      return titleController.text != initialSnapshot['title'] ||
+          titleEnController.text != initialSnapshot['titleEn'] ||
+          categoryController.text != initialSnapshot['category'] ||
+          categoryEnController.text != initialSnapshot['categoryEn'] ||
+          tagsEnController.text != initialSnapshot['tagsEn'] ||
+          descriptionController.text != initialSnapshot['description'] ||
+          descriptionEnController.text != initialSnapshot['descriptionEn'] ||
+          type != initialSnapshot['type'];
+    }
+
+    showDialog<void>(
       context: context,
       builder: (context) => Theme(
         data: theme,
         child: StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
-            backgroundColor: dialogBg,
-            title: Text(
-              isEditing ? 'Edit Content' : 'Add Content',
-              style: TextStyle(color: primaryText),
-            ),
-            content: SizedBox(
-              width: 400,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: titleController,
-                      style: TextStyle(color: primaryText),
-                      textDirection: TextDirection.rtl,
-                      decoration: InputDecoration(
-                        labelText: 'Title (Arabic) *',
-                        labelStyle: TextStyle(color: secondaryText),
-                        enabledBorder: UnderlineInputBorder(
-                          borderSide: BorderSide(color: borderColor),
-                        ),
+          builder: (context, setDialogState) {
+            final duplicates = findDuplicateContentTitles(
+              existingItems,
+              titleAr: titleController.text,
+              titleEn: titleEnController.text,
+              excludeId: content?.id,
+            );
+            final readiness = evaluateCmsReadiness(
+              titleAr: titleController.text,
+              categoryAr: categoryController.text,
+              categoryEn: categoryEnController.text,
+              bodyAr: descriptionController.text,
+              moodTags: selectedMoodTags,
+              hasDuplicateTitle: duplicates.isNotEmpty,
+            );
+            final canUndo = undoStack.isNotEmpty || hasChangesFromInitial();
+
+            return AlertDialog(
+              backgroundColor: dialogBg,
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      isEditing
+                          ? (isAr ? 'تعديل المحتوى' : 'Edit Content')
+                          : (isAr ? 'إضافة محتوى جديد' : 'Add Content'),
+                      style: TextStyle(
+                        color: primaryText,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: titleEnController,
-                      style: TextStyle(color: primaryText),
-                      decoration: InputDecoration(
-                        labelText: 'Title (English)',
-                        labelStyle: TextStyle(color: secondaryText),
-                        enabledBorder: UnderlineInputBorder(
-                          borderSide: BorderSide(color: borderColor),
+                  ),
+                  TextButton.icon(
+                    onPressed: canUndo
+                        ? () {
+                            setDialogState(() {
+                              if (undoStack.isNotEmpty) {
+                                restoreSnapshot(undoStack.removeLast());
+                              } else {
+                                restoreSnapshot(initialSnapshot);
+                              }
+                              appliedTemplateId = null;
+                            });
+                          }
+                        : null,
+                    icon: const Icon(Icons.undo_rounded, size: 16),
+                    label: Text(isAr ? 'تراجع' : 'Undo'),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 520,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // ── 1-Click Bilingual Templates Bar ────────────────────
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: cardSurface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: borderColor.withValues(alpha: 0.6),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.auto_awesome_mosaic_rounded,
+                                  size: 16,
+                                  color: AppColors.primary,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    isAr
+                                        ? 'قوالب جاهزة (تعبئة سريعة بنقرة واحدة)'
+                                        : 'Quick Templates (1-click prefill)',
+                                    style: TextStyle(
+                                      color: primaryText,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                TextButton.icon(
+                                  onPressed: () async {
+                                    final tpl = await showAdminTemplatesDialog(
+                                      context,
+                                      category: AdminTemplateCategory.content,
+                                      isAr: isAr,
+                                      initialTitle: titleController.text,
+                                      initialBody: descriptionController.text,
+                                    );
+                                    if (tpl == null) return;
+                                    setDialogState(() {
+                                      undoStack.add(captureSnapshot());
+                                      if (undoStack.length > 10) {
+                                        undoStack.removeAt(0);
+                                      }
+                                      if (tpl.title.isNotEmpty) {
+                                        titleController.text = tpl.title;
+                                      }
+                                      if (tpl.body.isNotEmpty) {
+                                        descriptionController.text = tpl.body;
+                                      }
+                                    });
+                                  },
+                                  icon: const Icon(
+                                    Icons.bookmarks_outlined,
+                                    size: 15,
+                                  ),
+                                  label: Text(
+                                    isAr ? 'مكتبة القوالب المحفوظة' : 'Saved Library',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: kCmsContentTemplates.map((tpl) {
+                                final isApplied = appliedTemplateId == tpl.id;
+                                return ActionChip(
+                                  avatar: Icon(
+                                    _getContentIcon(tpl.type),
+                                    size: 15,
+                                    color: isApplied
+                                        ? Colors.white
+                                        : AppColors.primary,
+                                  ),
+                                  label: Text(
+                                    isAr ? tpl.labelAr : tpl.labelEn,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: isApplied
+                                          ? Colors.white
+                                          : primaryText,
+                                    ),
+                                  ),
+                                  backgroundColor: isApplied
+                                      ? AppColors.primary
+                                      : (isDark
+                                            ? Colors.white10
+                                            : Colors.white),
+                                  side: BorderSide(
+                                    color: isApplied
+                                        ? AppColors.primary
+                                        : borderColor,
+                                  ),
+                                  onPressed: () {
+                                    setDialogState(() {
+                                      undoStack.add(captureSnapshot());
+                                      if (undoStack.length > 10) {
+                                        undoStack.removeAt(0);
+                                      }
+                                      titleController.text = tpl.titleAr;
+                                      titleEnController.text = tpl.titleEn;
+                                      categoryController.text = tpl.categoryAr;
+                                      categoryEnController.text =
+                                          tpl.categoryEn;
+                                      tagsEnController.text = tpl.tagsEn.join(
+                                        ', ',
+                                      );
+                                      type = tpl.type;
+                                      descriptionController.text = tpl.bodyAr;
+                                      descriptionEnController.text = tpl.bodyEn;
+                                      selectedMoodTags
+                                        ..clear()
+                                        ..addAll(tpl.moodTags);
+                                      appliedTemplateId = tpl.id;
+                                    });
+                                  },
+                                );
+                              }).toList(),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: categoryController,
-                      style: TextStyle(color: primaryText),
-                      textDirection: TextDirection.rtl,
-                      decoration: InputDecoration(
-                        labelText: 'Category / Tag (Arabic) *',
-                        labelStyle: TextStyle(color: secondaryText),
-                        hintText: 'مثال: القلق، النوم، العلاقات والتواصل',
-                        hintStyle: TextStyle(color: hintText),
-                        enabledBorder: UnderlineInputBorder(
-                          borderSide: BorderSide(color: borderColor),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: titleController,
+                        style: TextStyle(color: primaryText),
+                        textDirection: TextDirection.rtl,
+                        onChanged: (_) => setDialogState(() {}),
+                        decoration: InputDecoration(
+                          labelText: isAr
+                              ? 'العنوان (بالعربية) *'
+                              : 'Title (Arabic) *',
+                          labelStyle: TextStyle(color: secondaryText),
+                          enabledBorder: UnderlineInputBorder(
+                            borderSide: BorderSide(color: borderColor),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: categoryEnController,
-                      style: TextStyle(color: primaryText),
-                      decoration: InputDecoration(
-                        labelText: 'Tag / Category (English) — الوسم بالإنجليزية',
-                        labelStyle: TextStyle(color: secondaryText),
-                        hintText: 'e.g., Anxiety, Sleep, CBT, Mindfulness',
-                        hintStyle: TextStyle(color: hintText),
-                        enabledBorder: UnderlineInputBorder(
-                          borderSide: BorderSide(color: borderColor),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: titleEnController,
+                        style: TextStyle(color: primaryText),
+                        onChanged: (_) => setDialogState(() {}),
+                        decoration: InputDecoration(
+                          labelText: isAr
+                              ? 'العنوان (بالإنجليزية)'
+                              : 'Title (English)',
+                          labelStyle: TextStyle(color: secondaryText),
+                          enabledBorder: UnderlineInputBorder(
+                            borderSide: BorderSide(color: borderColor),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: tagsEnController,
-                      style: TextStyle(color: primaryText),
-                      decoration: InputDecoration(
-                        labelText: 'Extra English Tags (comma-separated)',
-                        labelStyle: TextStyle(color: secondaryText),
-                        hintText: 'e.g., breathing, calm, stress relief',
-                        hintStyle: TextStyle(color: hintText),
-                        enabledBorder: UnderlineInputBorder(
-                          borderSide: BorderSide(color: borderColor),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    DropdownButtonFormField<ContentType>(
-                      initialValue: type,
-                      dropdownColor: dialogBg,
-                      style: TextStyle(color: primaryText),
-                      decoration: InputDecoration(
-                        labelText: 'Type',
-                        labelStyle: TextStyle(color: secondaryText),
-                        enabledBorder: UnderlineInputBorder(
-                          borderSide: BorderSide(color: borderColor),
-                        ),
-                      ),
-                      items: ContentType.values.map((t) {
-                        return DropdownMenuItem(
-                          value: t,
+                      // ── Live Duplicate-Title Warning Banner ────────────────
+                      if (duplicates.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppColors.warning.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: AppColors.warning.withValues(alpha: 0.5),
+                            ),
+                          ),
                           child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(
-                                _getContentIcon(t),
-                                color: AppColors.primary,
+                              const Icon(
+                                Icons.warning_amber_rounded,
+                                color: AppColors.warning,
                                 size: 18,
                               ),
                               const SizedBox(width: 8),
-                              Text(t.name.toUpperCase()),
+                              Expanded(
+                                child: Text(
+                                  isAr
+                                      ? 'تنبيه: يوجد محتوى آخر بنفس العنوان (${duplicates.map((d) => d.title.isNotEmpty ? d.title : d.titleEn).take(2).join('، ')}). يُفضّل تعديل العنوان لتجنّب التكرار.'
+                                      : 'Duplicate title detected (${duplicates.map((d) => d.titleEn.isNotEmpty ? d.titleEn : d.title).take(2).join(', ')}). Consider using a distinct title.',
+                                  style: TextStyle(
+                                    color: isDark
+                                        ? const Color(0xFFFDE68A)
+                                        : const Color(0xFF92400E),
+                                    fontSize: 12,
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
-                        );
-                      }).toList(),
-                      onChanged: (v) => setDialogState(() => type = v!),
-                    ),
-                    const SizedBox(height: 16),
-                    ExcludeFocus(
-                      child: _RichTextToolbar(
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: categoryController,
+                        style: TextStyle(color: primaryText),
+                        textDirection: TextDirection.rtl,
+                        onChanged: (_) => setDialogState(() {}),
+                        decoration: InputDecoration(
+                          labelText: isAr
+                              ? 'التصنيف / الوسم (بالعربية) *'
+                              : 'Category / Tag (Arabic) *',
+                          labelStyle: TextStyle(color: secondaryText),
+                          hintText: 'مثال: القلق، النوم، العلاقات والتواصل',
+                          hintStyle: TextStyle(color: hintText),
+                          enabledBorder: UnderlineInputBorder(
+                            borderSide: BorderSide(color: borderColor),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: categoryEnController,
+                        style: TextStyle(color: primaryText),
+                        onChanged: (_) => setDialogState(() {}),
+                        decoration: InputDecoration(
+                          labelText: isAr
+                              ? 'الوسم / التصنيف (بالإنجليزية)'
+                              : 'Tag / Category (English)',
+                          labelStyle: TextStyle(color: secondaryText),
+                          hintText: 'e.g., Anxiety, Sleep, CBT, Mindfulness',
+                          hintStyle: TextStyle(color: hintText),
+                          enabledBorder: UnderlineInputBorder(
+                            borderSide: BorderSide(color: borderColor),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: tagsEnController,
+                        style: TextStyle(color: primaryText),
+                        decoration: InputDecoration(
+                          labelText: isAr
+                              ? 'وسوم إنجليزية إضافية (مفصولة بفاصلة)'
+                              : 'Extra English Tags (comma-separated)',
+                          labelStyle: TextStyle(color: secondaryText),
+                          hintText: 'e.g., breathing, calm, stress relief',
+                          hintStyle: TextStyle(color: hintText),
+                          enabledBorder: UnderlineInputBorder(
+                            borderSide: BorderSide(color: borderColor),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      DropdownButtonFormField<ContentType>(
+                        initialValue: type,
+                        dropdownColor: dialogBg,
+                        style: TextStyle(color: primaryText),
+                        decoration: InputDecoration(
+                          labelText: isAr ? 'نوع المحتوى' : 'Type',
+                          labelStyle: TextStyle(color: secondaryText),
+                          enabledBorder: UnderlineInputBorder(
+                            borderSide: BorderSide(color: borderColor),
+                          ),
+                        ),
+                        items: ContentType.values.map((t) {
+                          return DropdownMenuItem(
+                            value: t,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  _getContentIcon(t),
+                                  color: AppColors.primary,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(t.name.toUpperCase()),
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                        onChanged: (v) => setDialogState(() => type = v!),
+                      ),
+                      const SizedBox(height: 16),
+                      ExcludeFocus(
+                        child: _RichTextToolbar(
+                          controller: descriptionController,
+                          focusNode: descriptionFocusNode,
+                          iconColor: AppColors.primary,
+                        ),
+                      ),
+                      TextField(
                         controller: descriptionController,
                         focusNode: descriptionFocusNode,
-                        iconColor: AppColors.primary,
-                      ),
-                    ),
-                    TextField(
-                      controller: descriptionController,
-                      focusNode: descriptionFocusNode,
-                      style: TextStyle(color: primaryText),
-                      maxLines: 10,
-                      textDirection: TextDirection.rtl,
-                      decoration: InputDecoration(
-                        labelText: 'Content Text (Arabic)',
-                        labelStyle: TextStyle(color: secondaryText),
-                        hintText: 'أدخل المحتوى هنا...',
-                        hintStyle: TextStyle(color: hintText),
-                        enabledBorder: OutlineInputBorder(
-                          borderSide: BorderSide(color: borderColor),
-                        ),
-                        focusedBorder: const OutlineInputBorder(
-                          borderSide: BorderSide(color: AppColors.primary),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: descriptionEnController,
-                      style: TextStyle(color: primaryText),
-                      maxLines: 10,
-                      decoration: InputDecoration(
-                        labelText: 'Content Text (English)',
-                        labelStyle: TextStyle(color: secondaryText),
-                        hintText: 'Enter the content in English...',
-                        hintStyle: TextStyle(color: hintText),
-                        enabledBorder: OutlineInputBorder(
-                          borderSide: BorderSide(color: borderColor),
-                        ),
-                        focusedBorder: const OutlineInputBorder(
-                          borderSide: BorderSide(color: AppColors.primary),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _ImageUploadField(
-                      controller: mediaUrlController,
-                      primaryText: primaryText,
-                      secondaryText: secondaryText,
-                      hintText: hintText,
-                      borderColor: borderColor,
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: linkUrlController,
-                      style: TextStyle(color: primaryText),
-                      decoration: InputDecoration(
-                        labelText: 'External Link URL (optional)',
-                        labelStyle: TextStyle(color: secondaryText),
-                        hintText: 'https://...',
-                        hintStyle: TextStyle(color: hintText),
-                        enabledBorder: UnderlineInputBorder(
-                          borderSide: BorderSide(color: borderColor),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'Mood tags (for personalized recommendations)',
-                        style: TextStyle(color: secondaryText, fontSize: 13),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: allMoodTags.map((tag) {
-                        final selected = selectedMoodTags.contains(tag);
-                        return FilterChip(
-                          label: Text(tag),
-                          selected: selected,
-                          onSelected: (v) => setDialogState(() {
-                            if (v) {
-                              selectedMoodTags.add(tag);
-                            } else {
-                              selectedMoodTags.remove(tag);
-                            }
-                          }),
-                          backgroundColor: isDark
-                              ? Colors.white12
-                              : AppColors.borderLight,
-                          selectedColor: AppColors.primary.withValues(
-                            alpha: 0.2,
+                        style: TextStyle(color: primaryText),
+                        maxLines: 10,
+                        textDirection: TextDirection.rtl,
+                        onChanged: (_) => setDialogState(() {}),
+                        decoration: InputDecoration(
+                          labelText: isAr
+                              ? 'نص المحتوى (بالعربية)'
+                              : 'Content Text (Arabic)',
+                          labelStyle: TextStyle(color: secondaryText),
+                          hintText: 'أدخل المحتوى هنا...',
+                          hintStyle: TextStyle(color: hintText),
+                          enabledBorder: OutlineInputBorder(
+                            borderSide: BorderSide(color: borderColor),
                           ),
-                          labelStyle: TextStyle(
-                            color: selected ? AppColors.primary : primaryText,
-                            fontWeight: selected
-                                ? FontWeight.w600
-                                : FontWeight.normal,
+                          focusedBorder: const OutlineInputBorder(
+                            borderSide: BorderSide(color: AppColors.primary),
                           ),
-                          checkmarkColor: AppColors.primary,
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 16),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        'Published',
-                        style: TextStyle(
-                          color: primaryText,
-                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                      subtitle: Text(
-                        isPublished
-                            ? 'Visible to users in the app'
-                            : 'Saved as draft — NOT visible in the app',
-                        style: TextStyle(
-                          color: isPublished
-                              ? AppColors.success
-                              : AppColors.warning,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: descriptionEnController,
+                        style: TextStyle(color: primaryText),
+                        maxLines: 8,
+                        decoration: InputDecoration(
+                          labelText: isAr
+                              ? 'نص المحتوى (بالإنجليزية)'
+                              : 'Content Text (English)',
+                          labelStyle: TextStyle(color: secondaryText),
+                          hintText: 'Enter the content in English...',
+                          hintStyle: TextStyle(color: hintText),
+                          enabledBorder: OutlineInputBorder(
+                            borderSide: BorderSide(color: borderColor),
+                          ),
+                          focusedBorder: const OutlineInputBorder(
+                            borderSide: BorderSide(color: AppColors.primary),
+                          ),
                         ),
                       ),
-                      value: isPublished,
-                      activeThumbColor: AppColors.primary,
-                      onChanged: (v) => setDialogState(() => isPublished = v),
-                    ),
-                    const SizedBox(height: 8),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      dense: true,
-                      value: notifyUsers,
-                      activeColor: AppColors.primary,
-                      onChanged: (v) =>
-                          setDialogState(() => notifyUsers = v ?? false),
-                      title: Text(
-                        'Notify all users',
-                        style: TextStyle(color: primaryText, fontSize: 14),
+                      const SizedBox(height: 16),
+                      _ImageUploadField(
+                        controller: mediaUrlController,
+                        primaryText: primaryText,
+                        secondaryText: secondaryText,
+                        hintText: hintText,
+                        borderColor: borderColor,
                       ),
-                      subtitle: Text(
-                        'Push + bell entry to every user when saved.',
-                        style: TextStyle(
-                          color: secondaryText,
-                          fontSize: 12,
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: linkUrlController,
+                        style: TextStyle(color: primaryText),
+                        decoration: InputDecoration(
+                          labelText: isAr
+                              ? 'رابط خارجي (اختياري)'
+                              : 'External Link URL (optional)',
+                          labelStyle: TextStyle(color: secondaryText),
+                          hintText: 'https://...',
+                          hintStyle: TextStyle(color: hintText),
+                          enabledBorder: UnderlineInputBorder(
+                            borderSide: BorderSide(color: borderColor),
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 12),
+                      PrePublishValidationBar(
+                        linkController: linkUrlController,
+                        imageUrlController: mediaUrlController,
+                      ),
+                      const SizedBox(height: 16),
+                      Align(
+                        alignment: isAr
+                            ? Alignment.centerRight
+                            : Alignment.centerLeft,
+                        child: Text(
+                          isAr
+                              ? 'وسوم المزاج (للتوصيات المخصصة)'
+                              : 'Mood tags (for personalized recommendations)',
+                          style: TextStyle(color: secondaryText, fontSize: 13),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: allMoodTags.map((tag) {
+                          final selected = selectedMoodTags.contains(tag);
+                          return FilterChip(
+                            label: Text(isAr ? (moodTagAr[tag] ?? tag) : tag),
+                            selected: selected,
+                            onSelected: (v) => setDialogState(() {
+                              if (v) {
+                                selectedMoodTags.add(tag);
+                              } else {
+                                selectedMoodTags.remove(tag);
+                              }
+                            }),
+                            backgroundColor: isDark
+                                ? Colors.white12
+                                : AppColors.borderLight,
+                            selectedColor: AppColors.primary.withValues(
+                              alpha: 0.2,
+                            ),
+                            labelStyle: TextStyle(
+                              color: selected ? AppColors.primary : primaryText,
+                              fontWeight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                            ),
+                            checkmarkColor: AppColors.primary,
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 16),
+                      // ── Pre-Publish Readiness Checklist ────────────────────
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: cardSurface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: readiness.allPassed
+                                ? AppColors.success.withValues(alpha: 0.45)
+                                : borderColor.withValues(alpha: 0.65),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  readiness.allPassed
+                                      ? Icons.verified_rounded
+                                      : Icons.checklist_rounded,
+                                  size: 17,
+                                  color: readiness.allPassed
+                                      ? AppColors.success
+                                      : AppColors.primary,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    isAr
+                                        ? 'قائمة جاهزية النشر'
+                                        : 'Pre-Publish Readiness Checklist',
+                                    style: TextStyle(
+                                      color: primaryText,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        (readiness.allPassed
+                                                ? AppColors.success
+                                                : AppColors.warning)
+                                            .withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    '${readiness.passedCount}/${readiness.totalCount}',
+                                    style: TextStyle(
+                                      color: readiness.allPassed
+                                          ? AppColors.success
+                                          : AppColors.warning,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            ...readiness.items.map(
+                              (item) => Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 2.5,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      item.passed
+                                          ? Icons.check_circle_rounded
+                                          : Icons.radio_button_unchecked,
+                                      size: 15,
+                                      color: item.passed
+                                          ? AppColors.success
+                                          : secondaryText,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        isAr ? item.labelAr : item.labelEn,
+                                        style: TextStyle(
+                                          color: item.passed
+                                              ? primaryText
+                                              : secondaryText,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          isAr ? 'منشور في التطبيق' : 'Published',
+                          style: TextStyle(
+                            color: primaryText,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: Text(
+                          isPublished
+                              ? (isAr
+                                    ? 'مرئي لجميع المستخدمين في التطبيق'
+                                    : 'Visible to users in the app')
+                              : (isAr
+                                    ? 'محفوظ كمسودة — غير مرئي للمستخدمين'
+                                    : 'Saved as draft — NOT visible in the app'),
+                          style: TextStyle(
+                            color: isPublished
+                                ? AppColors.success
+                                : AppColors.warning,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        value: isPublished,
+                        activeThumbColor: AppColors.primary,
+                        onChanged: (v) => setDialogState(() => isPublished = v),
+                      ),
+                      const SizedBox(height: 8),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        dense: true,
+                        value: notifyUsers,
+                        activeColor: AppColors.primary,
+                        onChanged: (v) =>
+                            setDialogState(() => notifyUsers = v ?? false),
+                        title: Text(
+                          isAr ? 'إشعار جميع المستخدمين' : 'Notify all users',
+                          style: TextStyle(color: primaryText, fontSize: 14),
+                        ),
+                        subtitle: Text(
+                          isAr
+                              ? 'يرسل إشعاراً وتنبيهاً داخل الجرس عند الحفظ.'
+                              : 'Push + bell entry to every user when saved.',
+                          style: TextStyle(color: secondaryText, fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel'),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text(isAr ? 'إلغاء' : 'Cancel'),
                 ),
-                onPressed: () async {
-                  if (titleController.text.trim().isEmpty ||
-                      categoryController.text.trim().isEmpty) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Title and Category are required'),
-                        backgroundColor: AppColors.error,
-                      ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () async {
+                    if (titleController.text.trim().isEmpty ||
+                        categoryController.text.trim().isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            isAr
+                                ? 'العنوان والتصنيف بالعربية مطلوبان'
+                                : 'Title and Category are required',
+                          ),
+                          backgroundColor: AppColors.error,
+                        ),
+                      );
+                      return;
+                    }
+
+                    final parsedTagsEn = tagsEnController.text
+                        .split(',')
+                        .map((e) => e.trim())
+                        .where((e) => e.isNotEmpty)
+                        .toList(growable: false);
+
+                    final newContent = AppContent(
+                      id: content?.id ?? '',
+                      title: titleController.text.trim(),
+                      titleEn: titleEnController.text.trim(),
+                      category: categoryController.text.trim(),
+                      categoryEn: categoryEnController.text.trim(),
+                      tagsEn: parsedTagsEn,
+                      type: type,
+                      contentText: descriptionController.text.trim().isNotEmpty
+                          ? descriptionController.text.trim()
+                          : null,
+                      contentTextEn:
+                          descriptionEnController.text.trim().isNotEmpty
+                          ? descriptionEnController.text.trim()
+                          : null,
+                      mediaUrl: mediaUrlController.text.trim().isNotEmpty
+                          ? mediaUrlController.text.trim()
+                          : null,
+                      linkUrl: linkUrlController.text.trim().isNotEmpty
+                          ? linkUrlController.text.trim()
+                          : null,
+                      isPublished: isPublished,
+                      moodTags: selectedMoodTags.toList(),
+                      createdAt: content?.createdAt ?? DateTime.now(),
                     );
-                    return;
-                  }
 
-                  final parsedTagsEn = tagsEnController.text
-                      .split(',')
-                      .map((e) => e.trim())
-                      .where((e) => e.isNotEmpty)
-                      .toList(growable: false);
-
-                  final newContent = AppContent(
-                    id: content?.id ?? '',
-                    title: titleController.text.trim(),
-                    titleEn: titleEnController.text.trim(),
-                    category: categoryController.text.trim(),
-                    categoryEn: categoryEnController.text.trim(),
-                    tagsEn: parsedTagsEn,
-                    type: type,
-                    contentText: descriptionController.text.trim().isNotEmpty
-                        ? descriptionController.text.trim()
-                        : null,
-                    contentTextEn:
-                        descriptionEnController.text.trim().isNotEmpty
-                        ? descriptionEnController.text.trim()
-                        : null,
-                    mediaUrl: mediaUrlController.text.trim().isNotEmpty
-                        ? mediaUrlController.text.trim()
-                        : null,
-                    linkUrl: linkUrlController.text.trim().isNotEmpty
-                        ? linkUrlController.text.trim()
-                        : null,
-                    isPublished: isPublished,
-                    moodTags: selectedMoodTags.toList(),
-                    createdAt: content?.createdAt ?? DateTime.now(),
-                  );
-
-                  if (isEditing) {
-                    await ref
-                        .read(adminContentProvider.notifier)
-                        .updateContent(newContent, notifyUsers: notifyUsers);
-                  } else {
-                    await ref
-                        .read(adminContentProvider.notifier)
-                        .addContent(newContent, notifyUsers: notifyUsers);
-                  }
-                  if (!context.mounted) return;
-                  Navigator.pop(context);
-                },
-                child: Text(isEditing ? 'Save' : 'Add'),
-              ),
-            ],
-          ),
+                    if (isEditing) {
+                      await ref
+                          .read(adminContentProvider.notifier)
+                          .updateContent(newContent, notifyUsers: notifyUsers);
+                    } else {
+                      await ref
+                          .read(adminContentProvider.notifier)
+                          .addContent(newContent, notifyUsers: notifyUsers);
+                    }
+                    if (!context.mounted) return;
+                    Navigator.pop(context);
+                  },
+                  child: Text(
+                    isEditing
+                        ? (isAr ? 'حفظ التعديلات' : 'Save')
+                        : (isAr ? 'إضافة المحتوى' : 'Add'),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
-    );
+    ).whenComplete(() {
+      titleController.dispose();
+      titleEnController.dispose();
+      categoryController.dispose();
+      categoryEnController.dispose();
+      tagsEnController.dispose();
+      descriptionFocusNode.dispose();
+      descriptionController.dispose();
+      descriptionEnController.dispose();
+      mediaUrlController.dispose();
+      linkUrlController.dispose();
+    });
   }
 
   Future<void> _publishAllDrafts(List<AppContent> all) async {

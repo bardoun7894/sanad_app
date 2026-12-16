@@ -272,14 +272,22 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
 
     try {
       final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable('analyzeAllUsers');
+          .httpsCallable(
+            'analyzeAllUsers',
+            options: HttpsCallableOptions(
+              timeout: const Duration(seconds: 35),
+            ),
+          );
 
       final payload = <String, dynamic>{'pageSize': 200};
       if (loadMore && _nextCursor != null) {
         payload['cursor'] = _nextCursor;
       }
 
-      final result = await callable.call(payload);
+      final result = await callable
+          .call(payload)
+          .timeout(const Duration(seconds: 40));
+      if (!mounted) return;
       final raw = result.data;
       final data = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
 
@@ -313,6 +321,7 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
         _loadingMore = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = e.toString();
         _loading = false;

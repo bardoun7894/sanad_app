@@ -26,6 +26,17 @@ class SignupFailure {
   /// Human keys of the still-missing required fields (name/phone/avatar/etc.).
   final List<String> missingFields;
 
+  /// How many profile-completion reminders were sent to this user.
+  final int reminderCount;
+
+  /// When the last profile-completion reminder was sent.
+  final DateTime? lastReminderSentAt;
+
+  static const int noResponseAlertThreshold = 4;
+
+  /// True when the user has received >= 4 reminders without completing their profile.
+  bool get hasNoResponseAlert => reminderCount >= noResponseAlertThreshold;
+
   const SignupFailure({
     required this.uid,
     required this.stage,
@@ -41,6 +52,8 @@ class SignupFailure {
     this.gender,
     this.completionPercent,
     this.missingFields = const [],
+    this.reminderCount = 0,
+    this.lastReminderSentAt,
   });
 
   factory SignupFailure.fromFirestore(DocumentSnapshot doc) {
@@ -85,6 +98,10 @@ class SignupFailure {
     ];
 
     final pct = data['profile_completion_percentage'];
+    final rawReminders = data['profile_reminder_count'];
+    final reminderCount = rawReminders is num ? rawReminders.toInt() : 0;
+    final lastReminderSentAt =
+        (data['profile_reminder_sent_at'] as Timestamp?)?.toDate();
 
     return SignupFailure(
       uid: doc.id,
@@ -95,10 +112,12 @@ class SignupFailure {
       attemptedFields: const [],
       displayName: name,
       email: s('email'),
-      phone: phone,
+      phone: phone ?? s('whatsapp_number'),
       gender: gender,
       completionPercent: pct is num ? pct.toInt() : null,
       missingFields: missing,
+      reminderCount: reminderCount < 0 ? 0 : reminderCount,
+      lastReminderSentAt: lastReminderSentAt,
     );
   }
 

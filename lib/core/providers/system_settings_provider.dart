@@ -91,6 +91,12 @@ class SystemSettings {
   static const int kMinSeasonalSplashSeconds = 2;
   static const int kMaxSeasonalSplashSeconds = 5;
 
+  /// Remote instant visibility toggles for Home Screen cards (Section 4).
+  /// Daily Quote card defaults to hidden (`false`) to reduce Home clutter
+  /// without deleting any quotes or schedules; Musaid Sanad defaults to visible (`true`).
+  final bool showDailyQuoteCard;
+  final bool showMusaidHomeCard;
+
   const SystemSettings({
     this.enableTherapistApplication = false,
     this.maintenanceMode = false,
@@ -114,6 +120,8 @@ class SystemSettings {
     this.seasonalSplashStartAt,
     this.seasonalSplashEndAt,
     this.seasonalSplashDurationSeconds = 3,
+    this.showDailyQuoteCard = false,
+    this.showMusaidHomeCard = true,
   });
 
   /// Returns true when the seasonal pre-splash should be displayed at [now].
@@ -172,6 +180,8 @@ class SystemSettings {
       seasonalSplashDurationSeconds:
           ((data['seasonal_splash_duration_seconds'] as num?)?.toInt() ?? 3)
               .clamp(kMinSeasonalSplashSeconds, kMaxSeasonalSplashSeconds),
+      showDailyQuoteCard: data['show_daily_quote_card'] as bool? ?? false,
+      showMusaidHomeCard: data['show_musaid_home_card'] as bool? ?? true,
     );
   }
 
@@ -208,6 +218,8 @@ class SystemSettings {
       if (seasonalSplashEndAt != null)
         'seasonal_splash_end_at': Timestamp.fromDate(seasonalSplashEndAt!),
       'seasonal_splash_duration_seconds': seasonalSplashDurationSeconds,
+      'show_daily_quote_card': showDailyQuoteCard,
+      'show_musaid_home_card': showMusaidHomeCard,
     };
   }
 }

@@ -11,6 +11,7 @@ import '../providers/admin_provider.dart';
 import '../providers/signup_failures_provider.dart';
 import '../widgets/dashboard/clinic_pulse_card.dart';
 import '../widgets/dashboard/crisis_alerts_panel.dart';
+import '../widgets/dashboard/daily_tasks_card.dart';
 import '../widgets/dashboard/dashboard_kpi_row.dart';
 import '../widgets/dashboard/dashboard_operational_cards.dart';
 import '../widgets/dashboard/gamification_retention_card.dart';
@@ -122,8 +123,12 @@ class AdminDashboardScreen extends ConsumerWidget {
           const ClinicPulseCard(),
           const SizedBox(height: 20),
 
-          // 6b. Challenges, Gold Coins, Reels & Hooked Retention Health
+          // 6b. Challenges, Gold Coins & Hooked Retention Health
           const GamificationRetentionCard(),
+          const SizedBox(height: 20),
+
+          // 6c. Admin Daily Operational Checklist (admin_daily_tasks)
+          const DailyTasksCard(),
           const SizedBox(height: 20),
 
           // 7. Bottom Operational Row (Signup Health + Recent Activity)
@@ -334,10 +339,10 @@ class AdminDashboardScreen extends ConsumerWidget {
         route: '/admin/cms/challenges',
       ),
       (
-        icon: Icons.smart_display_rounded,
-        label: isAr ? 'سند ريلز' : 'Sanad Reels',
+        icon: Icons.notifications_active_rounded,
+        label: isAr ? 'الإشعارات' : 'Notifications',
         color: const Color(0xFF8B5CF6),
-        route: '/admin/cms/reels',
+        route: '/admin/notifications',
       ),
       (
         icon: Icons.verified_rounded,

@@ -1,8 +1,11 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/l10n/language_provider.dart';
 import '../models/signup_failure.dart';
 import '../providers/signup_failures_provider.dart';
 
@@ -37,15 +40,18 @@ class _AdminSignupHealthScreenState
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(signupFailuresProvider);
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
     final theme = Theme.of(context);
+    final unresponsiveCount =
+        state.incompleteProfiles.where((f) => f.hasNoResponseAlert).length;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Signup Health'),
+        title: Text(isAr ? 'صحة التسجيل والملفات غير المكتملة' : 'Signup Health'),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
-            tooltip: 'Reload',
+            tooltip: isAr ? 'تحديث' : 'Reload',
             onPressed: state.isLoading
                 ? null
                 : () => ref.read(signupFailuresProvider.notifier).load(),
@@ -107,21 +113,58 @@ class _AdminSignupHealthScreenState
                           )),
                       const SizedBox(height: 32),
                       Text(
-                        'Incomplete profiles (${state.incompleteProfiles.length})',
+                        isAr
+                            ? 'الملفات غير المكتملة (${state.incompleteProfiles.length})'
+                            : 'Incomplete profiles (${state.incompleteProfiles.length})',
                         style: theme.textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Users authenticated but never finished profile completion.',
+                        isAr
+                            ? 'المستخدمون الذين سجّلوا حساباً ولم يستكملوا بيانات الملف الشخصي.'
+                            : 'Users authenticated but never finished profile completion.',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
+                      if (unresponsiveCount > 0) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.error.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: theme.colorScheme.error.withValues(alpha: 0.4),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.warning_amber_rounded,
+                                color: theme.colorScheme.error,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  isAr
+                                      ? 'تنبيه: يوجد $unresponsiveCount مستخدم(ين) تم إرسال التذكير لهم ٤ مرات أو أكثر دون استجابة — يُفضّل التواصل الهاتفي المباشر أو مراجعة ملفهم.'
+                                      : 'Alert: $unresponsiveCount user(s) received 4+ reminders with no response — follow up directly.',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.error,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       Align(
-                        alignment: Alignment.centerLeft,
+                        alignment: AlignmentDirectional.centerStart,
                         child: OutlinedButton.icon(
                           icon: _sendingReminders
                               ? const SizedBox(
@@ -133,7 +176,11 @@ class _AdminSignupHealthScreenState
                                 )
                               : const Icon(Icons.notifications_active_outlined,
                                   size: 18),
-                          label: const Text('Send profile reminder now'),
+                          label: Text(
+                            isAr
+                                ? 'إرسال تذكير إكمال الملف الآن'
+                                : 'Send profile reminder now',
+                          ),
                           onPressed: _sendingReminders
                               ? null
                               : () => _sendIncompleteReminders(context),
@@ -141,22 +188,27 @@ class _AdminSignupHealthScreenState
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'On-demand push to incomplete-profile users. Same '
-                        'guardrails as the daily 18:00 UTC job: last 7 days, '
-                        'max 2 reminders, ≥24h apart — so recently-nudged or '
-                        'older accounts are skipped.',
+                        isAr
+                            ? 'يرسل تذكيراً فورياً للملفات الناقصة وفق ضوابط النظام، ويتم تتبّع عدد مرات الإرسال لكل مستخدم وتنبيهك عند بلوغ ٤ مرات دون استجابة.'
+                            : 'On-demand push to incomplete-profile users. Reminder attempts are tracked per user with an alert after 4 reminders without response.',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
                       const SizedBox(height: 12),
                       if (state.incompleteProfiles.isEmpty)
-                        const _EmptyHint(
-                            text: 'No incomplete profiles right now.'),
-                      ...state.incompleteProfiles.map((f) => _FailureTile(
-                            failure: f,
-                            showActions: false,
-                          )),
+                        _EmptyHint(
+                          text: isAr
+                              ? 'لا توجد ملفات غير مكتملة حالياً.'
+                              : 'No incomplete profiles right now.',
+                        )
+                      else
+                        _IncompleteProfilesTable(
+                          profiles: state.incompleteProfiles,
+                          isAr: isAr,
+                          onOpenProfile: (uid) =>
+                              context.push('/admin/users/$uid'),
+                        ),
                       const SizedBox(height: 32),
                     ],
                   ),
@@ -503,13 +555,11 @@ class _FailureTile extends StatelessWidget {
   final SignupFailure failure;
   final VoidCallback? onResolve;
   final VoidCallback? onDismiss;
-  final bool showActions;
 
   const _FailureTile({
     required this.failure,
     this.onResolve,
     this.onDismiss,
-    this.showActions = true,
   });
 
   @override
@@ -623,7 +673,7 @@ class _FailureTile extends StatelessWidget {
                 ),
               ],
             ],
-            if (showActions) ...[
+            if (onResolve != null || onDismiss != null) ...[
               const SizedBox(height: 8),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
@@ -739,6 +789,197 @@ class _ErrorView extends StatelessWidget {
             const SizedBox(height: 16),
             FilledButton(onPressed: onRetry, child: const Text('Retry')),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Structured table for Incomplete Profiles exposing explicit Phone Number,
+/// Reminder Send Count, and a prominent 4+ no-response alert per user.
+class _IncompleteProfilesTable extends StatelessWidget {
+  final List<SignupFailure> profiles;
+  final bool isAr;
+  final ValueChanged<String> onOpenProfile;
+
+  const _IncompleteProfilesTable({
+    required this.profiles,
+    required this.isAr,
+    required this.onOpenProfile,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: DataTable(
+          columnSpacing: 20,
+          columns: [
+            DataColumn(
+              label: Text(
+                isAr ? 'المستخدم' : 'User',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            DataColumn(
+              label: Text(
+                isAr ? 'رقم الهاتف' : 'Phone Number',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            DataColumn(
+              label: Text(
+                isAr ? 'عدد مرات الإرسال' : 'Reminders Sent',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            DataColumn(
+              label: Text(
+                isAr ? 'نسبة الإكمال' : 'Completion',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            DataColumn(
+              label: Text(
+                isAr ? 'التنبيه / الحالة' : 'Alert / Status',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            DataColumn(
+              label: Text(
+                isAr ? 'إجراء' : 'Action',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+          rows: profiles.map((f) {
+            final phoneText =
+                (f.phone != null && f.phone!.trim().isNotEmpty) ? f.phone! : '—';
+            final lastSent = f.lastReminderSentAt != null
+                ? DateFormat('MM/dd HH:mm').format(f.lastReminderSentAt!)
+                : null;
+            final pct = f.completionPercent ?? 0;
+
+            return DataRow(
+              color: f.hasNoResponseAlert
+                  ? WidgetStatePropertyAll(
+                      theme.colorScheme.error.withValues(alpha: 0.06),
+                    )
+                  : null,
+              cells: [
+                DataCell(
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        f.displayName ??
+                            (isAr ? 'مستخدم بدون اسم' : '(No name yet)'),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      if (f.email != null)
+                        Text(
+                          f.email!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                DataCell(
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        phoneText,
+                        style: const TextStyle(fontFamily: 'monospace'),
+                      ),
+                      if (phoneText != '—')
+                        IconButton(
+                          icon: const Icon(Icons.copy_rounded, size: 15),
+                          tooltip: isAr ? 'نسخ الرقم' : 'Copy phone',
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: phoneText));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  isAr ? 'تم نسخ رقم الهاتف' : 'Phone copied',
+                                ),
+                                duration: const Duration(seconds: 1),
+                              ),
+                            );
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+                DataCell(
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      _Pill(
+                        text: isAr
+                            ? '${f.reminderCount} مرات'
+                            : '${f.reminderCount}x',
+                        color: f.hasNoResponseAlert
+                            ? theme.colorScheme.error
+                            : (f.reminderCount > 0
+                                ? Colors.orange
+                                : theme.colorScheme.primary),
+                      ),
+                      if (lastSent != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            lastSent,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                DataCell(
+                  _Pill(
+                    text: '$pct%',
+                    color: pct >= 70
+                        ? Colors.green
+                        : (pct >= 30 ? Colors.orange : theme.colorScheme.error),
+                  ),
+                ),
+                DataCell(
+                  f.hasNoResponseAlert
+                      ? _Pill(
+                          text: isAr
+                              ? 'تنبيه: ٤+ مرات دون استجابة'
+                              : 'Alert: 4+ no response',
+                          color: theme.colorScheme.error,
+                        )
+                      : Text(
+                          f.missingFields.isEmpty
+                              ? (isAr ? 'ناقص' : 'Incomplete')
+                              : (isAr
+                                  ? 'ناقص: ${f.missingFields.join('، ')}'
+                                  : 'Missing: ${f.missingFields.join(', ')}'),
+                          style: theme.textTheme.bodySmall,
+                        ),
+                ),
+                DataCell(
+                  TextButton.icon(
+                    onPressed: () => onOpenProfile(f.uid),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                    label: Text(isAr ? 'فتح الملف' : 'Open'),
+                  ),
+                ),
+              ],
+            );
+          }).toList(),
         ),
       ),
     );

@@ -25,11 +25,17 @@ class AppRoutes {
   static const String therapistProfile = '/therapist-profile';
   static const String therapySelection = '/therapy-selection';
   static const String psychologicalTests = '/psychological-tests';
+  static const String psychTestItem = '/psychological-tests/item/:testId';
   static const String blog = '/blog';
   static const String podcast = '/podcast';
   static const String sanadTube = '/sanad-tube';
   static const String sanadPodcast = '/sanad-podcast';
   static const String exercises = '/exercises';
+  static const String contentItem = '/content/item/:contentId';
+
+  static String contentItemPath(String contentId) => '/content/item/$contentId';
+  static String psychTestItemPath(String testId) =>
+      '/psychological-tests/item/$testId';
   static const String bookings = '/bookings';
   static const String callHistory = '/call-history';
 
@@ -78,6 +84,7 @@ class AppRoutes {
   static const String adminCrisisAlerts = '/admin/crisis-alerts';
   static const String adminAiAnalytics = '/admin/ai-analytics';
   static const String adminMusaidSanad = '/admin/musaid-sanad';
+  static const String adminNotifications = '/admin/notifications';
   static const String adminUserJourney = '/admin/user-journey';
   static const String adminSeasonalSplash = '/admin/cms/seasonal-splash';
   static const String adminSignupHealth = '/admin/signup-health';

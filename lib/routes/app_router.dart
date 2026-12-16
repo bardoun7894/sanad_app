@@ -20,6 +20,7 @@ import '../features/content/screens/psychological_tests_screen.dart';
 import '../features/content/screens/blog_screen.dart';
 import '../features/content/screens/podcast_screen.dart';
 import '../features/content/screens/exercises_screen.dart';
+import '../features/content/screens/content_deep_link_screens.dart';
 import '../features/content/screens/all_content_screen.dart';
 import '../features/content/providers/youtube_provider.dart';
 
@@ -62,6 +63,7 @@ import '../features/admin/screens/bookings_list_screen.dart';
 import '../features/admin/screens/moderation_dashboard.dart';
 import '../features/admin/screens/admin_settings_screen.dart';
 import '../features/admin/screens/admin_chat_list_screen.dart';
+import '../features/admin/screens/admin_notifications_screen.dart';
 import '../features/admin/screens/data_management_screen.dart';
 import '../features/admin/screens/admin_chat_detail_screen.dart';
 import '../features/admin/screens/payments_overview_screen.dart';
@@ -482,6 +484,20 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.psychologicalTests,
         name: 'psychologicalTests',
         builder: (context, state) => const PsychologicalTestsScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.psychTestItem,
+        name: 'psychTestItem',
+        builder: (context, state) => PsychTestByIdScreen(
+          testId: state.pathParameters['testId'] ?? '',
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.contentItem,
+        name: 'contentItem',
+        builder: (context, state) => ContentItemByIdScreen(
+          contentId: state.pathParameters['contentId'] ?? '',
+        ),
       ),
       GoRoute(
         path: AppRoutes.blog,
@@ -926,8 +942,25 @@ final routerProvider = Provider<GoRouter>((ref) {
                 path: 'detail',
                 name: 'adminTherapistDetail',
                 builder: (context, state) {
-                  final therapist = state.extra as TherapistProfile;
-                  return TherapistDetailScreen(therapist: therapist);
+                  final extra = state.extra;
+                  final therapist = extra is TherapistProfile ? extra : null;
+                  final therapistId = state.uri.queryParameters['id'] ?? '';
+                  if (therapist != null) {
+                    return TherapistDetailScreen(therapist: therapist);
+                  }
+                  return TherapistDetailLoaderScreen(therapistId: therapistId);
+                },
+              ),
+              GoRoute(
+                path: ':therapistId',
+                name: 'adminTherapistDetailById',
+                builder: (context, state) {
+                  final extra = state.extra;
+                  if (extra is TherapistProfile) {
+                    return TherapistDetailScreen(therapist: extra);
+                  }
+                  final therapistId = state.pathParameters['therapistId'] ?? '';
+                  return TherapistDetailLoaderScreen(therapistId: therapistId);
                 },
               ),
             ],
@@ -946,6 +979,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/admin/settings',
             name: 'adminSettings',
             builder: (context, state) => const AdminSettingsScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.adminNotifications,
+            name: 'adminNotifications',
+            builder: (context, state) => const AdminNotificationsScreen(),
           ),
           GoRoute(
             path: '/admin/chat',

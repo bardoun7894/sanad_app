@@ -239,7 +239,7 @@ class _TherapistFormDialogState extends State<TherapistFormDialog> {
       sessionTypes: widget.therapist?.sessionTypes ?? const [],
       therapyTypes: widget.therapist?.therapyTypes ??
           const [TherapyType.individual],
-      currency: widget.therapist?.currency ?? 'SAR',
+      currency: widget.therapist?.currency ?? 'USD',
       qualifications: widget.therapist?.qualifications ?? const [],
     );
 
@@ -436,7 +436,7 @@ class _TherapistFormDialogState extends State<TherapistFormDialog> {
                                 crossAxisAlignment:
                                     CrossAxisAlignment.start,
                                 children: [
-                                  _label('Session Rate (SAR)', isDark),
+                                  _label('Session Rate (USD)', isDark),
                                   const SizedBox(height: 6),
                                   _textField(
                                     controller: _rateController,

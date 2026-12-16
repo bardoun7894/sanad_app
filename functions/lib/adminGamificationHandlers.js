@@ -16,6 +16,11 @@ const {
   buildCoinAdjustmentTx,
   aggregateGamificationOverview,
 } = require('./adminGamification');
+const {
+  detectNewlyCrossedCoinMilestones,
+  coinMilestoneAlertDocId,
+  buildCoinMilestoneAlertDoc,
+} = require('./coinMilestoneAlerts');
 const { CHALLENGES_31 } = require('../scripts/seed_monthly_challenges');
 
 async function requireAdmin(db, context) {
@@ -110,6 +115,13 @@ function createAdminGamificationHandlers(db) {
 
   const adminAdjustUserGoldCoins = functions.https.onCall(async (data, context) => {
     const actorUid = await requireAdmin(db, context);
+    const actorName =
+      String(
+        (context.auth &&
+          context.auth.token &&
+          (context.auth.token.name || context.auth.token.email)) ||
+          actorUid
+      ).trim();
 
     let validated;
     try {
@@ -146,16 +158,57 @@ function createAdminGamificationHandlers(db) {
         allowPush = notifyUser && shouldDeliverPush(userData, 'wallet_update');
 
         const summary = summarySnap.exists ? summarySnap.data() : {};
-        nextBalance = computeNextCoinBalance(summary.gold_coins || 0, delta);
+        const prevBalance = Number(summary.gold_coins) || 0;
+        nextBalance = computeNextCoinBalance(prevBalance, delta);
+
+        const existingNotified = Array.isArray(summary.notified_coin_thresholds)
+          ? summary.notified_coin_thresholds
+          : [];
+        const crossedMilestones =
+          delta > 0
+            ? detectNewlyCrossedCoinMilestones({
+                previousCoins: prevBalance,
+                nextCoins: nextBalance,
+                notifiedThresholds: existingNotified,
+              })
+            : [];
+        const nextNotifiedThresholds = Array.from(
+          new Set([
+            ...existingNotified,
+            ...crossedMilestones.map((m) => m.threshold),
+          ])
+        );
+        const userNameForAlert =
+          userData.display_name ||
+          userData.name ||
+          userData.full_name ||
+          userData.email ||
+          userId;
 
         tx.set(
           summaryRef,
           {
             gold_coins: nextBalance,
+            notified_coin_thresholds: nextNotifiedThresholds,
             updated_at: admin.firestore.FieldValue.serverTimestamp(),
           },
           { merge: true }
         );
+
+        for (const milestone of crossedMilestones) {
+          const alertId = coinMilestoneAlertDocId(userId, milestone.threshold);
+          tx.set(
+            db.collection('admin_coin_milestone_alerts').doc(alertId),
+            buildCoinMilestoneAlertDoc({
+              uid: userId,
+              userName: userNameForAlert,
+              coins: nextBalance,
+              milestone,
+              nowTs,
+            }),
+            { merge: true }
+          );
+        }
 
         tx.set(
           walletTxRef,
@@ -165,6 +218,7 @@ function createAdminGamificationHandlers(db) {
             nextBalance,
             reason,
             actorUid,
+            actorName,
             dateKey,
             yearMonth,
             nowTs,
@@ -232,6 +286,13 @@ function createAdminGamificationHandlers(db) {
 
   const adminSeedMonthlyChallenges = functions.https.onCall(async (data, context) => {
     const actorUid = await requireAdmin(db, context);
+    const actorName =
+      String(
+        (context.auth &&
+          context.auth.token &&
+          (context.auth.token.name || context.auth.token.email)) ||
+          actorUid
+      ).trim();
 
     let parsed;
     try {

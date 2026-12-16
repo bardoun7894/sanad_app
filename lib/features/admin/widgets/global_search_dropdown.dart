@@ -296,7 +296,7 @@ class _MobileSearchSheetState extends State<MobileSearchSheet> {
               title: data['name'] ?? 'Unknown Therapist',
               subtitle: data['title'] ?? 'Therapist',
               type: SearchResultType.clinician,
-              route: '/admin/therapists/detail',
+              route: '/admin/therapists/${doc.id}',
               extra: therapistProfile,
             ),
           );

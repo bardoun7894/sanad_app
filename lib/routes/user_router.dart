@@ -16,6 +16,7 @@ import '../features/content/screens/psychological_tests_screen.dart';
 import '../features/content/screens/blog_screen.dart';
 import '../features/content/screens/podcast_screen.dart';
 import '../features/content/screens/exercises_screen.dart';
+import '../features/content/screens/content_deep_link_screens.dart';
 import '../features/content/screens/all_content_screen.dart';
 import '../features/content/providers/youtube_provider.dart';
 
@@ -363,6 +364,20 @@ final userRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.psychologicalTests,
         name: 'psychologicalTests',
         builder: (context, state) => const PsychologicalTestsScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.psychTestItem,
+        name: 'psychTestItem',
+        builder: (context, state) => PsychTestByIdScreen(
+          testId: state.pathParameters['testId'] ?? '',
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.contentItem,
+        name: 'contentItem',
+        builder: (context, state) => ContentItemByIdScreen(
+          contentId: state.pathParameters['contentId'] ?? '',
+        ),
       ),
       GoRoute(
         path: AppRoutes.blog,

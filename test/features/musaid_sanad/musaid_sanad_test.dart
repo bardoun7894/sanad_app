@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sanad_app/core/l10n/language_provider.dart';
+import 'package:sanad_app/core/providers/system_settings_provider.dart';
 import 'package:sanad_app/features/musaid_sanad/models/musaid_models.dart';
 import 'package:sanad_app/features/musaid_sanad/providers/musaid_provider.dart';
 import 'package:sanad_app/features/musaid_sanad/services/musaid_local_matcher.dart';
@@ -22,6 +23,15 @@ class _TestLanguageNotifier extends StateNotifier<LanguageState>
 class _TestProfileNotifier extends StateNotifier<ProfileState>
     implements ProfileNotifier {
   _TestProfileNotifier(super.state);
+
+  @override
+  noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _TestSystemSettingsNotifier
+    extends StateNotifier<AsyncValue<SystemSettings>>
+    implements SystemSettingsNotifier {
+  _TestSystemSettingsNotifier(super.state);
 
   @override
   noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -108,6 +118,11 @@ void main() {
             musaidConfigProvider.overrideWith(
               (ref) => Stream.value(MusaidConfig.defaults()),
             ),
+            systemSettingsProvider.overrideWith(
+              (ref) => _TestSystemSettingsNotifier(
+                const AsyncValue.data(SystemSettings()),
+              ),
+            ),
           ],
           child: const MaterialApp(
             home: Scaffold(body: SingleChildScrollView(child: MusaidSanadHomeCard())),
@@ -121,6 +136,10 @@ void main() {
       expect(find.byType(MusaidMascot), findsNothing);
       expect(find.textContaining('مساعد سند'), findsAtLeastNWidgets(1));
       expect(find.textContaining('محتاجة هسي'), findsAtLeastNWidgets(1));
+      expect(find.byKey(const ValueKey('musaid_home_chip_anxiety')), findsOneWidget);
+      expect(find.byKey(const ValueKey('musaid_home_chip_sleep')), findsOneWidget);
+      expect(find.byKey(const ValueKey('musaid_home_chip_relationships')), findsOneWidget);
+      expect(find.byKey(const ValueKey('musaid_home_chip_loneliness')), findsOneWidget);
     });
 
     testWidgets('MusaidSafetyView shows all 5 verified Sudan emergency numbers', (
@@ -182,14 +201,14 @@ void main() {
       final nightPills = base.resolveHomeSuggestions(
         now: DateTime(2026, 12, 16, 23, 0),
       );
-      expect(nightPills.length, 3);
+      expect(nightPills.length, 4);
       expect(nightPills.first.id, 'sleep');
 
       final examConfig = base.copyWith(seasonalTag: 'exams');
       final examPills = examConfig.resolveHomeSuggestions(
         now: DateTime(2026, 12, 16, 10, 0),
       );
-      expect(examPills.length, 3);
+      expect(examPills.length, 4);
       expect(examPills.first.id, 'stress');
       expect(examPills[1].id, 'anxiety');
     });

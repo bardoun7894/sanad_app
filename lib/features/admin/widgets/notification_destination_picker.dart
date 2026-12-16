@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/link_text_parser.dart';
@@ -8,11 +9,106 @@ enum NotificationLinkMode {
   /// Open the default notifications screen.
   none,
 
+  /// Navigate directly to a specific article, exercise, test, podcast, or video.
+  specificContent,
+
   /// Navigate directly to an in-app GoRouter destination (`action_route`).
   inApp,
 
   /// Launch an external http/https URL (`link_url`, e.g. a YouTube video).
   externalUrl,
+}
+
+/// Supported content categories for specific-item deep links.
+enum NotificationContentCategory {
+  article,
+  exercise,
+  psychTest,
+  podcast,
+  video,
+}
+
+extension NotificationContentCategoryX on NotificationContentCategory {
+  String get labelAr {
+    switch (this) {
+      case NotificationContentCategory.article:
+        return 'مقال';
+      case NotificationContentCategory.exercise:
+        return 'تمرين';
+      case NotificationContentCategory.psychTest:
+        return 'اختبار نفسي';
+      case NotificationContentCategory.podcast:
+        return 'بودكاست';
+      case NotificationContentCategory.video:
+        return 'فيديو';
+    }
+  }
+
+  String get labelEn {
+    switch (this) {
+      case NotificationContentCategory.article:
+        return 'Article';
+      case NotificationContentCategory.exercise:
+        return 'Exercise';
+      case NotificationContentCategory.psychTest:
+        return 'Psych Test';
+      case NotificationContentCategory.podcast:
+        return 'Podcast';
+      case NotificationContentCategory.video:
+        return 'Video';
+    }
+  }
+
+  IconData get icon {
+    switch (this) {
+      case NotificationContentCategory.article:
+        return Icons.article_rounded;
+      case NotificationContentCategory.exercise:
+        return Icons.self_improvement_rounded;
+      case NotificationContentCategory.psychTest:
+        return Icons.quiz_rounded;
+      case NotificationContentCategory.podcast:
+        return Icons.podcasts_rounded;
+      case NotificationContentCategory.video:
+        return Icons.play_circle_rounded;
+    }
+  }
+}
+
+/// A single concrete article, exercise, psychological test, podcast, or video
+/// that an admin can select by name as a notification tap destination.
+class NotificationContentOption {
+  final String id;
+  final String titleAr;
+  final String titleEn;
+  final NotificationContentCategory category;
+
+  const NotificationContentOption({
+    required this.id,
+    required this.titleAr,
+    this.titleEn = '',
+    required this.category,
+  });
+
+  String get route => category == NotificationContentCategory.psychTest
+      ? AppRoutes.psychTestItemPath(id)
+      : AppRoutes.contentItemPath(id);
+
+  String get primaryTitle => titleAr.trim().isNotEmpty
+      ? titleAr.trim()
+      : (titleEn.trim().isNotEmpty ? titleEn.trim() : id);
+
+  String get displayLabel => '${category.labelAr}: $primaryTitle';
+
+  bool matchesQuery(String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    return titleAr.toLowerCase().contains(q) ||
+        titleEn.toLowerCase().contains(q) ||
+        category.labelAr.toLowerCase().contains(q) ||
+        category.labelEn.toLowerCase().contains(q) ||
+        id.toLowerCase().contains(q);
+  }
 }
 
 /// Curated in-app destinations already registered in `user_router.dart`.
@@ -84,12 +180,6 @@ const List<NotificationDestinationOption> kNotificationDestinations = [
     icon: Icons.podcasts_rounded,
   ),
   NotificationDestinationOption(
-    route: AppRoutes.reels,
-    labelAr: 'الريلز',
-    labelEn: 'Reels',
-    icon: Icons.video_library_rounded,
-  ),
-  NotificationDestinationOption(
     route: AppRoutes.community,
     labelAr: 'المجتمع',
     labelEn: 'Community',
@@ -139,6 +229,56 @@ const List<NotificationDestinationOption> kNotificationDestinations = [
   ),
 ];
 
+/// Returns true if [route] targets an individual content item or psych test.
+bool isSpecificContentRoute(String? route) {
+  if (route == null) return false;
+  final trimmed = route.trim();
+  return (trimmed.startsWith('/content/item/') &&
+          trimmed.length > '/content/item/'.length) ||
+      (trimmed.startsWith('/psychological-tests/item/') &&
+          trimmed.length > '/psychological-tests/item/'.length);
+}
+
+/// Human-readable label for a destination route/URL, used in live previews and
+/// campaign delivery logs.
+String describeNotificationDestination({
+  String? actionRoute,
+  String? linkUrl,
+  String? linkLabel,
+  List<NotificationContentOption> knownItems = const [],
+  bool isAr = true,
+}) {
+  if (linkUrl != null && linkUrl.trim().isNotEmpty) {
+    final label = (linkLabel ?? '').trim();
+    return label.isNotEmpty
+        ? (isAr ? 'رابط خارجي: $label' : 'External link: $label')
+        : (isAr ? 'رابط خارجي: ${linkUrl.trim()}' : 'External link: ${linkUrl.trim()}');
+  }
+  final route = (actionRoute ?? '').trim();
+  if (route.isEmpty) {
+    return isAr ? 'صفحة الإشعارات الافتراضية' : 'Default notifications inbox';
+  }
+  for (final item in knownItems) {
+    if (item.route == route) {
+      return isAr
+          ? '${item.category.labelAr}: ${item.primaryTitle}'
+          : '${item.category.labelEn}: ${item.primaryTitle}';
+    }
+  }
+  for (final opt in kNotificationDestinations) {
+    if (opt.route == route) {
+      return isAr ? opt.labelAr : opt.labelEn;
+    }
+  }
+  if (route.startsWith('/content/item/')) {
+    return isAr ? 'محتوى محدد ($route)' : 'Specific content ($route)';
+  }
+  if (route.startsWith('/psychological-tests/item/')) {
+    return isAr ? 'اختبار نفسي محدد ($route)' : 'Specific psych test ($route)';
+  }
+  return route;
+}
+
 /// Validated payload fields derived from the admin's destination selection.
 class ResolvedNotificationTarget {
   final String? actionRoute;
@@ -167,6 +307,15 @@ ResolvedNotificationTarget resolveNotificationTarget({
   switch (mode) {
     case NotificationLinkMode.none:
       return const ResolvedNotificationTarget();
+    case NotificationLinkMode.specificContent:
+      final route = selectedRoute?.trim() ?? '';
+      if (!isSpecificContentRoute(route)) {
+        return const ResolvedNotificationTarget(
+          validationError:
+              'الرجاء اختيار مقال أو تمرين أو اختبار محدد من القائمة / Please select a specific article, exercise, or test.',
+        );
+      }
+      return ResolvedNotificationTarget(actionRoute: route);
     case NotificationLinkMode.inApp:
       final route = selectedRoute?.trim() ?? '';
       if (route.isEmpty) {
@@ -199,9 +348,9 @@ ResolvedNotificationTarget resolveNotificationTarget({
   }
 }
 
-/// Reusable destination picker section for Admin broadcast & direct-user
-/// notification dialogs.
-class NotificationDestinationSection extends StatelessWidget {
+/// Reusable destination picker section for Admin notifications studio,
+/// broadcast dialog, and direct-user notification dialogs.
+class NotificationDestinationSection extends StatefulWidget {
   final NotificationLinkMode mode;
   final String? selectedRoute;
   final TextEditingController linkLabelController;
@@ -209,6 +358,14 @@ class NotificationDestinationSection extends StatelessWidget {
   final bool enabled;
   final ValueChanged<NotificationLinkMode> onModeChanged;
   final ValueChanged<String?> onRouteChanged;
+
+  /// Optional preloaded catalog for tests or parent screens that already
+  /// fetched `content` and `psychological_tests`.
+  final List<NotificationContentOption>? specificItems;
+
+  /// Optional callback fired whenever the live catalog finishes loading so
+  /// parent previews can show the exact chosen item's title.
+  final ValueChanged<List<NotificationContentOption>>? onCatalogLoaded;
 
   const NotificationDestinationSection({
     super.key,
@@ -219,12 +376,145 @@ class NotificationDestinationSection extends StatelessWidget {
     required this.enabled,
     required this.onModeChanged,
     required this.onRouteChanged,
+    this.specificItems,
+    this.onCatalogLoaded,
   });
+
+  @override
+  State<NotificationDestinationSection> createState() =>
+      _NotificationDestinationSectionState();
+}
+
+class _NotificationDestinationSectionState
+    extends State<NotificationDestinationSection> {
+  final TextEditingController _searchController = TextEditingController();
+  NotificationContentCategory? _selectedCategory;
+  List<NotificationContentOption> _loadedItems = const [];
+  bool _isLoadingCatalog = false;
+  String? _catalogError;
+  bool _hasRequestedCatalog = false;
+
+  List<NotificationContentOption> get _effectiveItems =>
+      widget.specificItems ?? _loadedItems;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.mode == NotificationLinkMode.specificContent) {
+      _ensureCatalogLoaded();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant NotificationDestinationSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.mode == NotificationLinkMode.specificContent &&
+        !_hasRequestedCatalog &&
+        widget.specificItems == null) {
+      _ensureCatalogLoaded();
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _ensureCatalogLoaded({bool force = false}) async {
+    if (widget.specificItems != null) return;
+    if (_isLoadingCatalog) return;
+    if (_hasRequestedCatalog && !force) return;
+
+    setState(() {
+      _hasRequestedCatalog = true;
+      _isLoadingCatalog = true;
+      _catalogError = null;
+    });
+
+    try {
+      final db = FirebaseFirestore.instance;
+      final results = await Future.wait([
+        db.collection('content').limit(250).get(),
+        db.collection('psychological_tests').limit(100).get(),
+      ]);
+
+      final items = <NotificationContentOption>[];
+
+      for (final doc in results[0].docs) {
+        final data = doc.data();
+        if (data['is_published'] == false) continue;
+        final rawType = (data['type'] ?? 'article').toString().toLowerCase();
+        final category = switch (rawType) {
+          'exercise' => NotificationContentCategory.exercise,
+          'podcast' => NotificationContentCategory.podcast,
+          'video' => NotificationContentCategory.video,
+          _ => NotificationContentCategory.article,
+        };
+        final titleAr = (data['title'] ?? '').toString().trim();
+        final titleEn = (data['title_en'] ?? '').toString().trim();
+        if (titleAr.isEmpty && titleEn.isEmpty) continue;
+        items.add(
+          NotificationContentOption(
+            id: doc.id,
+            titleAr: titleAr,
+            titleEn: titleEn,
+            category: category,
+          ),
+        );
+      }
+
+      for (final doc in results[1].docs) {
+        final data = doc.data();
+        if (data['is_active'] == false) continue;
+        final titleAr = (data['title'] ?? '').toString().trim();
+        final titleEn = (data['title_en'] ?? '').toString().trim();
+        if (titleAr.isEmpty && titleEn.isEmpty) continue;
+        items.add(
+          NotificationContentOption(
+            id: doc.id,
+            titleAr: titleAr,
+            titleEn: titleEn,
+            category: NotificationContentCategory.psychTest,
+          ),
+        );
+      }
+
+      items.sort((a, b) {
+        final catCmp = a.category.index.compareTo(b.category.index);
+        if (catCmp != 0) return catCmp;
+        return a.primaryTitle.compareTo(b.primaryTitle);
+      });
+
+      if (!mounted) return;
+      setState(() {
+        _loadedItems = items;
+        _isLoadingCatalog = false;
+      });
+      widget.onCatalogLoaded?.call(items);
+
+      if (widget.mode == NotificationLinkMode.specificContent &&
+          !isSpecificContentRoute(widget.selectedRoute) &&
+          items.isNotEmpty) {
+        widget.onRouteChanged(items.first.route);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingCatalog = false;
+        _catalogError = 'تعذر تحميل قائمة المحتوى: $e';
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final fieldFill = isDark ? AppColors.adminSurface : Colors.white;
+    final selectedInAppRoute =
+        kNotificationDestinations.any((o) => o.route == widget.selectedRoute)
+            ? widget.selectedRoute
+            : kNotificationDestinations.first.route;
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -264,36 +554,63 @@ class NotificationDestinationSection extends StatelessWidget {
             children: [
               ChoiceChip(
                 label: const Text('بدون توجيه · None'),
-                selected: mode == NotificationLinkMode.none,
-                onSelected: enabled
-                    ? (_) => onModeChanged(NotificationLinkMode.none)
+                selected: widget.mode == NotificationLinkMode.none,
+                onSelected: widget.enabled
+                    ? (_) => widget.onModeChanged(NotificationLinkMode.none)
+                    : null,
+              ),
+              ChoiceChip(
+                label: const Text('محتوى محدد · Specific Item'),
+                selected: widget.mode == NotificationLinkMode.specificContent,
+                onSelected: widget.enabled
+                    ? (_) {
+                        widget.onModeChanged(
+                          NotificationLinkMode.specificContent,
+                        );
+                        _ensureCatalogLoaded();
+                        final items = _effectiveItems;
+                        if (!isSpecificContentRoute(widget.selectedRoute) &&
+                            items.isNotEmpty) {
+                          widget.onRouteChanged(items.first.route);
+                        }
+                      }
                     : null,
               ),
               ChoiceChip(
                 label: const Text('صفحة داخل التطبيق · In-App'),
-                selected: mode == NotificationLinkMode.inApp,
-                onSelected: enabled
+                selected: widget.mode == NotificationLinkMode.inApp,
+                onSelected: widget.enabled
                     ? (_) {
-                        onModeChanged(NotificationLinkMode.inApp);
-                        if (selectedRoute == null) {
-                          onRouteChanged(kNotificationDestinations.first.route);
+                        widget.onModeChanged(NotificationLinkMode.inApp);
+                        if (!kNotificationDestinations.any(
+                          (o) => o.route == widget.selectedRoute,
+                        )) {
+                          widget.onRouteChanged(
+                            kNotificationDestinations.first.route,
+                          );
                         }
                       }
                     : null,
               ),
               ChoiceChip(
                 label: const Text('رابط خارجي · External URL'),
-                selected: mode == NotificationLinkMode.externalUrl,
-                onSelected: enabled
-                    ? (_) => onModeChanged(NotificationLinkMode.externalUrl)
+                selected: widget.mode == NotificationLinkMode.externalUrl,
+                onSelected: widget.enabled
+                    ? (_) =>
+                        widget.onModeChanged(NotificationLinkMode.externalUrl)
                     : null,
               ),
             ],
           ),
-          if (mode == NotificationLinkMode.inApp) ...[
+          if (widget.mode == NotificationLinkMode.specificContent) ...[
+            const SizedBox(height: 12),
+            _buildSpecificContentPicker(context, fieldFill, isDark),
+          ],
+          if (widget.mode == NotificationLinkMode.inApp) ...[
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              initialValue: selectedRoute ?? kNotificationDestinations.first.route,
+              key: ValueKey('inApp-$selectedInAppRoute'),
+              initialValue: selectedInAppRoute,
               isExpanded: true,
               decoration: InputDecoration(
                 labelText: 'اختر القسم داخل التطبيق / In-App Screen',
@@ -323,14 +640,14 @@ class NotificationDestinationSection extends StatelessWidget {
                     ),
                   )
                   .toList(),
-              onChanged: enabled ? onRouteChanged : null,
+              onChanged: widget.enabled ? widget.onRouteChanged : null,
             ),
           ],
-          if (mode == NotificationLinkMode.externalUrl) ...[
+          if (widget.mode == NotificationLinkMode.externalUrl) ...[
             const SizedBox(height: 12),
             TextField(
-              controller: linkLabelController,
-              enabled: enabled,
+              controller: widget.linkLabelController,
+              enabled: widget.enabled,
               maxLength: 60,
               decoration: InputDecoration(
                 labelText: 'اسم غلاف الرابط (مثلاً: اضغط هنا)',
@@ -346,8 +663,8 @@ class NotificationDestinationSection extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             TextField(
-              controller: linkUrlController,
-              enabled: enabled,
+              controller: widget.linkUrlController,
+              enabled: widget.enabled,
               keyboardType: TextInputType.url,
               decoration: InputDecoration(
                 labelText: 'الرابط (URL — يوتيوب أو موقع)',
@@ -361,6 +678,250 @@ class NotificationDestinationSection extends StatelessWidget {
               ),
             ),
           ],
+          if (widget.mode != NotificationLinkMode.none) ...[
+            const SizedBox(height: 10),
+            _DestinationConfirmationPill(
+              mode: widget.mode,
+              selectedRoute: widget.selectedRoute,
+              linkUrl: widget.linkUrlController.text,
+              linkLabel: widget.linkLabelController.text,
+              knownItems: _effectiveItems,
+              isDark: isDark,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSpecificContentPicker(
+    BuildContext context,
+    Color fieldFill,
+    bool isDark,
+  ) {
+    if (_isLoadingCatalog) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 10),
+            Text(
+              'جاري تحميل المقالات والتمارين والاختبارات...',
+              style: TextStyle(fontSize: 12.5),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_catalogError != null) {
+      return Row(
+        children: [
+          Expanded(
+            child: Text(
+              _catalogError!,
+              style: const TextStyle(color: AppColors.error, fontSize: 12.5),
+            ),
+          ),
+          TextButton(
+            onPressed: () => _ensureCatalogLoaded(force: true),
+            child: const Text('إعادة المحاولة'),
+          ),
+        ],
+      );
+    }
+
+    final allItems = _effectiveItems;
+    final query = _searchController.text;
+    final filtered = allItems.where((item) {
+      if (_selectedCategory != null && item.category != _selectedCategory) {
+        return false;
+      }
+      return item.matchesQuery(query);
+    }).toList(growable: false);
+
+    final selectedValue =
+        filtered.any((item) => item.route == widget.selectedRoute)
+            ? widget.selectedRoute
+            : null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            FilterChip(
+              label: Text('الكل (${allItems.length})'),
+              selected: _selectedCategory == null,
+              onSelected: widget.enabled
+                  ? (_) => setState(() => _selectedCategory = null)
+                  : null,
+            ),
+            for (final cat in NotificationContentCategory.values)
+              FilterChip(
+                avatar: Icon(cat.icon, size: 15, color: AppColors.primary),
+                label: Text(
+                  '${cat.labelAr} (${allItems.where((i) => i.category == cat).length})',
+                ),
+                selected: _selectedCategory == cat,
+                onSelected: widget.enabled
+                    ? (_) => setState(
+                        () => _selectedCategory =
+                            _selectedCategory == cat ? null : cat,
+                      )
+                    : null,
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _searchController,
+          enabled: widget.enabled,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search_rounded, size: 18),
+            hintText: 'ابحث باسم المقال أو التمرين أو الاختبار...',
+            isDense: true,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+            filled: true,
+            fillColor: fieldFill,
+            suffixIcon: _searchController.text.isNotEmpty
+                ? IconButton(
+                    icon: const Icon(Icons.clear_rounded, size: 16),
+                    onPressed: () => setState(() => _searchController.clear()),
+                  )
+                : null,
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (filtered.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Text(
+              allItems.isEmpty
+                  ? 'لا يوجد محتوى منشور حالياً.'
+                  : 'لا توجد نتائج مطابقة للبحث.',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: isDark
+                    ? AppColors.adminTextSecondary
+                    : AppColors.textSecondary,
+              ),
+            ),
+          )
+        else
+          DropdownButtonFormField<String>(
+            key: ValueKey('specific-$selectedValue-${filtered.length}'),
+            initialValue: selectedValue,
+            isExpanded: true,
+            hint: const Text('اختر المحتوى بالاسم / Select item by name'),
+            decoration: InputDecoration(
+              labelText: 'المحتوى المحدد (يفتح مباشرة عند الضغط)',
+              isDense: true,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              filled: true,
+              fillColor: fieldFill,
+            ),
+            items: filtered
+                .map(
+                  (item) => DropdownMenuItem<String>(
+                    value: item.route,
+                    child: Row(
+                      children: [
+                        Icon(
+                          item.category.icon,
+                          size: 17,
+                          color: AppColors.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            item.displayLabel,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+                .toList(),
+            onChanged: widget.enabled ? widget.onRouteChanged : null,
+          ),
+      ],
+    );
+  }
+}
+
+class _DestinationConfirmationPill extends StatelessWidget {
+  final NotificationLinkMode mode;
+  final String? selectedRoute;
+  final String linkUrl;
+  final String linkLabel;
+  final List<NotificationContentOption> knownItems;
+  final bool isDark;
+
+  const _DestinationConfirmationPill({
+    required this.mode,
+    required this.selectedRoute,
+    required this.linkUrl,
+    required this.linkLabel,
+    required this.knownItems,
+    required this.isDark,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final target = resolveNotificationTarget(
+      mode: mode,
+      selectedRoute: selectedRoute,
+      rawLinkUrl: linkUrl,
+      rawLinkLabel: linkLabel,
+    );
+
+    final isValid = target.isValid;
+    final label = isValid
+        ? 'عند الضغط يفتح: ${describeNotificationDestination(actionRoute: target.actionRoute, linkUrl: target.linkUrl, linkLabel: target.linkLabel, knownItems: knownItems)}'
+        : target.validationError!;
+
+    final color = isValid ? AppColors.statusSuccess : AppColors.statusWarning;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: isDark ? 0.16 : 0.09),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isValid ? Icons.check_circle_outline_rounded : Icons.info_outline,
+            size: 16,
+            color: color,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: isDark ? Colors.white : AppColors.textPrimary,
+              ),
+            ),
+          ),
         ],
       ),
     );

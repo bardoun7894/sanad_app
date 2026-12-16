@@ -474,9 +474,10 @@ final userJourneyProvider =
   final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
       .httpsCallable(
         'getAdminUsageInsights',
-        options: HttpsCallableOptions(timeout: const Duration(seconds: 90)),
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 35)),
       )
-      .call({'windowDays': windowDays, 'topN': 30});
+      .call({'windowDays': windowDays, 'topN': 30})
+      .timeout(const Duration(seconds: 40));
   return UserJourneyInsights.fromMap(_asMap(result.data));
 });
 

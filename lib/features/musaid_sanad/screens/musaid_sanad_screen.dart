@@ -391,23 +391,47 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        isAr
-                            ? 'الكتابة الذكية اليوم: $remainingAi من $dailyLimit · البطاقات غير محدودة'
-                            : 'Smart free-text today: $remainingAi/$dailyLimit · Cards unlimited',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: isDark
-                              ? const Color(0xFF94A3B8)
-                              : const Color(0xFF64748B),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0EA5A4).withValues(
+                      alpha: isDark ? 0.14 : 0.08,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.all_inclusive_rounded,
+                        size: 15,
+                        color: Color(0xFF0EA5A4),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          isAr
+                              ? 'البطاقات والاقتراحات الجاهزة بلا حدود للجميع · النص الحر بالذكاء الاصطناعي: ${config.freeDailyAiLimit} مرة يومياً للمجاني وحتى ${config.premiumDailyAiLimit} مرات يومياً لبريميوم (متبقي اليوم: $remainingAi من $dailyLimit)'
+                              : 'Pre-built cards & suggestions are unlimited for everyone · AI free-text: ${config.freeDailyAiLimit}/day Free, up to ${config.premiumDailyAiLimit}/day Premium ($remainingAi/$dailyLimit left today)',
+                          style: TextStyle(
+                            fontSize: 11,
+                            height: 1.35,
+                            fontWeight: FontWeight.w600,
+                            color: isDark
+                                ? const Color(0xFF99F6E4)
+                                : const Color(0xFF0F766E),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
                     ElevatedButton.icon(
                       key: const ValueKey('musaid_send_button'),
                       onPressed: _onSubmitFreeText,

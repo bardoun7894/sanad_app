@@ -205,6 +205,7 @@ class AdminUsersNotifier extends StateNotifier<AdminUsersState> {
       final snapshot = await _firestore.collection('users').get();
 
       final users = snapshot.docs
+          .where((doc) => doc.data()['is_demo'] != true)
           .map((doc) => AdminUser.fromFirestore(doc))
           .where((u) => !isGuestUser(u)) // hide anonymous/guest accounts
           .toList();
@@ -272,7 +273,7 @@ class AdminUsersNotifier extends StateNotifier<AdminUsersState> {
             'specialties': ['General Counseling'],
             'session_types': ['video', 'audio', 'chat'],
             'session_price': 150.0,
-            'currency': 'SAR',
+            'currency': 'USD',
             'languages': ['Arabic', 'English'],
             'years_experience': 1,
             'rating': 5.0,
@@ -457,7 +458,7 @@ class AdminUsersNotifier extends StateNotifier<AdminUsersState> {
         'product_id': planId,
         'product_title': planTitle,
         'amount': amount ?? 0,
-        'currency': currency ?? 'SAR',
+        'currency': currency ?? 'USD',
         'payment_method': 'admin_grant',
         'status': 'completed',
         'created_at': FieldValue.serverTimestamp(),

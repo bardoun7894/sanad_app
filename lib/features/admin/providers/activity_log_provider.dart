@@ -29,6 +29,28 @@ final recentActivityProvider = StreamProvider<List<ActivityLog>>((ref) {
       });
 });
 
+/// Provider for the full admin audit log viewer (configurable limit, default 100).
+final auditLogsProvider =
+    StreamProvider.family<List<ActivityLog>, int>((ref, limit) {
+  final firestore = FirebaseFirestore.instance;
+
+  return firestore
+      .collection('activity_logs')
+      .orderBy('timestamp', descending: true)
+      .limit(limit)
+      .snapshots()
+      .map((snapshot) {
+        if (snapshot.docs.isEmpty) return <ActivityLog>[];
+        return snapshot.docs
+            .map((doc) => ActivityLog.fromFirestore(doc))
+            .toList();
+      })
+      .handleError((error) {
+        debugPrint('Error loading audit logs: $error');
+        return <ActivityLog>[];
+      });
+});
+
 /// Service for logging activities to Firestore.
 ///
 /// All log entries include an `actor_uid` field to identify who performed
@@ -171,8 +193,13 @@ class ActivityLogService {
       userId: adminId,
       userName: adminName,
       description:
-          'verified payment of SAR ${amount.toStringAsFixed(0)} for $userName',
-      metadata: {'user_name': userName, 'amount': amount, 'actor_uid': adminId},
+          'verified payment of \$${amount.toStringAsFixed(0)} USD for $userName',
+      metadata: {
+        'user_name': userName,
+        'amount': amount,
+        'currency': 'USD',
+        'actor_uid': adminId,
+      },
     );
   }
 }
