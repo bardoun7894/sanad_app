@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
@@ -14,8 +15,7 @@ import '../widgets/related_content_section.dart';
 import '../widgets/support_cta_card.dart';
 import 'youtube_player_screen.dart';
 
-// TODO(sanad): wire real support number from RemoteConfig.
-const String _kFallbackSupportPhone = '+212600000000';
+const String _kFallbackSupportPhone = '+${AppStrings.supportWhatsAppNumber}';
 
 class ContentDetailScreen extends ConsumerStatefulWidget {
   final ContentItem item;

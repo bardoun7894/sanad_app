@@ -79,7 +79,7 @@ void main() {
         createdAt: now,
       );
 
-      expect(notification.resolvedRoute, '/chat');
+      expect(notification.resolvedRoute, '/chat/support');
     });
 
     test('resolvedRoute returns chat route with chatId', () {
