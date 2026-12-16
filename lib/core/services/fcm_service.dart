@@ -531,7 +531,8 @@ class FCMService {
         data['bookingId'] as String? ?? data['booking_id'] as String?;
     final postId = data['postId'] as String? ?? data['post_id'] as String?;
     final actionRoute =
-        (data['action_route'] ?? data['route']) as String?;
+        (data['action_route'] ?? data['actionRoute'] ?? data['route'])
+            as String?;
     final linkUrl =
         (data['link_url'] ?? data['linkUrl']) as String?;
 
@@ -575,6 +576,14 @@ class FCMService {
       if (therapistRoute != null) {
         debugPrint('Navigating to therapist booking: $therapistRoute');
         goRouter.push(therapistRoute);
+        return;
+      }
+
+      // Post-session rating nudge (Spec 014) -> direct to LeaveReviewScreen
+      final reviewRoute = reviewNotificationRoute(data);
+      if (reviewRoute != null) {
+        debugPrint('Navigating to review route: $reviewRoute');
+        goRouter.push(reviewRoute);
         return;
       }
 

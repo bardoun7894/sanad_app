@@ -555,6 +555,16 @@ class _TherapistDashboardScreenState
           onTap: () => context.push(AppRoutes.therapistSettings),
           isDark: isDark,
         ),
+        _buildActionCard(
+          context,
+          icon: Icons.star_rate_rounded,
+          label: strings.language == AppLanguage.arabic
+              ? 'التقييمات'
+              : 'Reviews',
+          color: const Color(0xFFF59E0B), // Amber
+          onTap: () => context.push(AppRoutes.therapistReviews),
+          isDark: isDark,
+        ),
       ],
     );
   }

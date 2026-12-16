@@ -3043,6 +3043,7 @@ exports.autoCompleteBookings = functions.pubsub
             : 'Rate your session',
           type: 'rate_session',
           bookingId: doc.id,
+          actionRoute: `/leave-review?bookingId=${doc.id}`,
         }));
       }
     });

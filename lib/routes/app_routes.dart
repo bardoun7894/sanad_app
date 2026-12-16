@@ -97,6 +97,7 @@ class AppRoutes {
   static const String therapistMessages = '/therapist/messages';
   static const String therapistChatDetail = '/therapist/messages/:chatId';
   static const String therapistSettings = '/therapist/settings';
+  static const String therapistReviews = '/therapist/reviews';
 
   // User chat routes
   static const String userSupportChat = '/chat/support';
@@ -162,6 +163,7 @@ class AppRoutes {
     therapistMessages,
     therapistChatDetail,
     therapistSettings,
+    therapistReviews,
   ];
 
   /// Check if a route is public (accessible without login)

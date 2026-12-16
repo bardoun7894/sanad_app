@@ -242,6 +242,9 @@ class _MusaidSanadAdminScreenState
     final configAsync = ref.watch(musaidConfigProvider);
     final statsAsync = ref.watch(musaidDashboardStatsProvider);
     final alertsAsync = ref.watch(musaidRiskAlertsProvider);
+    final suggestionStats =
+        ref.watch(musaidSuggestionStatsProvider).valueOrNull ??
+        const <String, MusaidSuggestionStat>{};
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final config = configAsync.valueOrNull ?? MusaidConfig.defaults();
@@ -329,7 +332,7 @@ class _MusaidSanadAdminScreenState
                 isDark,
               ),
               _kpiCard(
-                'التحويلات للحجز والاشتراك',
+                'التحويلات (A: ${stats.conversionsVariantA} · B: ${stats.conversionsVariantB})',
                 '${stats.conversions}',
                 Icons.trending_up_rounded,
                 const Color(0xFFF59E0B),
@@ -426,17 +429,25 @@ class _MusaidSanadAdminScreenState
                   DataColumn(label: Text('الاقتراح')),
                   DataColumn(label: Text('الفئة')),
                   DataColumn(label: Text('الوقت')),
+                  DataColumn(label: Text('النقرات')),
                   DataColumn(label: Text('فادتني %')),
                   DataColumn(label: Text('نشط')),
                   DataColumn(label: Text('إجراءات')),
                 ],
                 rows: config.suggestions.map((s) {
+                  final stat = suggestionStats[s.id];
+                  final clicks = stat?.clicks ?? 0;
+                  final rate = stat?.helpfulRate;
+                  final helpfulDisplay = rate != null
+                      ? '${rate.round()}% (${stat!.helpfulYes}/${stat.totalFeedback})'
+                      : '${s.helpfulPercent}%';
                   return DataRow(
                     cells: [
                       DataCell(Text('${s.titleAr}\n${s.titleEn}')),
                       DataCell(Text(s.category.key)),
                       DataCell(Text(s.scheduleWindow)),
-                      DataCell(Text('${s.helpfulPercent}%')),
+                      DataCell(Text('$clicks')),
+                      DataCell(Text(helpfulDisplay)),
                       DataCell(
                         Switch(
                           value: s.isActive,

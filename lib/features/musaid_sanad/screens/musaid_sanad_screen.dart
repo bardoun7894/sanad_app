@@ -200,6 +200,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
     final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isPremium = ref.watch(isPremiumProvider);
+    final gender = ref.watch(profileProvider).user?.gender;
     final tokens = SoftGlassTokens.of(context);
 
     final dailyLimit = isPremium
@@ -248,18 +249,27 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                 remainingAi: remainingAi,
                 dailyLimit: dailyLimit,
                 isPremium: isPremium,
+                gender: gender,
               ),
-              _MusaidStage.searching => _buildSearchingStage(isAr, isDark),
+              _MusaidStage.searching => _buildSearchingStage(
+                isAr,
+                isDark,
+                gender,
+              ),
               _MusaidStage.guidance => _buildGuidanceStage(
                 context,
                 isAr: isAr,
                 isDark: isDark,
                 isPremium: isPremium,
+                gender: gender,
               ),
               _MusaidStage.celebration => _buildCelebrationStage(
                 context,
+                config: config,
                 isAr: isAr,
                 isDark: isDark,
+                isPremium: isPremium,
+                gender: gender,
               ),
               _MusaidStage.safety => MusaidSafetyView(isArabic: isAr),
             },
@@ -268,6 +278,9 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
       ),
     );
   }
+
+  String _adapt(String text, bool isAr, String? gender) =>
+      isAr ? MusaidGenderText.adapt(text, gender: gender) : text;
 
   // ── Stage 2: Listening & Suggestions ──────────────────────────────────────
 
@@ -279,6 +292,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
     required int remainingAi,
     required int dailyLimit,
     required bool isPremium,
+    required String? gender,
   }) {
     final activeSuggestions = config.suggestions
         .where((s) => s.isActive)
@@ -300,7 +314,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            config.question(isAr),
+            _adapt(config.question(isAr), isAr, gender),
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 20,
@@ -320,7 +334,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
               const SizedBox(width: 5),
               Flexible(
                 child: Text(
-                  config.privacyLine(isAr),
+                  _adapt(config.privacyLine(isAr), isAr, gender),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12.5,
@@ -366,7 +380,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                   textInputAction: TextInputAction.send,
                   onSubmitted: (_) => _onSubmitFreeText(),
                   decoration: InputDecoration(
-                    hintText: config.placeholder(isAr),
+                    hintText: _adapt(config.placeholder(isAr), isAr, gender),
                     border: InputBorder.none,
                     counterStyle: TextStyle(
                       fontSize: 11,
@@ -477,7 +491,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                         ),
                         const SizedBox(width: 7),
                         Text(
-                          suggestion.title(isAr),
+                          _adapt(suggestion.title(isAr), isAr, gender),
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
@@ -540,7 +554,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
 
   // ── Stage 3: Searching / Thinking ─────────────────────────────────────────
 
-  Widget _buildSearchingStage(bool isAr, bool isDark) {
+  Widget _buildSearchingStage(bool isAr, bool isDark, String? gender) {
     return Center(
       key: const ValueKey('stage_searching'),
       child: Padding(
@@ -554,9 +568,13 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
             ),
             const SizedBox(height: 16),
             Text(
-              isAr
-                  ? 'ببحث ليك عن أنسب خطوة هسي...'
-                  : 'Finding the calmest next step for you...',
+              _adapt(
+                isAr
+                    ? 'بيجهز ليك خطوة هادية هسي...'
+                    : 'Finding the calmest next step for you...',
+                isAr,
+                gender,
+              ),
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 16.5,
@@ -586,6 +604,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
     required bool isAr,
     required bool isDark,
     required bool isPremium,
+    required String? gender,
   }) {
     final result = _result;
     if (result == null) return const SizedBox.shrink();
@@ -667,7 +686,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  result.empathy(isAr),
+                  _adapt(result.empathy(isAr), isAr, gender),
                   style: const TextStyle(
                     color: Color(0xFF0EA5A4),
                     fontWeight: FontWeight.w800,
@@ -676,7 +695,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  result.summary(isAr),
+                  _adapt(result.summary(isAr), isAr, gender),
                   style: TextStyle(
                     fontSize: 15.5,
                     height: 1.6,
@@ -687,7 +706,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                 if (result.notice(isAr) != null) ...[
                   const SizedBox(height: 8),
                   Text(
-                    result.notice(isAr)!,
+                    _adapt(result.notice(isAr)!, isAr, gender),
                     style: TextStyle(
                       fontSize: 12,
                       color: isDark
@@ -742,7 +761,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            result.primaryStep.title(isAr),
+                            _adapt(result.primaryStep.title(isAr), isAr, gender),
                             style: const TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.w800,
@@ -751,7 +770,11 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            result.primaryStep.subtitle(isAr),
+                            _adapt(
+                              result.primaryStep.subtitle(isAr),
+                              isAr,
+                              gender,
+                            ),
                             style: TextStyle(
                               color: Colors.white.withValues(alpha: 0.88),
                               fontSize: 12.5,
@@ -816,7 +839,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  alt.title(isAr),
+                                  _adapt(alt.title(isAr), isAr, gender),
                                   style: TextStyle(
                                     fontWeight: FontWeight.w700,
                                     fontSize: 14,
@@ -826,7 +849,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                                   ),
                                 ),
                                 Text(
-                                  alt.subtitle(isAr),
+                                  _adapt(alt.subtitle(isAr), isAr, gender),
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: isDark
@@ -885,9 +908,13 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          isAr
-                              ? 'لاحظنا إن الإحساس ده تكرر معاك الأسبوع ده. جلسة قصيرة ممكن تفرق معاك كتير.'
-                              : 'We noticed this came up several times this week. A short session can make a real difference.',
+                          _adapt(
+                            isAr
+                                ? 'لاحظنا إن الإحساس ده تكرر معاك الأسبوع ده. جلسة قصيرة ممكن تفرق معاك كتير.'
+                                : 'We noticed this came up several times this week. A short session can make a real difference.',
+                            isAr,
+                            gender,
+                          ),
                           style: const TextStyle(fontSize: 12, height: 1.4),
                         ),
                       ],
@@ -904,6 +931,17 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                   ),
                 ],
               ),
+            ),
+          ],
+
+          if (isPremium) ...[
+            const SizedBox(height: 14),
+            _buildWeeklyPlanCard(
+              context,
+              category: result.category,
+              isAr: isAr,
+              isDark: isDark,
+              gender: gender,
             ),
           ],
 
@@ -992,11 +1030,16 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
 
   Widget _buildCelebrationStage(
     BuildContext context, {
+    required MusaidConfig config,
     required bool isAr,
     required bool isDark,
+    required bool isPremium,
+    required String? gender,
   }) {
     final result = _result;
     final category = result?.category ?? MusaidCategory.other;
+    final positiveOutcome =
+        _postExerciseOutcome == 'better' || _postExerciseOutcome == 'slightly';
 
     return SingleChildScrollView(
       key: const ValueKey('stage_celebration'),
@@ -1012,7 +1055,11 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
           ),
           const SizedBox(height: 12),
           Text(
-            isAr ? 'عاش عليك! خطوة ممتازة 🌿' : 'Well done! Great step 🌿',
+            _adapt(
+              isAr ? 'عاش عليك! خطوة ممتازة 🌿' : 'Well done! Great step 🌿',
+              isAr,
+              gender,
+            ),
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 21,
@@ -1022,9 +1069,13 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            isAr
-                ? 'كيف حاسس نفسك بعد التمرين هسي؟'
-                : 'How are you feeling after that step?',
+            _adapt(
+              isAr
+                  ? 'كيف حاسس نفسك بعد التمرين هسي؟'
+                  : 'How are you feeling after that step?',
+              isAr,
+              gender,
+            ),
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 15,
@@ -1053,7 +1104,11 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
               const SizedBox(width: 8),
               _outcomeChip(
                 code: 'still_tense',
-                label: isAr ? 'لسه متوتر' : 'Still tense',
+                label: _adapt(
+                  isAr ? 'لسه متوتر' : 'Still tense',
+                  isAr,
+                  gender,
+                ),
                 category: category,
                 isDark: isDark,
               ),
@@ -1108,6 +1163,131 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
             ),
           ],
 
+          // Positive post-exercise conversion / 7-day Premium plan (Spec 013 lines 75-77)
+          if (positiveOutcome) ...[
+            const SizedBox(height: 18),
+            if (isPremium)
+              _buildWeeklyPlanCard(
+                context,
+                category: category,
+                isAr: isAr,
+                isDark: isDark,
+                gender: gender,
+                initiallyExpanded: true,
+              )
+            else
+              Container(
+                key: const ValueKey('musaid_post_exercise_upgrade_card'),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: isDark
+                        ? const [Color(0xFF152A32), Color(0xFF1A2230)]
+                        : const [Color(0xFFECFDF5), Color(0xFFF0F9FF)],
+                  ),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: const Color(0xFF0EA5A4).withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.workspace_premium_rounded,
+                          color: Color(0xFF0EA5A4),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            MusaidConversionCopy.postExercisePrompt(
+                              variant: config.conversionCopyVariant,
+                              isArabic: isAr,
+                              gender: gender,
+                            ),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13.5,
+                              height: 1.4,
+                              color: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF0F172A),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    ElevatedButton(
+                      onPressed: () {
+                        ref
+                            .read(musaidServiceProvider)
+                            .logConversionClick(
+                              'subscription_variant_${config.conversionCopyVariant}',
+                            );
+                        context.push(AppRoutes.subscription);
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: Text(
+                        MusaidConversionCopy.ctaLabel(
+                          variant: config.conversionCopyVariant,
+                          isArabic: isAr,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+
+          // 3 optional post-exercise next steps (Spec 013)
+          const SizedBox(height: 20),
+          Text(
+            isAr ? 'خطوات اختيارية لو حابب تكمل' : 'Optional next steps',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 13.5,
+              color: isDark
+                  ? const Color(0xFFCBD5E1)
+                  : const Color(0xFF475569),
+            ),
+          ),
+          const SizedBox(height: 10),
+          _nextStepTile(
+            key: const ValueKey('musaid_next_journal'),
+            icon: Icons.menu_book_rounded,
+            label: isAr ? 'كتابة في مذكرتي' : 'Write in My Journal',
+            isDark: isDark,
+            onTap: () => context.push(AppRoutes.journal),
+          ),
+          const SizedBox(height: 8),
+          _nextStepTile(
+            key: const ValueKey('musaid_next_community'),
+            icon: Icons.groups_rounded,
+            label: isAr
+                ? 'مشاركة مجهولة في المجتمع'
+                : 'Share Anonymously in Community',
+            isDark: isDark,
+            onTap: () => context.push(AppRoutes.community),
+          ),
+          const SizedBox(height: 8),
+          _nextStepTile(
+            key: const ValueKey('musaid_next_support'),
+            icon: Icons.support_agent_rounded,
+            label: isAr ? 'الكلام مع دعم سند' : 'Talk to Sanad Support',
+            isDark: isDark,
+            onTap: () => context.push(AppRoutes.userSupportChat),
+          ),
+
           const SizedBox(height: 24),
           OutlinedButton(
             onPressed: () => context.pop(),
@@ -1120,6 +1300,146 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
             child: Text(isAr ? 'العودة للرئيسية' : 'Back to Home'),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _nextStepTile({
+    required Key key,
+    required IconData icon,
+    required String label,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: isDark ? const Color(0xFF1A2833) : Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        key: key,
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isDark
+                  ? const Color(0xFF28434A)
+                  : const Color(0xFFE2E8F0),
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, size: 19, color: const Color(0xFF0EA5A4)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13.5,
+                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                  ),
+                ),
+              ),
+              Icon(
+                Icons.arrow_forward_ios_rounded,
+                size: 13,
+                color: isDark
+                    ? const Color(0xFF64748B)
+                    : const Color(0xFF94A3B8),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWeeklyPlanCard(
+    BuildContext context, {
+    required MusaidCategory category,
+    required bool isAr,
+    required bool isDark,
+    required String? gender,
+    bool initiallyExpanded = false,
+  }) {
+    final days = MusaidWeeklyPlan.forCategory(category);
+    return Container(
+      key: const ValueKey('musaid_weekly_plan_card'),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF15242C) : const Color(0xFFF0FDFA),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: const Color(0xFF0EA5A4).withValues(alpha: 0.4),
+        ),
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          initiallyExpanded: initiallyExpanded,
+          leading: const Icon(
+            Icons.calendar_view_week_rounded,
+            color: Color(0xFF0EA5A4),
+          ),
+          title: Text(
+            isAr ? 'خطتك المخصصة لـ 7 أيام (بريميوم)' : 'Your 7-Day Guided Plan (Premium)',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 14,
+              color: isDark ? Colors.white : const Color(0xFF0F172A),
+            ),
+          ),
+          subtitle: Text(
+            isAr
+                ? 'خطوة يومية قصيرة داخل سند للمتابعة الهادئة'
+                : 'One short daily step inside Sanad to keep your momentum',
+            style: TextStyle(
+              fontSize: 12,
+              color: isDark
+                  ? const Color(0xFF94A3B8)
+                  : const Color(0xFF475569),
+            ),
+          ),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          children: days.map((d) {
+            return ListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+              leading: CircleAvatar(
+                radius: 14,
+                backgroundColor: const Color(0xFF0EA5A4).withValues(alpha: 0.16),
+                child: Text(
+                  '${d.day}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF0F766E),
+                  ),
+                ),
+              ),
+              title: Text(
+                _adapt(d.title(isAr), isAr, gender),
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                ),
+              ),
+              subtitle: Text(
+                _adapt(d.subtitle(isAr), isAr, gender),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: isDark
+                      ? const Color(0xFF94A3B8)
+                      : const Color(0xFF64748B),
+                ),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+              onTap: () => context.push(d.route),
+            );
+          }).toList(),
+        ),
       ),
     );
   }

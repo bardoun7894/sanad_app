@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../core/config/store_profile.dart';
 import '../../../routes/app_routes.dart';
 
+export 'musaid_extras.dart';
+
 /// Closed-set categories used by both local JSON matching and the last-resort
 /// lightweight AI classifier (<= 80 tokens, JSON only).
 enum MusaidCategory {
@@ -441,7 +443,9 @@ class MusaidConfig {
 
   /// Locked to false in this release per Mohaned's decision (DB storage savings).
   final bool voiceInputEnabled;
-  final String displaySchedule;
+  final String displaySchedule; // 'all_day' | 'morning' | 'night'
+  final String seasonalTag; // 'none' | 'exams' | 'ramadan'
+  final String conversionCopyVariant; // 'A' | 'B'
   final int homeOrder;
   final List<MusaidSuggestion> suggestions;
 
@@ -465,6 +469,8 @@ class MusaidConfig {
     this.firstUseCoinEnabled = true,
     this.voiceInputEnabled = false,
     this.displaySchedule = 'all_day',
+    this.seasonalTag = 'none',
+    this.conversionCopyVariant = 'A',
     this.homeOrder = 1,
     required this.suggestions,
   });
@@ -473,6 +479,70 @@ class MusaidConfig {
   String question(bool isArabic) => isArabic ? questionAr : questionEn;
   String placeholder(bool isArabic) => isArabic ? placeholderAr : placeholderEn;
   String privacyLine(bool isArabic) => isArabic ? privacyLineAr : privacyLineEn;
+
+  /// Whether the Home card should show at [now] per [displaySchedule].
+  bool isVisibleAt(DateTime now) {
+    if (!enabled) return false;
+    final h = now.hour;
+    switch (displaySchedule) {
+      case 'morning':
+        return h >= 5 && h < 17;
+      case 'night':
+        return h >= 19 || h < 5;
+      default:
+        return true;
+    }
+  }
+
+  /// Dynamically selects 3 Home pills respecting time-of-day & seasonal boosts
+  /// (Spec 013 line 80: e.g. prioritize sleep at night, work/exam stress in morning/exam season).
+  List<MusaidSuggestion> resolveHomeSuggestions({DateTime? now}) {
+    final dt = now ?? DateTime.now();
+    final hour = dt.hour;
+    final currentWindow = (hour >= 21 || hour < 5)
+        ? 'night'
+        : (hour >= 17 && hour < 21)
+        ? 'evening'
+        : 'morning';
+
+    final active = suggestions.where((s) => s.isActive).toList()
+      ..sort((a, b) => a.order.compareTo(b.order));
+    final activeById = {for (final s in active) s.id: s};
+
+    final ordered = <MusaidSuggestion>[];
+    void addIfPresent(MusaidSuggestion? s) {
+      if (s != null && !ordered.any((x) => x.id == s.id)) {
+        ordered.add(s);
+      }
+    }
+
+    // 1. Seasonal boost (e.g. exam season highlights stress/anxiety first)
+    if (seasonalTag == 'exams') {
+      addIfPresent(activeById['stress']);
+      addIfPresent(activeById['anxiety']);
+    }
+
+    // 2. Time-of-day priority pill (e.g. sleep at night, work stress in morning, loneliness in evening)
+    for (final s in active) {
+      if (s.scheduleWindow == currentWindow) {
+        addIfPresent(s);
+        break;
+      }
+    }
+
+    // 3. Configured Home quick chips
+    for (final id in homeSuggestionIds) {
+      addIfPresent(activeById[id]);
+      if (ordered.length >= 3) break;
+    }
+
+    // 4. Fill any remaining slots up to 3
+    for (final s in active) {
+      addIfPresent(s);
+      if (ordered.length >= 3) break;
+    }
+    return ordered.take(3).toList();
+  }
 
   MusaidConfig copyWith({
     String? titleAr,
@@ -494,6 +564,8 @@ class MusaidConfig {
     bool? firstUseCoinEnabled,
     bool? voiceInputEnabled,
     String? displaySchedule,
+    String? seasonalTag,
+    String? conversionCopyVariant,
     int? homeOrder,
     List<MusaidSuggestion>? suggestions,
   }) {
@@ -518,6 +590,9 @@ class MusaidConfig {
       firstUseCoinEnabled: firstUseCoinEnabled ?? this.firstUseCoinEnabled,
       voiceInputEnabled: false, // Explicitly locked per client spec
       displaySchedule: displaySchedule ?? this.displaySchedule,
+      seasonalTag: seasonalTag ?? this.seasonalTag,
+      conversionCopyVariant:
+          conversionCopyVariant ?? this.conversionCopyVariant,
       homeOrder: homeOrder ?? this.homeOrder,
       suggestions: suggestions ?? this.suggestions,
     );
@@ -543,6 +618,8 @@ class MusaidConfig {
     'first_use_coin_enabled': firstUseCoinEnabled,
     'voice_input_enabled': false,
     'display_schedule': displaySchedule,
+    'seasonal_tag': seasonalTag,
+    'conversion_copy_variant': conversionCopyVariant,
     'home_order': homeOrder,
     'suggestions': suggestions.map((s) => s.toMap()).toList(),
     'updated_at': FieldValue.serverTimestamp(),
@@ -607,6 +684,9 @@ class MusaidConfig {
       firstUseCoinEnabled: (map['first_use_coin_enabled'] as bool?) ?? true,
       voiceInputEnabled: false,
       displaySchedule: (map['display_schedule'] as String?) ?? 'all_day',
+      seasonalTag: (map['seasonal_tag'] as String?) ?? 'none',
+      conversionCopyVariant:
+          (map['conversion_copy_variant'] as String?) == 'B' ? 'B' : 'A',
       homeOrder: (map['home_order'] as num?)?.toInt() ?? 1,
       suggestions: parsedSuggestions,
     );
@@ -876,11 +956,15 @@ class MusaidDashboardStats {
   final int aiFreeTextCalls;
   final double estimatedMonthlyCostUsd;
   final int conversions;
+  final int conversionsVariantA;
+  final int conversionsVariantB;
 
   const MusaidDashboardStats({
     this.todayUses = 0,
     this.aiFreeTextCalls = 0,
     this.estimatedMonthlyCostUsd = 0.0,
     this.conversions = 0,
+    this.conversionsVariantA = 0,
+    this.conversionsVariantB = 0,
   });
 }

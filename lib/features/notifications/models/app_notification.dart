@@ -133,6 +133,14 @@ class AppNotification {
         return rawRoute;
       }
       final rawType = data!['type']?.toString() ?? '';
+      if (rawType == 'rate_session') {
+        final bookingId =
+            (data!['bookingId'] ?? data!['booking_id'])?.toString();
+        if (bookingId != null && bookingId.isNotEmpty) {
+          return '/leave-review?bookingId=$bookingId';
+        }
+        return '/bookings';
+      }
       if (rawType == 'monthly_badge') return '/badges';
       if (rawType == 'challenge_ready') return '/';
       if (rawType == 'challenge_reward' || rawType == 'wallet_reward') {
@@ -154,7 +162,7 @@ class AppNotification {
         return '/bookings';
       case NotificationType.message:
         final chatId = data?['chat_id'] ?? data?['chatId'];
-        return chatId != null ? '/chat/therapist/$chatId' : '/chat';
+        return chatId != null ? '/chat/therapist/$chatId' : '/chat/support';
       case NotificationType.community:
         final postId = data?['post_id'] ?? data?['postId'];
         return postId != null && postId.toString().isNotEmpty

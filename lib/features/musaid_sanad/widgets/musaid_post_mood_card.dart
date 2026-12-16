@@ -7,6 +7,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../routes/app_routes.dart';
 import '../../mood/models/mood_enums.dart';
+import '../../profile/providers/profile_provider.dart';
 import '../models/musaid_models.dart';
 import '../providers/musaid_provider.dart';
 
@@ -31,6 +32,9 @@ class MusaidPostMoodCard extends ConsumerWidget {
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
+    final gender = ref.watch(profileProvider).user?.gender;
+    String t(String text) =>
+        isAr ? MusaidGenderText.adapt(text, gender: gender) : text;
 
     final copy = _copyForMood(mood, isAr);
 
@@ -71,7 +75,7 @@ class MusaidPostMoodCard extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        copy.title,
+                        t(copy.title),
                         style: TextStyle(
                           fontWeight: FontWeight.w800,
                           fontSize: 14,
@@ -80,7 +84,7 @@ class MusaidPostMoodCard extends ConsumerWidget {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        copy.subtitle,
+                        t(copy.subtitle),
                         style: TextStyle(
                           fontSize: 12.5,
                           height: 1.4,

@@ -3,12 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sanad_app/core/l10n/language_provider.dart';
+import 'package:sanad_app/core/services/notification_routing.dart';
 import 'package:sanad_app/features/auth/providers/auth_provider.dart';
+import 'package:sanad_app/features/notifications/models/app_notification.dart';
 import 'package:sanad_app/features/reviews/models/review.dart';
 import 'package:sanad_app/features/reviews/repositories/review_repository.dart';
 import 'package:sanad_app/features/reviews/widgets/review_card.dart';
 import 'package:sanad_app/features/therapists/models/therapist.dart' hide Review;
 import 'package:sanad_app/features/therapists/widgets/therapist_card_compact.dart';
+import 'package:sanad_app/routes/app_routes.dart';
 
 class _TestLanguageNotifier extends StateNotifier<LanguageState>
     implements LanguageNotifier {
@@ -263,6 +266,68 @@ void main() {
       expect(find.text('جلسة موثّقة'), findsOneWidget);
       expect(find.textContaining('OFFENSIVE_TEXT_MUST_BE_HIDDEN'), findsNothing);
       expect(find.textContaining('تم إخفاء نص التعليق'), findsOneWidget);
+    });
+  });
+
+  group('Spec 014 — Therapist Replies & rate_session Deep Linking', () {
+    test('ReviewRepository.replyToReview persists trimmed therapist reply', () async {
+      final fakeDb = FakeFirebaseFirestore();
+      final repo = ReviewRepository(firestore: fakeDb);
+
+      await fakeDb.collection('reviews').doc('b_reply').set({
+        'therapist_id': 't1',
+        'user_id': 'u1',
+        'booking_id': 'b_reply',
+        'rating': 5.0,
+        'comment': 'جلسة مفيدة جداً',
+      });
+
+      await repo.replyToReview(
+        reviewId: 'b_reply',
+        reply: '  شكراً جزيلاً على ثقتك  ',
+      );
+
+      final updated = await fakeDb.collection('reviews').doc('b_reply').get();
+      expect(updated.data()?['therapist_reply'], 'شكراً جزيلاً على ثقتك');
+      expect(updated.data()?['therapist_replied_at'], isNotNull);
+    });
+
+    test('reviewNotificationRoute routes rate_session to /leave-review with bookingId', () {
+      expect(
+        reviewNotificationRoute({
+          'type': 'rate_session',
+          'bookingId': 'bk_42',
+        }),
+        '${AppRoutes.leaveReview}?bookingId=bk_42',
+      );
+      expect(
+        reviewNotificationRoute({'type': 'rate_session'}),
+        AppRoutes.bookings,
+      );
+      expect(reviewNotificationRoute({'type': 'other'}), isNull);
+    });
+
+    test('AppNotification.resolvedRoute handles rate_session and routes fallback messages to /chat/support', () {
+      final rateNotif = AppNotification(
+        id: 'n_rate',
+        userId: 'u1',
+        title: 'قيّم جلستك',
+        body: 'كيف كانت جلستك؟',
+        type: NotificationType.booking,
+        createdAt: DateTime(2026, 12, 16),
+        data: const {'type': 'rate_session', 'bookingId': 'bk_99'},
+      );
+      expect(rateNotif.resolvedRoute, '/leave-review?bookingId=bk_99');
+
+      final messageFallback = AppNotification(
+        id: 'n_msg',
+        userId: 'u1',
+        title: 'رسالة جديدة',
+        body: 'مرحباً بك',
+        type: NotificationType.message,
+        createdAt: DateTime(2026, 12, 16),
+      );
+      expect(messageFallback.resolvedRoute, AppRoutes.userSupportChat);
     });
   });
 }
