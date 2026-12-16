@@ -7,6 +7,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../routes/app_routes.dart';
+import '../../profile/providers/profile_provider.dart';
 import '../models/musaid_models.dart';
 import '../providers/musaid_provider.dart';
 
@@ -22,29 +23,16 @@ class MusaidSanadHomeCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final config =
         ref.watch(musaidConfigProvider).valueOrNull ?? MusaidConfig.defaults();
-    if (!config.enabled) return const SizedBox.shrink();
+    final now = DateTime.now();
+    if (!config.isVisibleAt(now)) return const SizedBox.shrink();
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
+    final gender = ref.watch(profileProvider).user?.gender;
+    String t(String text) =>
+        isAr ? MusaidGenderText.adapt(text, gender: gender) : text;
 
-    final activeById = {
-      for (final s in config.suggestions)
-        if (s.isActive) s.id: s,
-    };
-    final quickPills = <MusaidSuggestion>[];
-    for (final id in config.homeSuggestionIds) {
-      final found = activeById[id];
-      if (found != null) quickPills.add(found);
-      if (quickPills.length == 3) break;
-    }
-    if (quickPills.length < 3) {
-      for (final s in config.suggestions.where((e) => e.isActive)) {
-        if (!quickPills.any((q) => q.id == s.id)) {
-          quickPills.add(s);
-        }
-        if (quickPills.length == 3) break;
-      }
-    }
+    final quickPills = config.resolveHomeSuggestions(now: now);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingXl),
@@ -109,7 +97,7 @@ class MusaidSanadHomeCard extends ConsumerWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        config.question(isAr),
+                        t(config.question(isAr)),
                         style: AppTypography.headingSmall.copyWith(
                           color: isDark ? Colors.white : const Color(0xFF0F172A),
                           fontWeight: FontWeight.w800,
@@ -149,7 +137,7 @@ class MusaidSanadHomeCard extends ConsumerWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          config.placeholder(isAr),
+                          t(config.placeholder(isAr)),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTypography.bodyMedium.copyWith(
@@ -224,7 +212,7 @@ class MusaidSanadHomeCard extends ConsumerWidget {
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            suggestion.title(isAr),
+                            t(suggestion.title(isAr)),
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
@@ -256,7 +244,7 @@ class MusaidSanadHomeCard extends ConsumerWidget {
                 const SizedBox(width: 5),
                 Expanded(
                   child: Text(
-                    config.privacyLine(isAr),
+                    t(config.privacyLine(isAr)),
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w500,

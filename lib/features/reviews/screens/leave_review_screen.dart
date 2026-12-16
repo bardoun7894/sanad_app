@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -44,11 +45,45 @@ class _LeaveReviewScreenState extends ConsumerState<LeaveReviewScreen> {
   final _commentController = TextEditingController();
   bool _isAnonymous = false;
   bool _hasExistingReview = false;
+  bool _loadingBooking = false;
+
+  late String _therapistId = widget.therapistId;
+  late String _therapistName = widget.therapistName;
+  late String? _therapistPhoto = widget.therapistPhoto;
 
   @override
   void initState() {
     super.initState();
+    _hydrateFromBookingIfNeeded();
     _checkExistingReview();
+  }
+
+  Future<void> _hydrateFromBookingIfNeeded() async {
+    if (_therapistId.isNotEmpty || widget.bookingId.isEmpty) return;
+    setState(() => _loadingBooking = true);
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('bookings')
+          .doc(widget.bookingId)
+          .get();
+      final data = doc.data();
+      if (data != null && mounted) {
+        setState(() {
+          _therapistId =
+              (data['therapist_id'] ?? data['therapistId'])?.toString() ?? '';
+          _therapistName =
+              (data['therapist_name'] ?? data['therapistName'])?.toString() ??
+              _therapistName;
+          _therapistPhoto =
+              (data['therapist_photo'] ?? data['therapistPhoto'])?.toString() ??
+              _therapistPhoto;
+        });
+      }
+    } catch (_) {
+      // Fall back gracefully if offline
+    } finally {
+      if (mounted) setState(() => _loadingBooking = false);
+    }
   }
 
   Future<void> _checkExistingReview() async {
@@ -88,6 +123,20 @@ class _LeaveReviewScreenState extends ConsumerState<LeaveReviewScreen> {
       return;
     }
 
+    if (_therapistId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAr
+                ? 'تعذر تحميل بيانات الجلسة — يرجى المحاولة من شاشة حجوزاتي'
+                : 'Could not load session details — please open from My Bookings',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
     if (_selectedRating == 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -119,7 +168,7 @@ class _LeaveReviewScreenState extends ConsumerState<LeaveReviewScreen> {
     final firstName = Review.extractFirstName(fullName);
 
     final success = await ref.read(reviewProvider.notifier).submitReview(
-      therapistId: widget.therapistId,
+      therapistId: _therapistId,
       userId: userId,
       bookingId: widget.bookingId,
       rating: _selectedRating.toDouble(),
@@ -133,8 +182,8 @@ class _LeaveReviewScreenState extends ConsumerState<LeaveReviewScreen> {
     if (success && mounted) {
       ref.invalidate(bookingReviewProvider(widget.bookingId));
       ref.invalidate(reviewedBookingIdsProvider(userId));
-      ref.invalidate(bookingTherapistProvider(widget.therapistId));
-      ref.invalidate(therapistReviewsProvider(widget.therapistId));
+      ref.invalidate(bookingTherapistProvider(_therapistId));
+      ref.invalidate(therapistReviewsProvider(_therapistId));
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -166,7 +215,9 @@ class _LeaveReviewScreenState extends ConsumerState<LeaveReviewScreen> {
         elevation: 0,
         backgroundColor: Colors.transparent,
       ),
-      body: SingleChildScrollView(
+      body: _loadingBooking
+          ? const Center(child: CircularProgressIndicator())
+          : SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(22, 12, 22, 32),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.center,
@@ -184,12 +235,12 @@ class _LeaveReviewScreenState extends ConsumerState<LeaveReviewScreen> {
               child: CircleAvatar(
                 radius: 44,
                 backgroundColor: AppColors.primary.withValues(alpha: 0.1),
-                backgroundImage: widget.therapistPhoto != null &&
-                        widget.therapistPhoto!.isNotEmpty
-                    ? NetworkImage(widget.therapistPhoto!)
+                backgroundImage: _therapistPhoto != null &&
+                        _therapistPhoto!.isNotEmpty
+                    ? NetworkImage(_therapistPhoto!)
                     : null,
-                child: widget.therapistPhoto == null ||
-                        widget.therapistPhoto!.isEmpty
+                child: _therapistPhoto == null ||
+                        _therapistPhoto!.isEmpty
                     ? const Icon(
                         Icons.person,
                         size: 44,
@@ -200,7 +251,7 @@ class _LeaveReviewScreenState extends ConsumerState<LeaveReviewScreen> {
             ),
             const SizedBox(height: 14),
             Text(
-              widget.therapistName,
+              _therapistName,
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.w800,

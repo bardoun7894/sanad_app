@@ -8,10 +8,20 @@ import 'package:sanad_app/features/musaid_sanad/services/musaid_local_matcher.da
 import 'package:sanad_app/features/musaid_sanad/widgets/musaid_home_card.dart';
 import 'package:sanad_app/features/musaid_sanad/widgets/musaid_mascot.dart';
 import 'package:sanad_app/features/musaid_sanad/widgets/musaid_safety_view.dart';
+import 'package:sanad_app/features/profile/models/user_profile.dart';
+import 'package:sanad_app/features/profile/providers/profile_provider.dart';
 
 class _TestLanguageNotifier extends StateNotifier<LanguageState>
     implements LanguageNotifier {
   _TestLanguageNotifier(super.state);
+
+  @override
+  noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _TestProfileNotifier extends StateNotifier<ProfileState>
+    implements ProfileNotifier {
+  _TestProfileNotifier(super.state);
 
   @override
   noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -76,14 +86,24 @@ void main() {
   });
 
   group('Musaid Sanad UI Guarantees (Spec 013)', () {
-    testWidgets('MusaidSanadHomeCard renders NO mascot on Home screen', (
+    testWidgets('MusaidSanadHomeCard renders NO mascot on Home screen and adapts female phrasing', (
       tester,
     ) async {
+      final femaleProfile = UserProfile(
+        id: 'u_f',
+        name: 'سارة',
+        email: 'sara@example.com',
+        gender: 'female',
+        createdAt: DateTime(2026, 12, 16),
+      );
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             languageProvider.overrideWith(
               (ref) => _TestLanguageNotifier(LanguageState.arabic()),
+            ),
+            profileProvider.overrideWith(
+              (ref) => _TestProfileNotifier(ProfileState(user: femaleProfile)),
             ),
             musaidConfigProvider.overrideWith(
               (ref) => Stream.value(MusaidConfig.defaults()),
@@ -100,6 +120,7 @@ void main() {
       // Hard client requirement: mascot appears inside Musaid only, NEVER on Home card
       expect(find.byType(MusaidMascot), findsNothing);
       expect(find.textContaining('مساعد سند'), findsAtLeastNWidgets(1));
+      expect(find.textContaining('محتاجة هسي'), findsAtLeastNWidgets(1));
     });
 
     testWidgets('MusaidSafetyView shows all 5 verified Sudan emergency numbers', (
@@ -121,6 +142,102 @@ void main() {
       expect(find.text('1700'), findsOneWidget);
       expect(find.text('9696'), findsOneWidget);
       expect(find.byType(MusaidMascot), findsOneWidget);
+    });
+  });
+
+  group('Musaid Sanad Spec 013 — Personalization, Scheduling, 7-Day Plan & A/B Copy', () {
+    test('MusaidGenderText adapts Sudanese/Arabic copy only for female profiles', () {
+      const sample = 'قلقان وما قادر أنوم — أنت ما براك';
+      expect(MusaidGenderText.adapt(sample, gender: 'male'), sample);
+      expect(MusaidGenderText.adapt(sample, gender: null), sample);
+      expect(
+        MusaidGenderText.adapt(sample, gender: 'female'),
+        'قلقانة وما قادرة أنوم — أنتِ ما براكِ',
+      );
+      expect(
+        MusaidGenderText.adapt('شنو محتاج هسي؟', gender: 'أنثى'),
+        'شنو محتاجة هسي؟',
+      );
+    });
+
+    test('MusaidConfig.isVisibleAt honors displaySchedule and enabled flag', () {
+      final base = MusaidConfig.defaults();
+      expect(
+        base.copyWith(enabled: false).isVisibleAt(DateTime(2026, 12, 16, 10)),
+        isFalse,
+      );
+      final morningOnly = base.copyWith(displaySchedule: 'morning');
+      expect(morningOnly.isVisibleAt(DateTime(2026, 12, 16, 9)), isTrue);
+      expect(morningOnly.isVisibleAt(DateTime(2026, 12, 16, 22)), isFalse);
+
+      final nightOnly = base.copyWith(displaySchedule: 'night');
+      expect(nightOnly.isVisibleAt(DateTime(2026, 12, 16, 23)), isTrue);
+      expect(nightOnly.isVisibleAt(DateTime(2026, 12, 16, 2)), isTrue);
+      expect(nightOnly.isVisibleAt(DateTime(2026, 12, 16, 12)), isFalse);
+    });
+
+    test('MusaidConfig.resolveHomeSuggestions boosts sleep at night and stress/anxiety in exams', () {
+      final base = MusaidConfig.defaults();
+
+      final nightPills = base.resolveHomeSuggestions(
+        now: DateTime(2026, 12, 16, 23, 0),
+      );
+      expect(nightPills.length, 3);
+      expect(nightPills.first.id, 'sleep');
+
+      final examConfig = base.copyWith(seasonalTag: 'exams');
+      final examPills = examConfig.resolveHomeSuggestions(
+        now: DateTime(2026, 12, 16, 10, 0),
+      );
+      expect(examPills.length, 3);
+      expect(examPills.first.id, 'stress');
+      expect(examPills[1].id, 'anxiety');
+    });
+
+    test('MusaidWeeklyPlan returns 7 ordered days with real app routes for every category', () {
+      for (final category in MusaidCategory.values) {
+        final plan = MusaidWeeklyPlan.forCategory(category);
+        expect(plan.length, 7);
+        for (var i = 0; i < 7; i++) {
+          expect(plan[i].day, i + 1);
+          expect(plan[i].route.startsWith('/'), isTrue);
+          expect(plan[i].title(true), isNotEmpty);
+          expect(plan[i].title(false), isNotEmpty);
+        }
+      }
+    });
+
+    test('MusaidConversionCopy differentiates A/B variants and adapts for female users', () {
+      final copyA = MusaidConversionCopy.postExercisePrompt(
+        variant: 'A',
+        isArabic: true,
+        gender: 'female',
+      );
+      final copyB = MusaidConversionCopy.postExercisePrompt(
+        variant: 'B',
+        isArabic: true,
+        gender: 'female',
+      );
+      expect(copyA, contains('عايزة'));
+      expect(copyB, isNot(equals(copyA)));
+      expect(
+        MusaidConversionCopy.ctaLabel(variant: 'A', isArabic: true),
+        isNot(equals(MusaidConversionCopy.ctaLabel(variant: 'B', isArabic: true))),
+      );
+    });
+
+    test('MusaidSuggestionStat calculates helpfulRate accurately', () {
+      const empty = MusaidSuggestionStat(suggestionId: 'anxiety');
+      expect(empty.helpfulRate, isNull);
+
+      const stat = MusaidSuggestionStat(
+        suggestionId: 'sleep',
+        clicks: 20,
+        helpfulYes: 3,
+        helpfulNo: 1,
+      );
+      expect(stat.totalFeedback, 4);
+      expect(stat.helpfulRate, 75.0);
     });
   });
 }

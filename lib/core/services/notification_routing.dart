@@ -71,3 +71,14 @@ String? gamificationNotificationRoute(Map<String, dynamic> data) {
   }
 }
 
+/// Route for post-session rating nudges (Spec 014: `type == 'rate_session'`).
+String? reviewNotificationRoute(Map<String, dynamic> data) {
+  final type = data['type']?.toString();
+  if (type != 'rate_session') return null;
+  final bookingId = (data['bookingId'] ?? data['booking_id'])?.toString();
+  if (bookingId != null && bookingId.isNotEmpty) {
+    return '${AppRoutes.leaveReview}?bookingId=$bookingId';
+  }
+  return AppRoutes.bookings;
+}
+

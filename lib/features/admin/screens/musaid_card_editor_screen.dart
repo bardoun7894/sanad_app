@@ -38,6 +38,8 @@ class _MusaidCardEditorScreenState
   late bool _nextDayFollowUpEnabled;
   late bool _firstUseCoinEnabled;
   late String _displaySchedule;
+  late String _seasonalTag;
+  late String _conversionCopyVariant;
   bool _previewArabic = true;
   bool _saving = false;
 
@@ -59,6 +61,8 @@ class _MusaidCardEditorScreenState
     _nextDayFollowUpEnabled = c.nextDayFollowUpEnabled;
     _firstUseCoinEnabled = c.firstUseCoinEnabled;
     _displaySchedule = c.displaySchedule;
+    _seasonalTag = c.seasonalTag;
+    _conversionCopyVariant = c.conversionCopyVariant;
   }
 
   @override
@@ -90,6 +94,8 @@ class _MusaidCardEditorScreenState
       nextDayFollowUpEnabled: _nextDayFollowUpEnabled,
       firstUseCoinEnabled: _firstUseCoinEnabled,
       displaySchedule: _displaySchedule,
+      seasonalTag: _seasonalTag,
+      conversionCopyVariant: _conversionCopyVariant,
     );
   }
 
@@ -271,6 +277,45 @@ class _MusaidCardEditorScreenState
             ],
             onChanged: (v) {
               if (v != null) setState(() => _displaySchedule = v);
+            },
+          ),
+
+          const SizedBox(height: 14),
+          DropdownButtonFormField<String>(
+            initialValue: _seasonalTag,
+            decoration: const InputDecoration(
+              labelText: 'الموسم الحالي · Seasonal Boost',
+              border: OutlineInputBorder(),
+            ),
+            items: const [
+              DropdownMenuItem(value: 'none', child: Text('عادي · Standard')),
+              DropdownMenuItem(value: 'exams', child: Text('موسم الامتحانات · Exam Season')),
+              DropdownMenuItem(value: 'ramadan', child: Text('رمضان · Ramadan')),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _seasonalTag = v);
+            },
+          ),
+
+          const SizedBox(height: 14),
+          DropdownButtonFormField<String>(
+            initialValue: _conversionCopyVariant,
+            decoration: const InputDecoration(
+              labelText: 'اختبار نص التحويل (A/B) · Conversion Copy Variant',
+              border: OutlineInputBorder(),
+            ),
+            items: const [
+              DropdownMenuItem(
+                value: 'A',
+                child: Text('النسخة A — عايز خطة أسبوع كاملة؟'),
+              ),
+              DropdownMenuItem(
+                value: 'B',
+                child: Text('النسخة B — خلّي الهدوء ده يستمر (خطة 7 أيام)'),
+              ),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _conversionCopyVariant = v);
             },
           ),
 

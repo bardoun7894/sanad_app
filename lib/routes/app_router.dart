@@ -8,7 +8,6 @@ import '../core/theme/soft_glass_tokens.dart';
 import '../core/theme/sanad_motion.dart';
 import '../core/services/sanad_sound_service.dart';
 import '../features/home/home_screen.dart';
-import '../features/chat/chat_screen.dart';
 import '../features/chat/screens/user_chat_list_screen.dart';
 import '../features/mood/mood_tracker_screen.dart';
 import '../features/community/community_screen.dart';
@@ -98,6 +97,7 @@ import '../features/therapist_portal/screens/therapist_availability_screen.dart'
 import '../features/therapist_portal/screens/booking_detail_screen.dart';
 import '../features/therapist_portal/screens/therapist_profile_edit_screen.dart';
 import '../features/therapist_portal/screens/therapist_settings_screen.dart';
+import '../features/therapist_portal/screens/therapist_reviews_screen.dart';
 import '../features/therapist_portal/models/therapist_booking.dart';
 import '../features/therapist_chat/screens/therapist_chat_list_screen.dart';
 import '../features/therapist_chat/screens/therapist_chat_detail_screen.dart';
@@ -107,7 +107,6 @@ import '../features/chat/screens/user_support_chat_screen.dart';
 import '../features/crisis/screens/crisis_response_screen.dart';
 import '../features/admin/screens/crisis_alerts_screen.dart';
 import '../features/admin/screens/admin_signup_health_screen.dart';
-import '../features/chat/screens/hybrid_chat_screen.dart';
 import '../features/more/faq_screen.dart';
 import '../features/more/static_page_screen.dart';
 import '../features/insights/insights_screen.dart';
@@ -398,7 +397,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.chat,
         name: 'chat',
-        builder: (context, state) => const ChatScreen(),
+        builder: (context, state) => const MusaidSanadScreen(),
       ),
       GoRoute(
         path: AppRoutes.musaidSanad,
@@ -647,7 +646,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.hybridChat,
         name: 'hybridChat',
-        builder: (context, state) => const HybridChatScreen(),
+        builder: (context, state) => const MusaidSanadScreen(),
       ),
 
       // Crisis response route
@@ -687,11 +686,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'leaveReview',
         builder: (context, state) {
           final data = state.extra as Map<String, dynamic>?;
+          final queryBookingId = state.uri.queryParameters['bookingId'] ?? '';
           return LeaveReviewScreen(
-            bookingId: data?['bookingId'] ?? '',
-            therapistId: data?['therapistId'] ?? '',
-            therapistName: data?['therapistName'] ?? '',
-            therapistPhoto: data?['therapistPhoto'],
+            bookingId: (data?['bookingId'] as String?) ?? queryBookingId,
+            therapistId: (data?['therapistId'] as String?) ?? '',
+            therapistName: (data?['therapistName'] as String?) ?? '',
+            therapistPhoto: data?['therapistPhoto'] as String?,
             initialRating: data?['initialRating'] as int?,
           );
         },
@@ -739,6 +739,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.therapistSettings,
         name: 'therapistSettings',
         builder: (context, state) => const TherapistSettingsScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.therapistReviews,
+        name: 'therapistReviews',
+        builder: (context, state) => const TherapistReviewsScreen(),
       ),
       GoRoute(
         path: AppRoutes.therapistAvailability,

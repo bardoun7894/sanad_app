@@ -331,20 +331,15 @@ class MusaidService {
     );
     if (suggestionId == null || suggestionId.isEmpty) return;
     try {
-      final config = await getConfig();
-      final updated = config.suggestions.map((s) {
-        if (s.id != suggestionId) return s;
-        return s.copyWith(
-          helpfulYes: helpful ? s.helpfulYes + 1 : s.helpfulYes,
-          helpfulNo: helpful ? s.helpfulNo : s.helpfulNo + 1,
-        );
-      }).toList();
-      await _configRef.set(
-        config.copyWith(suggestions: updated).toMap(),
-        SetOptions(merge: true),
-      );
+      await _firestore
+          .collection('musaid_suggestion_stats')
+          .doc(suggestionId)
+          .set({
+            helpful ? 'helpful_yes' : 'helpful_no': FieldValue.increment(1),
+            'updated_at': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
     } catch (_) {
-      // Non-admins may not have write access to musaid_config; anonymous event still captured.
+      // Non-blocking anonymous aggregate write.
     }
   }
 
@@ -530,6 +525,19 @@ class MusaidService {
     });
   }
 
+  Stream<Map<String, MusaidSuggestionStat>> watchSuggestionStats() {
+    return _firestore
+        .collection('musaid_suggestion_stats')
+        .snapshots()
+        .map((snap) {
+          final map = <String, MusaidSuggestionStat>{};
+          for (final doc in snap.docs) {
+            map[doc.id] = MusaidSuggestionStat.fromFirestore(doc);
+          }
+          return map;
+        });
+  }
+
   Future<MusaidDashboardStats> fetchDashboardStats() async {
     try {
       final today = _todayKey();
@@ -543,6 +551,8 @@ class MusaidService {
       var todayUses = 0;
       var aiCalls = 0;
       var conversions = 0;
+      var variantA = 0;
+      var variantB = 0;
       for (final doc in eventsSnap.docs) {
         final d = doc.data();
         final type = d['type'] as String? ?? '';
@@ -553,7 +563,11 @@ class MusaidService {
           todayUses++;
         }
         if (type == 'free_text_ai') aiCalls++;
-        if (type.startsWith('conversion_')) conversions++;
+        if (type.startsWith('conversion_')) {
+          conversions++;
+          if (type.endsWith('_variant_A')) variantA++;
+          if (type.endsWith('_variant_B')) variantB++;
+        }
       }
 
       // Flash-lite classifier cost estimate (~$0.00015 per 300-char / 80-token call)
@@ -563,6 +577,8 @@ class MusaidService {
         aiFreeTextCalls: aiCalls,
         estimatedMonthlyCostUsd: estimatedCost,
         conversions: conversions,
+        conversionsVariantA: variantA,
+        conversionsVariantB: variantB,
       );
     } catch (_) {
       return const MusaidDashboardStats();

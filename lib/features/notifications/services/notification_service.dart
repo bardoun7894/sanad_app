@@ -251,7 +251,8 @@ class NotificationService {
           if (chatId != null) 'chat_id': chatId,
           if (senderId != null) 'sender_id': senderId,
         },
-        actionRoute: chatId != null ? '/chat/therapist/$chatId' : '/chat',
+        actionRoute:
+            chatId != null ? '/chat/therapist/$chatId' : '/chat/support',
       ),
     );
   }

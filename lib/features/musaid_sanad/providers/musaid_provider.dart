@@ -26,6 +26,11 @@ final musaidDashboardStatsProvider = FutureProvider<MusaidDashboardStats>((
   return ref.watch(musaidServiceProvider).fetchDashboardStats();
 });
 
+final musaidSuggestionStatsProvider =
+    StreamProvider<Map<String, MusaidSuggestionStat>>((ref) {
+  return ref.watch(musaidServiceProvider).watchSuggestionStats();
+});
+
 /// Tracks the most recently logged mood on Home so the dismissible post-mood
 /// Musaid card can appear once per day for that specific mood.
 final musaidPostMoodPromptProvider = StateProvider<MoodType?>((ref) => null);
