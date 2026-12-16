@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/utils/link_text_parser.dart';
 import '../services/admin_chat_service.dart';
+import 'notification_destination_picker.dart';
 
 /// Admin-only composer for sending a general announcement to every user's
 /// in-app notification bell.
@@ -9,7 +9,9 @@ import '../services/admin_chat_service.dart';
 /// Writes one doc per user to `notifications/` (no chat thread). The bell
 /// stream picks them up immediately. Open via showDialog.
 class BroadcastNotificationDialog extends StatefulWidget {
-  const BroadcastNotificationDialog({super.key});
+  final AdminChatService? chatService;
+
+  const BroadcastNotificationDialog({super.key, this.chatService});
 
   @override
   State<BroadcastNotificationDialog> createState() =>
@@ -22,6 +24,8 @@ class _BroadcastNotificationDialogState
   final _bodyController = TextEditingController();
   final _linkUrlController = TextEditingController();
   final _linkLabelController = TextEditingController();
+  NotificationLinkMode _linkMode = NotificationLinkMode.none;
+  String? _selectedRoute = kNotificationDestinations.first.route;
   bool _isSending = false;
   String? _error;
   BroadcastReport? _report;
@@ -38,24 +42,21 @@ class _BroadcastNotificationDialogState
   Future<void> _send() async {
     final title = _titleController.text.trim();
     final body = _bodyController.text.trim();
-    final rawLinkUrl = _linkUrlController.text.trim();
-    final rawLinkLabel = _linkLabelController.text.trim();
 
     if (title.isEmpty || body.isEmpty) {
       setState(() => _error = 'العنوان والرسالة مطلوبان / Title and message are both required.');
       return;
     }
 
-    String? normalizedUrl;
-    if (rawLinkUrl.isNotEmpty) {
-      normalizedUrl = normalizeSafeUrl(rawLinkUrl);
-      if (normalizedUrl == null) {
-        setState(
-          () => _error =
-              'الرجاء إدخال رابط صحيح يبدأ بـ https:// / Please enter a valid https:// URL.',
-        );
-        return;
-      }
+    final target = resolveNotificationTarget(
+      mode: _linkMode,
+      selectedRoute: _selectedRoute,
+      rawLinkUrl: _linkUrlController.text,
+      rawLinkLabel: _linkLabelController.text,
+    );
+    if (!target.isValid) {
+      setState(() => _error = target.validationError);
+      return;
     }
 
     setState(() {
@@ -65,14 +66,13 @@ class _BroadcastNotificationDialogState
     });
 
     try {
-      final report =
-          await AdminChatService().broadcastNotificationToAllUsers(
+      final service = widget.chatService ?? AdminChatService();
+      final report = await service.broadcastNotificationToAllUsers(
         title: title,
         body: body,
-        linkUrl: normalizedUrl,
-        linkLabel: normalizedUrl != null
-            ? (rawLinkLabel.isNotEmpty ? rawLinkLabel : 'اضغط هنا')
-            : null,
+        actionRoute: target.actionRoute,
+        linkUrl: target.linkUrl,
+        linkLabel: target.linkLabel,
       );
       if (!mounted) return;
       setState(() {
@@ -155,72 +155,20 @@ class _BroadcastNotificationDialogState
                 ),
               ),
               const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.05),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: AppColors.primary.withValues(alpha: 0.2),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.link_rounded,
-                          size: 18,
-                          color: AppColors.primary,
-                        ),
-                        const SizedBox(width: 8),
-                        const Text(
-                          'إرفاق رابط (اختياري) · Attach Link',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: _linkLabelController,
-                      enabled: !_isSending,
-                      decoration: InputDecoration(
-                        labelText: 'اسم غلاف الرابط (مثلاً: اضغط هنا)',
-                        hintText: 'اضغط هنا',
-                        isDense: true,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        filled: true,
-                        fillColor: isDark
-                            ? AppColors.adminSurface
-                            : Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: _linkUrlController,
-                      enabled: !_isSending,
-                      keyboardType: TextInputType.url,
-                      decoration: InputDecoration(
-                        labelText: 'الرابط (URL)',
-                        hintText: 'https://sanadtherapy.com/...',
-                        isDense: true,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        filled: true,
-                        fillColor: isDark
-                            ? AppColors.adminSurface
-                            : Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
+              NotificationDestinationSection(
+                mode: _linkMode,
+                selectedRoute: _selectedRoute,
+                linkLabelController: _linkLabelController,
+                linkUrlController: _linkUrlController,
+                enabled: !_isSending,
+                onModeChanged: (mode) => setState(() {
+                  _linkMode = mode;
+                  _error = null;
+                }),
+                onRouteChanged: (route) => setState(() {
+                  _selectedRoute = route;
+                  _error = null;
+                }),
               ),
               if (_error != null) ...[
                 const SizedBox(height: 12),

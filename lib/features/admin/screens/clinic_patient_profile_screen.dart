@@ -15,7 +15,7 @@ import '../models/clinical_note.dart';
 import '../services/admin_chat_service.dart';
 import '../../therapists/providers/therapist_assignment_provider.dart';
 import '../../auth/providers/auth_provider.dart';
-import '../../../core/utils/link_text_parser.dart';
+import '../widgets/notification_destination_picker.dart';
 import '../widgets/patient_gamification_card.dart';
 
 // ── Pure-Dart helpers (top-level so they are unit-testable) ─────────────────
@@ -1489,6 +1489,9 @@ class _ClinicPatientProfileScreenState
     final linkLabelCtrl = TextEditingController();
     final linkUrlCtrl = TextEditingController();
     final formKey = GlobalKey<FormState>();
+    var linkMode = NotificationLinkMode.none;
+    String? selectedRoute = kNotificationDestinations.first.route;
+    String? targetError;
     var sending = false;
 
     await showDialog<void>(
@@ -1500,82 +1503,71 @@ class _ClinicPatientProfileScreenState
                 ? 'Send notification to $userName'
                 : 'Send notification',
           ),
-          content: SingleChildScrollView(
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: titleCtrl,
-                    autofocus: true,
-                    maxLength: 80,
-                    decoration: const InputDecoration(
-                      labelText: 'Title',
-                      hintText: 'مثال: تذكير بموعدك',
-                    ),
-                    validator: (v) => (v == null || v.trim().isEmpty)
-                        ? 'Title is required'
-                        : null,
-                  ),
-                  const SizedBox(height: 8),
-                  TextFormField(
-                    controller: bodyCtrl,
-                    maxLines: 4,
-                    maxLength: 300,
-                    decoration: const InputDecoration(
-                      labelText: 'Message',
-                      hintText: 'نص الإشعار…',
-                    ),
-                    validator: (v) => (v == null || v.trim().isEmpty)
-                        ? 'Message is required'
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  const Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(
-                      'Attach clickable link (optional) / إرفاق رابط (اختياري)',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: titleCtrl,
+                      autofocus: true,
+                      maxLength: 80,
+                      decoration: const InputDecoration(
+                        labelText: 'Title',
+                        hintText: 'مثال: تذكير بموعدك',
                       ),
+                      validator: (v) => (v == null || v.trim().isEmpty)
+                          ? 'Title is required'
+                          : null,
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  TextFormField(
-                    controller: linkLabelCtrl,
-                    maxLength: 60,
-                    decoration: const InputDecoration(
-                      labelText: 'Link label / اسم غلاف الرابط',
-                      hintText: 'مثال: اضغط هنا',
-                      prefixIcon: Icon(Icons.label_outline_rounded, size: 18),
+                    const SizedBox(height: 8),
+                    TextFormField(
+                      controller: bodyCtrl,
+                      maxLines: 4,
+                      maxLength: 300,
+                      decoration: const InputDecoration(
+                        labelText: 'Message',
+                        hintText: 'نص الإشعار…',
+                      ),
+                      validator: (v) => (v == null || v.trim().isEmpty)
+                          ? 'Message is required'
+                          : null,
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  TextFormField(
-                    controller: linkUrlCtrl,
-                    keyboardType: TextInputType.url,
-                    decoration: const InputDecoration(
-                      labelText: 'URL / الرابط',
-                      hintText: 'https://example.com',
-                      prefixIcon: Icon(Icons.link_rounded, size: 18),
+                    const SizedBox(height: 12),
+                    NotificationDestinationSection(
+                      mode: linkMode,
+                      selectedRoute: selectedRoute,
+                      linkLabelController: linkLabelCtrl,
+                      linkUrlController: linkUrlCtrl,
+                      enabled: !sending,
+                      onModeChanged: (mode) => setLocal(() {
+                        linkMode = mode;
+                        targetError = null;
+                      }),
+                      onRouteChanged: (route) => setLocal(() {
+                        selectedRoute = route;
+                        targetError = null;
+                      }),
                     ),
-                    validator: (v) {
-                      final trimmed = v?.trim() ?? '';
-                      if (trimmed.isEmpty) {
-                        if (linkLabelCtrl.text.trim().isNotEmpty) {
-                          return 'Please enter the link URL';
-                        }
-                        return null;
-                      }
-                      if (normalizeSafeUrl(trimmed) == null) {
-                        return 'Enter a valid http/https URL';
-                      }
-                      return null;
-                    },
-                  ),
-                ],
+                    if (targetError != null) ...[
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          targetError!,
+                          style: const TextStyle(
+                            color: AppColors.error,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -1589,18 +1581,28 @@ class _ClinicPatientProfileScreenState
                   ? null
                   : () async {
                       if (!(formKey.currentState?.validate() ?? false)) return;
-                      setLocal(() => sending = true);
+                      final target = resolveNotificationTarget(
+                        mode: linkMode,
+                        selectedRoute: selectedRoute,
+                        rawLinkUrl: linkUrlCtrl.text,
+                        rawLinkLabel: linkLabelCtrl.text,
+                      );
+                      if (!target.isValid) {
+                        setLocal(() => targetError = target.validationError);
+                        return;
+                      }
+                      setLocal(() {
+                        sending = true;
+                        targetError = null;
+                      });
                       try {
-                        final safeUrl = normalizeSafeUrl(linkUrlCtrl.text);
-                        final rawLabel = linkLabelCtrl.text.trim();
                         await AdminChatService().sendNotificationToUser(
                           userId: widget.userId,
                           title: titleCtrl.text.trim(),
                           body: bodyCtrl.text.trim(),
-                          linkUrl: safeUrl,
-                          linkLabel: safeUrl != null
-                              ? (rawLabel.isNotEmpty ? rawLabel : 'اضغط هنا')
-                              : null,
+                          actionRoute: target.actionRoute,
+                          linkUrl: target.linkUrl,
+                          linkLabel: target.linkLabel,
                         );
                         if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
                         if (mounted) {

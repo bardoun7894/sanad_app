@@ -29,6 +29,10 @@ import 'package:sanad_app/features/profile/providers/profile_provider.dart';
 import 'package:sanad_app/features/content/providers/content_provider.dart';
 import 'package:sanad_app/features/content/providers/youtube_provider.dart';
 import 'package:sanad_app/features/therapists/providers/therapist_provider.dart';
+import 'package:sanad_app/features/musaid_sanad/models/musaid_models.dart';
+import 'package:sanad_app/features/musaid_sanad/providers/musaid_provider.dart';
+import 'package:sanad_app/features/musaid_sanad/widgets/musaid_home_card.dart';
+import 'package:sanad_app/features/home/widgets/session_card.dart';
 
 class _FakeLanguageNotifier extends StateNotifier<LanguageState>
     implements LanguageNotifier {
@@ -284,6 +288,9 @@ void main() {
             blogProvider.overrideWith((ref) => Future.value([])),
             sanadPodcastProvider.overrideWith((ref) => Future.value([])),
             therapistProvider.overrideWith((ref) => _FakeTherapistNotifier()),
+            musaidConfigProvider.overrideWith(
+              (ref) => Stream.value(MusaidConfig.defaults()),
+            ),
           ],
           child: MaterialApp(
             theme: AppTheme.lightTheme,
@@ -293,14 +300,18 @@ void main() {
       );
       await tester.pump();
 
+      expect(find.byType(MusaidSanadHomeCard), findsOneWidget);
       expect(find.text('احجز جلسة مع أخصائي'), findsOneWidget);
       expect(find.text('7، 8، 9 مساءً بتوقيت السودان'), findsOneWidget);
+      expect(find.byType(SessionCard), findsNothing);
 
       final moodY = tester.getTopLeft(find.byType(MoodSelector)).dy;
-      final bookY = tester.getTopLeft(find.byType(HomeBookTherapistCard)).dy;
+      final musaidY = tester.getTopLeft(find.byType(MusaidSanadHomeCard)).dy;
       final challengeY = tester.getTopLeft(find.byType(DailyChallengeCard)).dy;
-      expect(bookY, greaterThan(moodY));
-      expect(bookY, lessThan(challengeY));
+      final bookY = tester.getTopLeft(find.byType(HomeBookTherapistCard)).dy;
+      expect(musaidY, greaterThan(moodY));
+      expect(challengeY, greaterThan(musaidY));
+      expect(bookY, greaterThan(challengeY));
     });
   });
 

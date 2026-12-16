@@ -41,6 +41,7 @@ class AppRoutes {
   static const String faqs = '/faqs';
 
   // AI / Insights & Gamification / Reels routes
+  static const String musaidSanad = '/musaid-sanad';
   static const String insights = '/insights';
   static const String badges = '/badges';
   static const String wallet = '/wallet';
@@ -76,6 +77,7 @@ class AppRoutes {
   static const String adminDataManagement = '/admin/data-management';
   static const String adminCrisisAlerts = '/admin/crisis-alerts';
   static const String adminAiAnalytics = '/admin/ai-analytics';
+  static const String adminMusaidSanad = '/admin/musaid-sanad';
   static const String adminUserJourney = '/admin/user-journey';
   static const String adminSeasonalSplash = '/admin/cms/seasonal-splash';
   static const String adminSignupHealth = '/admin/signup-health';

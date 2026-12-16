@@ -209,6 +209,7 @@ class Therapist {
   final List<TherapyType> therapyTypes;
   final double rating;
   final int reviewCount;
+  final Map<int, int> ratingDistribution;
   final int yearsExperience;
   final double sessionPrice;
   final String currency;
@@ -238,6 +239,7 @@ class Therapist {
     this.therapyTypes = const [TherapyType.individual], // Default to individual
     required this.rating,
     required this.reviewCount,
+    this.ratingDistribution = const {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
     required this.yearsExperience,
     required this.sessionPrice,
     this.currency = 'USD',
@@ -247,6 +249,9 @@ class Therapist {
     this.isAvailableToday = false,
     this.nextAvailable,
   });
+
+  /// Spec 014: numeric rating is shown only once at least 5 verified reviews exist.
+  bool get hasEnoughReviewsForRating => reviewCount >= 5;
 
   static String currencySymbol(String code) => const {
         'USD': '\$', 'SAR': '\$', 'AED': 'AED', 'EUR': '€', 'GBP': '£',

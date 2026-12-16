@@ -10,9 +10,13 @@ import '../../core/widgets/sanad_button.dart';
 import '../../core/widgets/login_prompt.dart';
 import '../../core/l10n/language_provider.dart';
 import '../auth/providers/auth_provider.dart';
-import 'models/therapist.dart';
+import '../reviews/models/review.dart';
+import '../reviews/providers/review_provider.dart';
+import '../reviews/widgets/review_card.dart';
+import 'models/therapist.dart' hide Review;
 import 'providers/therapist_provider.dart';
 import 'widgets/booking_sheet.dart';
+import 'widgets/therapist_card_compact.dart';
 
 class TherapistProfileScreen extends ConsumerWidget {
   const TherapistProfileScreen({super.key});
@@ -71,9 +75,9 @@ class TherapistProfileScreen extends ConsumerWidget {
       body: CustomScrollView(
         physics: const BouncingScrollPhysics(),
         slivers: [
-          // App bar
+          // Card B — Prominent Profile Header
           SliverAppBar(
-            expandedHeight: 200,
+            expandedHeight: 248,
             pinned: true,
             backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
             leading: IconButton(
@@ -83,7 +87,7 @@ class TherapistProfileScreen extends ConsumerWidget {
                 decoration: BoxDecoration(
                   color: isDark
                       ? AppColors.backgroundDark.withValues(alpha: 0.8)
-                      : Colors.white.withValues(alpha: 0.8),
+                      : Colors.white.withValues(alpha: 0.85),
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
@@ -101,7 +105,7 @@ class TherapistProfileScreen extends ConsumerWidget {
                     end: Alignment.bottomCenter,
                     colors: [
                       AppColors.primary,
-                      AppColors.primary.withValues(alpha: 0.8),
+                      AppColors.primary.withValues(alpha: 0.82),
                     ],
                   ),
                 ),
@@ -109,54 +113,132 @@ class TherapistProfileScreen extends ConsumerWidget {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const SizedBox(height: 20),
-                      Container(
-                        width: 80,
-                        height: 80,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.2),
-                              blurRadius: 12,
-                              offset: const Offset(0, 4),
+                      const SizedBox(height: 14),
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Container(
+                            width: 86,
+                            height: 86,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white,
+                                width: 3,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.18),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                        child: Center(
-                          child:
-                              therapist.imageUrl != null &&
-                                  therapist.imageUrl!.isNotEmpty
-                              ? ClipRRect(
-                                  borderRadius: BorderRadius.circular(40),
-                                  child: Image.network(
-                                    therapist.imageUrl!,
-                                    width: 80,
-                                    height: 80,
-                                    fit: BoxFit.cover,
-                                    errorBuilder:
-                                        (context, error, stackTrace) =>
-                                            _buildInitials(therapist),
-                                  ),
-                                )
-                              : _buildInitials(therapist),
-                        ),
+                            child: Center(
+                              child:
+                                  therapist.imageUrl != null &&
+                                      therapist.imageUrl!.isNotEmpty
+                                  ? ClipRRect(
+                                      borderRadius: BorderRadius.circular(43),
+                                      child: Image.network(
+                                        therapist.imageUrl!,
+                                        width: 86,
+                                        height: 86,
+                                        fit: BoxFit.cover,
+                                        errorBuilder:
+                                            (context, error, stackTrace) =>
+                                                _buildInitials(therapist),
+                                      ),
+                                    )
+                                  : _buildInitials(therapist),
+                            ),
+                          ),
+                          PositionedDirectional(
+                            bottom: 0,
+                            end: -2,
+                            child: Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: const BoxDecoration(
+                                color: Colors.white,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.verified_rounded,
+                                size: 18,
+                                color: Color(0xFF0EA5A4),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 10),
                       Text(
                         therapist.localizedName(langCode),
                         style: AppTypography.headingMedium.copyWith(
                           color: Colors.white,
                         ),
+                        textAlign: TextAlign.center,
                       ),
                       if (!isAppleCoachingBuild)
-                        Text(
-                          therapist.localizedTitle(langCode),
-                          style: AppTypography.bodySmall.copyWith(
-                            color: Colors.white.withValues(alpha: 0.8),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            therapist.localizedTitle(langCode),
+                            style: AppTypography.bodySmall.copyWith(
+                              color: Colors.white.withValues(alpha: 0.86),
+                            ),
+                            textAlign: TextAlign.center,
                           ),
                         ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 3.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.28),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.verified_user_rounded,
+                                  size: 12,
+                                  color: Colors.white,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  langCode.startsWith('ar')
+                                      ? (isAppleCoachingBuild
+                                            ? 'مرشد معتمد'
+                                            : 'مرخّص ومعتمد')
+                                      : 'Verified Licensed',
+                                  style: AppTypography.labelSmall.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 10.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          TherapistRatingPill(
+                            therapist: therapist,
+                            isDark: false,
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -352,25 +434,13 @@ class TherapistProfileScreen extends ConsumerWidget {
                   }),
                   const SizedBox(height: 24),
 
-                  // Reviews
-                  if (therapist.reviews.isNotEmpty) ...[
-                    Row(
-                      children: [
-                        _SectionTitle(title: s.reviews, isDark: isDark),
-                        const Spacer(),
-                        Text(
-                          '${s.seeAllReviews} (${therapist.reviews.length})',
-                          style: AppTypography.labelSmall.copyWith(
-                            color: AppColors.primary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    ...therapist.reviews.take(2).map((review) {
-                      return _ReviewCard(review: review, isDark: isDark);
-                    }),
-                  ],
+                  // Verified Ratings & Reviews (Spec 014)
+                  _TherapistReviewsSection(
+                    therapist: therapist,
+                    isDark: isDark,
+                    isAr: langCode.startsWith('ar'),
+                    strings: s,
+                  ),
 
                   const SizedBox(height: 100),
                 ],
@@ -404,7 +474,7 @@ class TherapistProfileScreen extends ConsumerWidget {
   }
 }
 
-class _QuickStats extends StatelessWidget {
+class _QuickStats extends ConsumerWidget {
   final Therapist therapist;
   final bool isDark;
   final S strings;
@@ -416,7 +486,9 @@ class _QuickStats extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
+    final hasEnough = therapist.hasEnoughReviewsForRating;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -431,14 +503,22 @@ class _QuickStats extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: [
           _StatItem(
-            icon: Icons.star_rounded,
-            iconColor: AppColors.moodHappy,
-            value: therapist.rating > 0
+            icon: hasEnough
+                ? Icons.star_rounded
+                : Icons.auto_awesome_rounded,
+            iconColor: hasEnough
+                ? const Color(0xFFF59E0B)
+                : const Color(0xFF0EA5A4),
+            value: hasEnough
                 ? therapist.rating.toStringAsFixed(1)
-                : '-',
-            label: therapist.reviews.isNotEmpty
-                ? '${therapist.reviews.length} ${strings.reviews}'
-                : strings.rating,
+                : (isAr ? 'جديد' : 'New'),
+            label: hasEnough
+                ? '${therapist.reviewCount} ${strings.reviews}'
+                : (isAr
+                      ? (isAppleCoachingBuild
+                            ? 'جديد في سند'
+                            : 'جديد في سند ثيرابي')
+                      : 'New on Sanad'),
             isDark: isDark,
           ),
           _StatDivider(isDark: isDark),
@@ -451,12 +531,14 @@ class _QuickStats extends StatelessWidget {
           ),
           _StatDivider(isDark: isDark),
           _StatItem(
-            icon: Icons.people_outline_rounded,
+            icon: Icons.verified_user_outlined,
             iconColor: AppColors.moodCalm,
-            value: therapist.reviews.isNotEmpty
-                ? '${therapist.reviews.length}+'
-                : '10+',
-            label: strings.patients,
+            value: therapist.reviewCount > 0
+                ? '${therapist.reviewCount}'
+                : '100%',
+            label: therapist.reviewCount > 0
+                ? (isAr ? 'جلسة موثّقة' : 'Verified')
+                : (isAr ? 'معتمد' : 'Verified'),
             isDark: isDark,
           ),
         ],
@@ -533,106 +615,286 @@ class _SectionTitle extends StatelessWidget {
   }
 }
 
-class _ReviewCard extends ConsumerWidget {
-  final Review review;
+/// Live verified reviews section obeying Spec 014:
+/// - 5-review minimum rule before displaying numeric average & breakdown bars.
+/// - 5-star breakdown bars (5★ down to 1★) when reviewCount >= 5.
+/// - Streams verified reviews from Firestore `reviews` collection via `ReviewCard`.
+class _TherapistReviewsSection extends ConsumerStatefulWidget {
+  final Therapist therapist;
   final bool isDark;
+  final bool isAr;
+  final S strings;
 
-  const _ReviewCard({required this.review, required this.isDark});
+  const _TherapistReviewsSection({
+    required this.therapist,
+    required this.isDark,
+    required this.isAr,
+    required this.strings,
+  });
 
-  String _formatDate(DateTime date) {
-    final now = DateTime.now();
-    final diff = now.difference(date);
+  @override
+  ConsumerState<_TherapistReviewsSection> createState() =>
+      _TherapistReviewsSectionState();
+}
 
-    if (diff.inDays < 7) return '${diff.inDays}d ago';
-    if (diff.inDays < 30) return '${(diff.inDays / 7).floor()}w ago';
-    return '${(diff.inDays / 30).floor()}mo ago';
+class _TherapistReviewsSectionState
+    extends ConsumerState<_TherapistReviewsSection> {
+  bool _showAll = false;
+
+  Map<int, int> _computeDistribution(List<Review> liveReviews) {
+    final fromDoc = widget.therapist.ratingDistribution;
+    final docSum = fromDoc.values.fold<int>(0, (a, b) => a + b);
+    if (docSum >= liveReviews.length && docSum > 0) {
+      return fromDoc;
+    }
+    final dist = <int, int>{1: 0, 2: 0, 3: 0, 4: 0, 5: 0};
+    for (final r in liveReviews) {
+      final bucket = r.rating.round().clamp(1, 5);
+      dist[bucket] = (dist[bucket] ?? 0) + 1;
+    }
+    return dist;
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // Free-text comments are admin-only. Regular users see stars + author only.
-    final isAdmin = ref.watch(authProvider).isAdmin;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
-        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
+  Widget build(BuildContext context) {
+    final reviewsAsync = ref.watch(
+      therapistReviewsProvider(widget.therapist.id),
+    );
+    final isDark = widget.isDark;
+    final isAr = widget.isAr;
+
+    return reviewsAsync.when(
+      loading: () => const Padding(
+        padding: EdgeInsets.symmetric(vertical: 16),
+        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? AppColors.primary.withValues(alpha: 0.2)
-                      : AppColors.softBlue,
-                  shape: BoxShape.circle,
+      error: (_, __) => const SizedBox.shrink(),
+      data: (reviews) {
+        final totalCount = reviews.length > widget.therapist.reviewCount
+            ? reviews.length
+            : widget.therapist.reviewCount;
+        final hasEnough = totalCount >= kMinReviewsForPublicRating;
+        final avgRating = reviews.isNotEmpty
+            ? reviews.fold<double>(0, (s, r) => s + r.rating) / reviews.length
+            : widget.therapist.rating;
+        final dist = _computeDistribution(reviews);
+        final distTotal = dist.values.fold<int>(0, (a, b) => a + b);
+        final visibleReviews = _showAll ? reviews : reviews.take(3).toList();
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                _SectionTitle(
+                  title: isAr ? 'التقييمات الموثّقة' : widget.strings.reviews,
+                  isDark: isDark,
                 ),
-                child: Center(
-                  child: Text(
-                    review.authorName.isNotEmpty
-                        ? review.authorName[0].toUpperCase()
-                        : '?',
-                    style: AppTypography.labelMedium.copyWith(
-                      color: AppColors.primary,
-                      fontWeight: FontWeight.w700,
+                const Spacer(),
+                if (reviews.length > 3)
+                  TextButton(
+                    onPressed: () => setState(() => _showAll = !_showAll),
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      _showAll
+                          ? (isAr ? 'عرض أقل' : 'Show less')
+                          : '${widget.strings.seeAllReviews} (${reviews.length})',
+                      style: AppTypography.labelSmall.copyWith(
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      review.authorName,
-                      style: AppTypography.labelMedium.copyWith(
-                        color: isDark ? Colors.white : AppColors.textPrimary,
-                      ),
-                    ),
-                    Text(
-                      _formatDate(review.createdAt),
-                      style: AppTypography.caption.copyWith(
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Row(
-                children: List.generate(5, (index) {
-                  return Icon(
-                    index < review.rating
-                        ? Icons.star_rounded
-                        : Icons.star_outline_rounded,
-                    size: 16,
-                    color: AppColors.moodHappy,
-                  );
-                }),
-              ),
-            ],
-          ),
-          if (isAdmin && review.comment.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text(
-              review.comment,
-              style: AppTypography.bodySmall.copyWith(
-                color: isDark ? AppColors.textMuted : AppColors.textSecondary,
-                height: 1.5,
-              ),
+              ],
             ),
+            const SizedBox(height: 12),
+
+            // Card B Rating Summary Box (5-star breakdown when >= 5 reviews,
+            // or warm "New on Sanad" badge when < 5 reviews)
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.surfaceDark : Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: isDark
+                      ? AppColors.borderDark
+                      : const Color(0xFFE2E8F0),
+                ),
+              ),
+              child: hasEnough
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Column(
+                          children: [
+                            Text(
+                              avgRating.toStringAsFixed(1),
+                              style: AppTypography.headingLarge.copyWith(
+                                fontSize: 34,
+                                fontWeight: FontWeight.w800,
+                                color: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF0F172A),
+                              ),
+                            ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: List.generate(5, (i) {
+                                return Icon(
+                                  i < avgRating.round()
+                                      ? Icons.star_rounded
+                                      : Icons.star_outline_rounded,
+                                  size: 15,
+                                  color: const Color(0xFFF59E0B),
+                                );
+                              }),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              isAr
+                                  ? '$totalCount تقييم موثّق'
+                                  : '$totalCount verified',
+                              style: AppTypography.caption.copyWith(
+                                color: AppColors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(width: 18),
+                        Expanded(
+                          child: Column(
+                            children: [5, 4, 3, 2, 1].map((star) {
+                              final count = dist[star] ?? 0;
+                              final frac = distTotal > 0
+                                  ? count / distTotal
+                                  : 0.0;
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 2.5,
+                                ),
+                                child: Row(
+                                  children: [
+                                    SizedBox(
+                                      width: 14,
+                                      child: Text(
+                                        '$star',
+                                        style: AppTypography.caption.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: isDark
+                                              ? Colors.white70
+                                              : const Color(0xFF475569),
+                                        ),
+                                      ),
+                                    ),
+                                    const Icon(
+                                      Icons.star_rounded,
+                                      size: 12,
+                                      color: Color(0xFFF59E0B),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                        child: LinearProgressIndicator(
+                                          value: frac,
+                                          minHeight: 7,
+                                          backgroundColor: isDark
+                                              ? Colors.white12
+                                              : const Color(0xFFE2E8F0),
+                                          valueColor:
+                                              const AlwaysStoppedAnimation(
+                                                Color(0xFFF59E0B),
+                                              ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    SizedBox(
+                                      width: 24,
+                                      child: Text(
+                                        '$count',
+                                        textAlign: TextAlign.end,
+                                        style: AppTypography.caption.copyWith(
+                                          color: AppColors.textMuted,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: const Color(
+                              0xFF0EA5A4,
+                            ).withValues(alpha: 0.14),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.auto_awesome_rounded,
+                            color: Color(0xFF0EA5A4),
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                isAr
+                                    ? (isAppleCoachingBuild
+                                          ? 'جديد في سند'
+                                          : 'جديد في سند ثيرابي')
+                                    : 'New on Sanad',
+                                style: AppTypography.labelLarge.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  color: isDark
+                                      ? Colors.white
+                                      : const Color(0xFF0F172A),
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                isAr
+                                    ? 'يظهر متوسط النجوم تلقائياً بعد اكتمال 5 تقييمات من جلسات حقيقية موثّقة لضمان العدالة والشفافية.'
+                                    : 'The star average appears automatically once 5 verified completed sessions are rated.',
+                                style: AppTypography.caption.copyWith(
+                                  color: isDark
+                                      ? Colors.white70
+                                      : const Color(0xFF64748B),
+                                  height: 1.4,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+
+            if (visibleReviews.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              ...visibleReviews.map((review) => ReviewCard(review: review)),
+            ],
           ],
-        ],
-      ),
+        );
+      },
     );
   }
 }

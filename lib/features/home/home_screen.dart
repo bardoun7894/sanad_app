@@ -40,7 +40,9 @@ import 'widgets/home_content_cards.dart';
 import 'widgets/home_content_rails.dart';
 import 'widgets/home_prompts.dart';
 import '../reels/widgets/home_reels_strip.dart';
-import 'widgets/session_card.dart';
+import '../musaid_sanad/providers/musaid_provider.dart';
+import '../musaid_sanad/widgets/musaid_home_card.dart';
+import '../musaid_sanad/widgets/musaid_post_mood_card.dart';
 import 'widgets/promo_carousel.dart';
 import '../subscription/services/subscription_nudge_service.dart';
 import '../subscription/providers/nudge_recommendation_provider.dart';
@@ -231,6 +233,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             // Update streak
             await ref.read(streakProvider.notifier).recordMoodLog();
 
+            // Show dismissible Musaid Sanad post-mood card at most once per day per mood
+            final musaidService = ref.read(musaidServiceProvider);
+            final canShowPostMood = await musaidService.shouldShowPostMoodCard(
+              selectedMood.name,
+            );
+            if (canShowPostMood) {
+              await musaidService.markPostMoodCardShown(selectedMood.name);
+              ref.read(musaidPostMoodPromptProvider.notifier).state =
+                  selectedMood;
+            }
+
             // Success feedback is handled inside the sheet animation
           },
         ),
@@ -347,16 +360,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 onViewHistory: () => context.push(AppRoutes.moodTracker),
               ),
 
-              const SizedBox(height: AppTheme.spacing2xl),
+              // Post-mood dismissible follow-up card (at most once/day/mood)
+              const MusaidPostMoodCard(),
 
-              // Primary specialist booking card
-              HomeBookTherapistCard(
-                title: s.bookSpecialistTitle,
-                subtitle: s.bookSpecialistSubtitle,
-                buttonText: s.bookSession,
-                isDark: isDark,
-                onTap: () => context.push(AppRoutes.therapists),
-              ),
+              const SizedBox(height: AppTheme.spacingXl),
+
+              // Musaid Sanad Stage 1 Card (directly below MoodSelector, no mascot on Home)
+              const MusaidSanadHomeCard(),
 
               const SizedBox(height: AppTheme.spacing2xl),
 
@@ -439,31 +449,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
               const SizedBox(height: AppTheme.spacing2xl),
 
-              // Upcoming Session Card (from Firestore)
-              ref
-                  .watch(nextUpcomingSessionProvider)
-                  .when(
-                    data: (session) => session != null
-                        ? SessionCard(
-                            title: s.upcomingSession,
-                            dateTime: session.formattedDateTimeAr,
-                            therapistName: session.therapistName,
-                            sessionType: session.sessionType,
-                            onTap: () => context.push(AppRoutes.bookings),
-                          )
-                        : SessionCard(
-                            title: s.upcomingSession,
-                            dateTime: s.noUpcomingSessions,
-                            isEmpty: true,
-                            onTap: () => context.push(AppRoutes.therapists),
-                          ),
-                    loading: () => const SessionCard(
-                      title: '',
-                      dateTime: '',
-                      isLoading: true,
-                    ),
-                    error: (error, stackTrace) => const SizedBox.shrink(),
-                  ),
+              // Specialist booking card (moved here to replace Upcoming Sessions card per Spec 013)
+              HomeBookTherapistCard(
+                title: s.bookSpecialistTitle,
+                subtitle: s.bookSpecialistSubtitle,
+                buttonText: s.bookSession,
+                isDark: isDark,
+                onTap: () => context.push(AppRoutes.therapists),
+              ),
 
               const SizedBox(height: AppTheme.spacing2xl),
 

@@ -617,23 +617,49 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
-    // Reviews - Public summary (rating, author, timestamp).
-    // Free-text comments live in a private subcollection that only
-    // admins can read — see /private/{document} below.
+    // Reviews (Spec 014) — Verified post-session ratings & public reviews.
+    // - Created ONLY once per completed booking (doc ID == bookingId).
+    // - No self-rating (user_id != therapist_id).
+    // - Star ratings are immutable and NEVER deletable (`allow delete: if false`).
+    // - Admins may ONLY hide/restore offensive comments (`comment_hidden`, `hidden_reason`, ...).
+    // - Therapists may ONLY add a public reply (`therapist_reply`, `therapist_replied_at`).
     match /reviews/{reviewId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated();
-      allow update: if isAdmin() || (isAuthenticated() && request.auth.uid == resource.data.user_id);
-      allow delete: if isAdmin();
+      allow read: if true;
 
-      // Free-text comment, admin-eyes-only.
+      allow create: if isAuthenticated() &&
+        request.resource.data.user_id == request.auth.uid &&
+        request.resource.data.booking_id == reviewId &&
+        request.resource.data.user_id != request.resource.data.therapist_id &&
+        request.resource.data.rating is number &&
+        request.resource.data.rating >= 1 &&
+        request.resource.data.rating <= 5 &&
+        exists(/databases/$(database)/documents/bookings/$(reviewId)) &&
+        get(/databases/$(database)/documents/bookings/$(reviewId)).data.client_id == request.auth.uid &&
+        get(/databases/$(database)/documents/bookings/$(reviewId)).data.therapist_id == request.resource.data.therapist_id &&
+        get(/databases/$(database)/documents/bookings/$(reviewId)).data.status == 'completed';
+
+      allow update: if isAuthenticated() && (
+        // Admin comment-only moderation — NEVER allowed to alter `rating`
+        (isAdmin() &&
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['comment_hidden', 'hidden_reason', 'hidden_by', 'hidden_at', 'updated_at']) &&
+          request.resource.data.rating == resource.data.rating) ||
+        // Therapist public reply — NEVER allowed to alter `rating` or `comment`
+        (resource.data.therapist_id == request.auth.uid &&
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['therapist_reply', 'therapist_replied_at', 'updated_at']) &&
+          request.resource.data.rating == resource.data.rating)
+      );
+
+      // Star ratings are permanent to preserve platform trust.
+      allow delete: if false;
+
+      // Legacy private subcollection (kept read-only for admins for older reviews)
       match /private/{document} {
         allow read: if isAdmin();
-        // Allow the original review author to write their own comment
-        // (the transaction in ReviewRepository.createReview does this).
         allow create: if isAuthenticated()
           && request.resource.data.user_id == request.auth.uid;
-        allow update, delete: if isAdmin();
+        allow update, delete: if false;
       }
     }
 
@@ -768,6 +794,58 @@ service cloud.firestore {
         request.resource.data.duration_seconds >= 1 &&
         request.resource.data.duration_seconds <= 3600;
       allow read, update, delete: if isAdmin();
+    }
+
+    // ── Spec 013: Musaid Sanad («مساعد سند») Collections ──────────────────────
+    // Public config (cards, suggestions, welcome copy, quotas) — admin-managed
+    match /musaid_config/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Anonymous aggregate analytics — NEVER stores raw user text
+    match /musaid_events/{eventId} {
+      allow create: if isAuthenticated() &&
+        !request.resource.data.keys().hasAny([
+          'message', 'text', 'raw_text', 'content', 'user_input'
+        ]);
+      allow read, update, delete: if isAdmin();
+    }
+
+    // Crisis Safety Alerts — ONLY client name + user_id + timestamp + status.
+    // Explicitly blocks any raw message/text field from ever being persisted.
+    match /musaid_risk_alerts/{alertId} {
+      allow create: if isAuthenticated() &&
+        request.resource.data.status == 'new' &&
+        !request.resource.data.keys().hasAny([
+          'message', 'text', 'raw_text', 'content', 'user_input', 'prompt'
+        ]);
+      allow read, update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // Next-day zero-AI follow-up notification queue
+    match /musaid_followup_queue/{docId} {
+      allow create, update: if isAuthenticated() &&
+        request.resource.data.user_id == request.auth.uid;
+      allow read, delete: if isAdmin();
+    }
+
+    // Suggestion click counters
+    match /musaid_suggestion_stats/{suggestionId} {
+      allow read: if isAdmin();
+      allow create, update: if isAuthenticated();
+      allow delete: if isAdmin();
+    }
+
+    // Server-authoritative AI quota & monthly budget ledgers (Admin SDK only)
+    match /musaid_daily_usage/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /musaid_monthly_usage/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
     }
 
     // Default Deny

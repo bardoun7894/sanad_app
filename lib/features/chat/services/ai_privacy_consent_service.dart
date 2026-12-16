@@ -75,6 +75,16 @@ class AiPrivacyConsentService {
     return _currentUserId() == uid && _isAccepted(value);
   }
 
+  /// Checks whether [uid] has accepted the current AI privacy consent version.
+  /// Returns false on any error so non-consenting patient data is never sent.
+  Future<bool> hasConsentForUser(String uid) async {
+    try {
+      return _isAccepted(await _readConsent(uid));
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<bool> ensureConsent({
     required Future<bool?> Function() prompt,
     void Function(Object)? onError,

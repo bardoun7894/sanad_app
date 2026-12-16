@@ -9,6 +9,9 @@ import '../../../../core/utils/responsive.dart';
 import '../../../../core/widgets/glass_card.dart';
 import '../../../../core/widgets/skeuomorphic_button.dart';
 import '../../therapist_portal/models/therapist_profile.dart';
+import '../../reviews/models/review.dart';
+import '../../reviews/providers/review_provider.dart';
+import '../../reviews/repositories/review_repository.dart';
 import '../providers/admin_therapist_provider.dart';
 import '../widgets/therapist_form_dialog.dart';
 import '../../auth/providers/auth_provider.dart';
@@ -607,6 +610,15 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
               textColor,
             ),
 
+            const SizedBox(height: 28),
+
+            // ── Verified Reviews & Comment-Only Moderation (Spec 014) ──
+            _buildSection(
+              "Verified Reviews & Comment Moderation",
+              _buildReviewsModerationSection(therapist, textColor),
+              textColor,
+            ),
+
             const SizedBox(height: 48),
 
             if (widget.therapist.approvalStatus ==
@@ -917,6 +929,300 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Failed: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
+  }
+
+  Widget _buildReviewsModerationSection(
+    TherapistProfile therapist,
+    Color textColor,
+  ) {
+    final reviewsAsync = ref.watch(therapistReviewsProvider(therapist.id));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Policy banner: stars are NEVER deleted; only offensive comments can be hidden with reason
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          margin: const EdgeInsets.only(bottom: 14),
+          decoration: BoxDecoration(
+            color: AppColors.primary.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: AppColors.primary.withValues(alpha: 0.3),
+            ),
+          ),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.shield_outlined,
+                color: AppColors.primary,
+                size: 18,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  therapist.reviewCount < kMinReviewsForPublicRating
+                      ? 'New on Sanad (${therapist.reviewCount}/$kMinReviewsForPublicRating reviews — numeric rating hidden from patients). Star ratings are immutable and cannot be deleted; admins may only hide offensive comments with a logged reason.'
+                      : 'Public Rating: ★ ${therapist.rating.toStringAsFixed(1)} (${therapist.reviewCount} verified). Star ratings are immutable and cannot be deleted; admins may only hide offensive comments with a logged reason.',
+                  style: TextStyle(
+                    color: textColor.withValues(alpha: 0.85),
+                    fontSize: 12,
+                    height: 1.4,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        reviewsAsync.when(
+          loading: () => const Center(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+          error: (err, _) => Text(
+            'Could not load reviews: $err',
+            style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+          ),
+          data: (reviews) {
+            if (reviews.isEmpty) {
+              return Text(
+                'No verified session reviews yet.',
+                style: TextStyle(
+                  color: textColor.withValues(alpha: 0.6),
+                  fontStyle: FontStyle.italic,
+                ),
+              );
+            }
+
+            return Column(
+              children: reviews.map((review) {
+                return Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.04),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: review.commentHidden
+                          ? Colors.amber.withValues(alpha: 0.45)
+                          : Colors.white.withValues(alpha: 0.1),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            review.visibleAuthorLabel(isArabic: false),
+                            style: TextStyle(
+                              color: textColor,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: List.generate(
+                              5,
+                              (i) => Icon(
+                                i < review.rating
+                                    ? Icons.star_rounded
+                                    : Icons.star_outline_rounded,
+                                size: 14,
+                                color: Colors.amber,
+                              ),
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            'Booking: ${review.bookingId.length > 8 ? review.bookingId.substring(0, 8) : review.bookingId}',
+                            style: TextStyle(
+                              color: textColor.withValues(alpha: 0.5),
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (review.hasComment) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          review.comment!,
+                          style: TextStyle(
+                            color: review.commentHidden
+                                ? textColor.withValues(alpha: 0.55)
+                                : textColor.withValues(alpha: 0.9),
+                            fontSize: 12.5,
+                            decoration: review.commentHidden
+                                ? TextDecoration.lineThrough
+                                : null,
+                          ),
+                        ),
+                      ],
+                      if (review.commentHidden) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Hidden comment — Reason: ${review.hiddenReason ?? 'Not specified'}',
+                          style: const TextStyle(
+                            color: Colors.amber,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                      if (review.hasComment) ...[
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: review.commentHidden
+                              ? OutlinedButton.icon(
+                                  onPressed: () =>
+                                      _restoreReviewComment(review.id),
+                                  icon: const Icon(
+                                    Icons.visibility_outlined,
+                                    size: 15,
+                                  ),
+                                  label: const Text(
+                                    'Restore Comment',
+                                    style: TextStyle(fontSize: 11.5),
+                                  ),
+                                )
+                              : OutlinedButton.icon(
+                                  onPressed: () =>
+                                      _showHideCommentDialog(review),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: Colors.amber,
+                                    side: BorderSide(
+                                      color: Colors.amber.withValues(
+                                        alpha: 0.45,
+                                      ),
+                                    ),
+                                  ),
+                                  icon: const Icon(
+                                    Icons.visibility_off_outlined,
+                                    size: 15,
+                                  ),
+                                  label: const Text(
+                                    'Hide Offensive Comment',
+                                    style: TextStyle(fontSize: 11.5),
+                                  ),
+                                ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              }).toList(),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showHideCommentDialog(Review review) async {
+    final reasonController = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hide Offensive Comment'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'The star rating remains intact and counted. Only the comment text will be replaced with a neutral policy notice.',
+              style: TextStyle(fontSize: 12.5),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: reasonController,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Mandatory moderation reason',
+                hintText: 'e.g., Profanity / hate speech / spam',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final text = reasonController.text.trim();
+              if (text.isEmpty) return;
+              Navigator.pop(ctx, text);
+            },
+            child: const Text('Hide Comment'),
+          ),
+        ],
+      ),
+    );
+    reasonController.dispose();
+
+    if (reason == null || reason.isEmpty || !mounted) return;
+    try {
+      final adminId = ref.read(authProvider).user?.uid ?? 'admin';
+      await ref
+          .read(reviewRepositoryProvider)
+          .hideReviewComment(
+            reviewId: review.id,
+            reason: reason,
+            adminId: adminId,
+          );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Comment hidden (star rating preserved).'),
+            backgroundColor: AppColors.statusSuccess,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to hide comment: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _restoreReviewComment(String reviewId) async {
+    try {
+      final adminId = ref.read(authProvider).user?.uid ?? 'admin';
+      await ref
+          .read(reviewRepositoryProvider)
+          .restoreReviewComment(reviewId: reviewId, adminId: adminId);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Comment restored.'),
+            backgroundColor: AppColors.statusSuccess,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to restore comment: $e'),
             backgroundColor: AppColors.error,
           ),
         );

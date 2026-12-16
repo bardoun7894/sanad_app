@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../providers/admin_unread_provider.dart';
+import '../../musaid_sanad/providers/musaid_provider.dart';
 import 'admin_bento_ui.dart';
 import 'clinic_sidebar_items.dart';
 
@@ -28,6 +29,7 @@ class ClinicSidebar extends ConsumerWidget {
     final isAr = lang == AppLanguage.arabic;
     final s = S(lang);
     final unread = ref.watch(adminTotalUnreadProvider).valueOrNull ?? 0;
+    final openRiskAlerts = ref.watch(musaidOpenRiskAlertCountProvider);
 
     return Column(
       children: [
@@ -238,10 +240,11 @@ class ClinicSidebar extends ConsumerWidget {
                 compact: compact,
               ),
               SidebarNavItem(
-                icon: Icons.smart_display_rounded,
-                label: isAr ? 'سند ريلز' : 'Sanad Reels',
-                route: '/admin/cms/reels',
+                icon: Icons.assistant_navigation,
+                label: isAr ? 'مساعد سند' : 'Musaid Sanad',
+                route: '/admin/musaid-sanad',
                 compact: compact,
+                badgeLabel: unreadBadgeLabel(openRiskAlerts),
               ),
               SidebarNavItem(
                 icon: Icons.format_quote_rounded,

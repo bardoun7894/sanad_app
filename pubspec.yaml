@@ -129,5 +129,6 @@ flutter:
     - assets/icons/more/
     - assets/icons/soft_glass/
     - assets/audio/
+    - assets/mascot/
     - assets/payment_profiles/
     - assets/fonts/report/

@@ -6,8 +6,10 @@ import 'package:flutter/foundation.dart';
 /// Handles AI chat functionality for mental health support.
 class GeminiService {
   static const String _model = 'gemini-4-hydrogen';
+  static const String _fallbackModel = 'gemini-3.8-flash';
 
   final GenerativeModel _modelClient;
+  final GenerativeModel _fallbackModelClient;
   final AiPrivacyConsentService _consentService;
 
   GeminiService({
@@ -16,6 +18,14 @@ class GeminiService {
   }) : _consentService = consentService ?? AiPrivacyConsentService(),
        _modelClient = GenerativeModel(
          model: _model,
+         apiKey: apiKey,
+         generationConfig: GenerationConfig(
+           temperature: 0.7,
+           maxOutputTokens: 1200,
+         ),
+       ),
+       _fallbackModelClient = GenerativeModel(
+         model: _fallbackModel,
          apiKey: apiKey,
          generationConfig: GenerationConfig(
            temperature: 0.7,
@@ -248,15 +258,30 @@ IMPORTANT GUIDELINES:
         }
       }
 
-      final chatSession = _modelClient.startChat(history: geminiHistory);
-
       // Prepend system/context prompt to the user's message
       final promptWithContext =
           '$contextPrompt\n\nUser: ${currentMessage.content}';
 
-      final response = await chatSession.sendMessage(
-        Content.text(promptWithContext),
-      );
+      GenerateContentResponse response;
+      var usedModel = _model;
+      try {
+        final chatSession = _modelClient.startChat(history: geminiHistory);
+        response = await chatSession.sendMessage(
+          Content.text(promptWithContext),
+        );
+      } catch (primaryErr) {
+        if (isAiBillingExhaustedError(primaryErr)) rethrow;
+        debugPrint(
+          'Gemini primary model ($_model) failed ($primaryErr); falling back to $_fallbackModel',
+        );
+        usedModel = _fallbackModel;
+        final fallbackSession = _fallbackModelClient.startChat(
+          history: geminiHistory,
+        );
+        response = await fallbackSession.sendMessage(
+          Content.text(promptWithContext),
+        );
+      }
 
       final responseText = response.text;
 
@@ -267,7 +292,7 @@ IMPORTANT GUIDELINES:
       return GeminiResponse(
         content: responseText,
         tokensUsed: 0,
-        model: _model,
+        model: usedModel,
       );
     } catch (e) {
       debugPrint('Gemini Error: $e');

@@ -119,8 +119,11 @@ class TherapistPortraitFrame extends StatelessWidget {
   }
 }
 
-/// Shared warm amber rating pill for therapist directory cards.
-class TherapistRatingPill extends StatelessWidget {
+/// Shared rating pill obeying Spec 014 5-review minimum rule:
+/// - When `reviewCount >= 5`: shows ★ 4.9 (28)
+/// - When `reviewCount < 5`: hides numeric average and shows «جديد في سند ثيرابي» / «New on Sanad»
+///   (or «جديد في سند» on iOS coaching build).
+class TherapistRatingPill extends ConsumerWidget {
   final Therapist therapist;
   final bool isDark;
 
@@ -131,8 +134,51 @@ class TherapistRatingPill extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
+
+    if (!therapist.hasEnoughReviewsForRating) {
+      final newLabel = isAr
+          ? (isAppleCoachingBuild ? 'جديد في سند' : 'جديد في سند ثيرابي')
+          : 'New on Sanad';
+      return Container(
+        key: const ValueKey('therapist_new_badge'),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+        decoration: BoxDecoration(
+          color: isDark
+              ? const Color(0xFF0EA5A4).withValues(alpha: 0.18)
+              : const Color(0xFFE6F7F6),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: const Color(0xFF0EA5A4).withValues(alpha: 0.35),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.auto_awesome_rounded,
+              size: 11.5,
+              color: Color(0xFF0EA5A4),
+            ),
+            const SizedBox(width: 3),
+            Text(
+              newLabel,
+              style: AppTypography.labelSmall.copyWith(
+                fontWeight: FontWeight.w700,
+                fontSize: 10.5,
+                color: isDark
+                    ? const Color(0xFF5EEAD4)
+                    : const Color(0xFF0F766E),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Container(
+      key: const ValueKey('therapist_numeric_rating_pill'),
       padding: const EdgeInsets.symmetric(horizontal: 7.5, vertical: 3),
       decoration: BoxDecoration(
         color: isDark
@@ -156,18 +202,16 @@ class TherapistRatingPill extends StatelessWidget {
               color: isDark ? const Color(0xFFFDE68A) : const Color(0xFF92400E),
             ),
           ),
-          if (therapist.reviewCount > 0 && therapist.reviews.isNotEmpty) ...[
-            const SizedBox(width: 2),
-            Text(
-              '(${therapist.reviewCount})',
-              style: AppTypography.labelSmall.copyWith(
-                fontSize: 10,
-                color: isDark
-                    ? Colors.white60
-                    : const Color(0xFF92400E).withValues(alpha: 0.72),
-              ),
+          const SizedBox(width: 2.5),
+          Text(
+            '(${therapist.reviewCount})',
+            style: AppTypography.labelSmall.copyWith(
+              fontSize: 10,
+              color: isDark
+                  ? Colors.white60
+                  : const Color(0xFF92400E).withValues(alpha: 0.78),
             ),
-          ],
+          ),
         ],
       ),
     );
@@ -189,6 +233,7 @@ class TherapistCardCompact extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final langCode = ref.watch(languageProvider).language.code;
+    final isAr = langCode.startsWith('ar');
 
     return SizedBox(
       width: 164,
@@ -258,19 +303,30 @@ class TherapistCardCompact extends ConsumerWidget {
                 const SizedBox(height: 9),
                 Row(
                   children: [
-                    const Icon(
-                      Icons.star_rounded,
-                      size: 14,
-                      color: Color(0xFFF59E0B),
-                    ),
-                    const SizedBox(width: 3),
-                    Text(
-                      therapist.rating.toStringAsFixed(1),
-                      style: AppTypography.caption.copyWith(
-                        color: isDark ? Colors.white : const Color(0xFF0C222D),
-                        fontWeight: FontWeight.w800,
+                    if (therapist.hasEnoughReviewsForRating) ...[
+                      const Icon(
+                        Icons.star_rounded,
+                        size: 14,
+                        color: Color(0xFFF59E0B),
                       ),
-                    ),
+                      const SizedBox(width: 3),
+                      Text(
+                        therapist.rating.toStringAsFixed(1),
+                        style: AppTypography.caption.copyWith(
+                          color: isDark
+                              ? Colors.white
+                              : const Color(0xFF0C222D),
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ] else
+                      Text(
+                        isAr ? 'جديد' : 'New',
+                        style: AppTypography.caption.copyWith(
+                          color: const Color(0xFF0EA5A4),
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
                     const Spacer(),
                     Text(
                       kBookingFlatPriceDisplay,

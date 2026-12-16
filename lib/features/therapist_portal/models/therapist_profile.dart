@@ -72,6 +72,7 @@ class TherapistProfile {
   final bool isActive;
   final double rating;
   final int reviewCount;
+  final Map<int, int> ratingDistribution;
   final DateTime createdAt;
   final DateTime? approvedAt;
   final String? approvedBy;
@@ -107,6 +108,7 @@ class TherapistProfile {
     this.isActive = false,
     this.rating = 0.0,
     this.reviewCount = 0,
+    this.ratingDistribution = const {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
     required this.createdAt,
     this.approvedAt,
     this.approvedBy,
@@ -144,6 +146,7 @@ class TherapistProfile {
     bool? isActive,
     double? rating,
     int? reviewCount,
+    Map<int, int>? ratingDistribution,
     DateTime? createdAt,
     DateTime? approvedAt,
     String? approvedBy,
@@ -179,6 +182,7 @@ class TherapistProfile {
       isActive: isActive ?? this.isActive,
       rating: rating ?? this.rating,
       reviewCount: reviewCount ?? this.reviewCount,
+      ratingDistribution: ratingDistribution ?? this.ratingDistribution,
       createdAt: createdAt ?? this.createdAt,
       approvedAt: approvedAt ?? this.approvedAt,
       approvedBy: approvedBy ?? this.approvedBy,
@@ -223,6 +227,7 @@ class TherapistProfile {
       isActive: json['is_active'] as bool? ?? false,
       rating: (json['rating'] as num?)?.toDouble() ?? 0.0,
       reviewCount: (json['review_count'] as num?)?.toInt() ?? 0,
+      ratingDistribution: _parseRatingDistribution(json['rating_distribution']),
       createdAt: _parseDateTime(json['created_at']) ?? DateTime.now(),
       approvedAt: _parseDateTime(json['approved_at']),
       approvedBy: json['approved_by'] as String?,
@@ -266,6 +271,7 @@ class TherapistProfile {
       isActive: data['is_active'] as bool? ?? false,
       rating: (data['rating'] as num?)?.toDouble() ?? 0.0,
       reviewCount: (data['review_count'] as num?)?.toInt() ?? 0,
+      ratingDistribution: _parseRatingDistribution(data['rating_distribution']),
       createdAt: _parseDateTime(data['created_at']) ?? DateTime.now(),
       approvedAt: _parseDateTime(data['approved_at']),
       approvedBy: data['approved_by'] as String?,
@@ -336,6 +342,9 @@ class TherapistProfile {
       'is_active': isActive,
       'rating': rating,
       'review_count': reviewCount,
+      'rating_distribution': {
+        for (var s = 1; s <= 5; s++) '$s': ratingDistribution[s] ?? 0,
+      },
       'created_at': Timestamp.fromDate(createdAt),
       'approved_at': approvedAt != null
           ? Timestamp.fromDate(approvedAt!)
@@ -369,6 +378,7 @@ class TherapistProfile {
       therapyTypes: therapyTypes,
       rating: rating,
       reviewCount: reviewCount,
+      ratingDistribution: ratingDistribution,
       yearsExperience: yearsExperience,
       sessionPrice: sessionPrice,
       currency: currency,
@@ -376,6 +386,19 @@ class TherapistProfile {
       qualifications: qualifications,
       isAvailableToday: isActive,
     );
+  }
+
+  static Map<int, int> _parseRatingDistribution(dynamic raw) {
+    final result = <int, int>{1: 0, 2: 0, 3: 0, 4: 0, 5: 0};
+    if (raw is Map) {
+      raw.forEach((k, v) {
+        final star = int.tryParse(k.toString());
+        if (star != null && star >= 1 && star <= 5) {
+          result[star] = (v as num?)?.toInt() ?? 0;
+        }
+      });
+    }
+    return result;
   }
 
   /// Helper to parse DateTime from Firestore
