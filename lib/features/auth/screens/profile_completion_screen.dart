@@ -557,23 +557,45 @@ class _ProfileCompletionScreenState
             const SizedBox(height: 16),
 
             // Avatar Selection Section
-            Text(
-              _minimalProfile
-                  ? 'اختر صورة شخصية (اختياري)'
-                  : 'اختر صورة شخصية (إجباري)', // TODO: Localize
-              style: AppTypography.headingSmall,
+            Builder(
+              builder: (context) {
+                final lang = ref.watch(languageProvider).language;
+                final isAr = lang == AppLanguage.arabic;
+                final isFr = lang == AppLanguage.french;
+                final avatarLabel = _minimalProfile
+                    ? (isAr
+                        ? 'اختر صورة شخصية (اختياري)'
+                        : isFr
+                        ? 'Choisissez une photo de profil (optionnel)'
+                        : 'Choose a profile photo (optional)')
+                    : (isAr
+                        ? 'اختر صورة شخصية (إجباري)'
+                        : isFr
+                        ? 'Choisissez une photo de profil (obligatoire)'
+                        : 'Choose a profile photo (required)');
+                return Text(avatarLabel, style: AppTypography.headingSmall);
+              },
             ),
             const SizedBox(height: 12),
             _buildAvatarSelection(isDark),
             if (!_minimalProfile &&
                 _selectedAvatarIndex == null &&
-                _customAvatarUrl ==
-                    null) // Show a validation message conditionally or just rely on form validation logic later
+                _customAvatarUrl == null)
               Padding(
                 padding: const EdgeInsets.only(top: 8.0),
-                child: Text(
-                  'يرجى اختيار صورة شخصية للمتابعة', // TODO: Localize
-                  style: TextStyle(color: AppColors.error, fontSize: 12),
+                child: Builder(
+                  builder: (context) {
+                    final lang = ref.watch(languageProvider).language;
+                    final msg = lang == AppLanguage.arabic
+                        ? 'يرجى اختيار صورة شخصية للمتابعة'
+                        : lang == AppLanguage.french
+                        ? 'Veuillez choisir une photo de profil pour continuer'
+                        : 'Please choose a profile photo to continue';
+                    return Text(
+                      msg,
+                      style: TextStyle(color: AppColors.error, fontSize: 12),
+                    );
+                  },
                 ),
               ),
             const SizedBox(height: 24),
@@ -584,6 +606,7 @@ class _ProfileCompletionScreenState
             const SizedBox(height: 40),
             SanadButton(
               onPressed: () {
+                final lang = ref.read(languageProvider).language;
                 final hasAvatar =
                     _selectedAvatarIndex != null || _customAvatarUrl != null;
                 // WhatsApp is mandatory: satisfied by "same as phone" OR an
@@ -600,9 +623,14 @@ class _ProfileCompletionScreenState
                   return;
                 }
                 if (!hasAvatar) {
+                  final avatarErr = lang == AppLanguage.arabic
+                      ? 'يرجى اختيار صورة شخصية'
+                      : lang == AppLanguage.french
+                      ? 'Veuillez choisir une photo de profil'
+                      : 'Please choose a profile photo';
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('يرجى اختيار صورة شخصية'), // TODO: Localize
+                      content: Text(avatarErr),
                       backgroundColor: AppColors.error,
                     ),
                   );
@@ -629,9 +657,11 @@ class _ProfileCompletionScreenState
                   return;
                 }
                 if (!hasWhatsApp) {
+                  final waLabel =
+                      lang == AppLanguage.arabic ? 'واتساب' : 'WhatsApp';
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('واتساب: ${s.fieldRequired}'), // TODO: Localize
+                      content: Text('$waLabel: ${s.fieldRequired}'),
                       backgroundColor: AppColors.error,
                     ),
                   );

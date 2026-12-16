@@ -985,43 +985,43 @@ class _PaymentsOverviewScreenState extends ConsumerState<PaymentsOverviewScreen>
           ],
         );
 
-    if (state.isLoading) {
-      return Column(
-        children: [
-          header(),
-          const Expanded(
-            child: Center(child: CircularProgressIndicator()),
+    Widget buildStatusScaffold(Widget body) {
+      return CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(child: header()),
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: body,
+            ),
           ),
         ],
+      );
+    }
+
+    if (state.isLoading) {
+      return buildStatusScaffold(
+        const Center(child: CircularProgressIndicator()),
       );
     }
 
     if (state.error != null) {
-      return Column(
-        children: [
-          header(),
-          Expanded(
-            child: _errorBox(state.error!, textColor,
-                () => ref.read(adminInvoicesProvider.notifier).refresh()),
-          ),
-        ],
+      return buildStatusScaffold(
+        _errorBox(state.error!, textColor,
+            () => ref.read(adminInvoicesProvider.notifier).refresh()),
       );
     }
 
     if (state.invoices.isEmpty) {
-      return Column(
-        children: [
-          header(),
-          Expanded(
-            child: _emptyBox(
-              Icons.receipt_long_outlined,
-              (state.clientQuery.isNotEmpty || state.therapistQuery.isNotEmpty)
-                  ? AppStrings.adminNoMatchingInvoices
-                  : AppStrings.adminNoInvoicesFound,
-              textColor,
-            ),
-          ),
-        ],
+      return buildStatusScaffold(
+        _emptyBox(
+          Icons.receipt_long_outlined,
+          (state.clientQuery.isNotEmpty || state.therapistQuery.isNotEmpty)
+              ? AppStrings.adminNoMatchingInvoices
+              : AppStrings.adminNoInvoicesFound,
+          textColor,
+        ),
       );
     }
 

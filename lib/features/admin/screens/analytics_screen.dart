@@ -1,9 +1,16 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../providers/admin_analytics_provider.dart';
+import '../utils/csv_download_web.dart'
+    if (dart.library.io) '../utils/csv_download_stub.dart';
+import '../utils/pdf_download_stub.dart'
+    if (dart.library.js_interop) '../utils/pdf_download_web.dart';
+import '../utils/report_pdf.dart';
 import '../widgets/admin_bento_ui.dart';
 import '../../../core/l10n/app_strings.dart';
 
@@ -57,7 +64,7 @@ class AnalyticsScreen extends ConsumerWidget {
                   runSpacing: 8,
                   children: [
                     _DateRangeButton(isDark: isDark),
-                    _ExportButton(isDark: isDark),
+                    _ExportButton(isDark: isDark, state: analyticsState),
                   ],
                 ),
               ],
@@ -330,20 +337,137 @@ class _DateRangeButton extends StatelessWidget {
   }
 }
 
+String _csvEscape(Object? value) {
+  final str = (value ?? '').toString();
+  if (str.contains(',') || str.contains('"') || str.contains('\n')) {
+    return '"${str.replaceAll('"', '""')}"';
+  }
+  return str;
+}
+
+/// Builds a UTF-8 CSV snapshot of current admin analytics KPIs & breakdowns.
+String buildAnalyticsCsv(AdminAnalyticsState state) {
+  final b = StringBuffer()
+    ..writeln('Section,Metric,Value')
+    ..writeln('Summary,Average Rating,${state.averageRating.toStringAsFixed(2)}')
+    ..writeln('Summary,Total Reviews,${state.totalReviews}')
+    ..writeln('Summary,Response Speed,${_csvEscape(state.responseSpeed)}')
+    ..writeln('Summary,No-Show Rate (%),${state.noShowRate.toStringAsFixed(1)}');
+
+  for (final entry in state.sessionTypeDistribution.entries) {
+    b.writeln('Session Types,${_csvEscape(entry.key)},${entry.value}');
+  }
+  for (final row in state.sessionVolume) {
+    final label = row['day'] ?? row['label'] ?? row['date'] ?? '';
+    final count = row['count'] ?? row['sessions'] ?? row['value'] ?? 0;
+    b.writeln('Session Volume,${_csvEscape(label)},$count');
+  }
+  for (final row in state.revenue) {
+    final label = row['month'] ?? row['label'] ?? row['date'] ?? '';
+    final amount = row['amount'] ?? row['revenue'] ?? row['value'] ?? 0;
+    b.writeln('Revenue,${_csvEscape(label)},$amount');
+  }
+  for (final c in state.clinicianPerformance) {
+    final name = c['name'] ?? c['therapist_name'] ?? '';
+    final sessions = c['sessions'] ?? c['completed'] ?? 0;
+    final rating = c['rating'] ?? 0;
+    b.writeln(
+      'Clinician Performance,${_csvEscape(name)},${_csvEscape("$sessions sessions / rating $rating")}',
+    );
+  }
+  return b.toString();
+}
+
+/// Builds a clean Markdown summary of admin analytics for [ReportPdf.build].
+String buildAnalyticsMarkdown(AdminAnalyticsState state) {
+  final b = StringBuffer()
+    ..writeln('# Sanad Clinic Analytics Report')
+    ..writeln('')
+    ..writeln('## Summary KPIs')
+    ..writeln('- **Average Rating**: ${state.averageRating.toStringAsFixed(2)} (${state.totalReviews} reviews)')
+    ..writeln('- **Response Speed**: ${state.responseSpeed}')
+    ..writeln('- **No-Show Rate**: ${state.noShowRate.toStringAsFixed(1)}%');
+
+  if (state.sessionTypeDistribution.isNotEmpty) {
+    b
+      ..writeln('')
+      ..writeln('## Session Type Distribution');
+    for (final entry in state.sessionTypeDistribution.entries) {
+      b.writeln('- **${entry.key}**: ${entry.value}');
+    }
+  }
+  if (state.revenue.isNotEmpty) {
+    b
+      ..writeln('')
+      ..writeln('## Monthly Revenue');
+    for (final row in state.revenue) {
+      final label = row['month'] ?? row['label'] ?? row['date'] ?? '-';
+      final amount = row['amount'] ?? row['revenue'] ?? row['value'] ?? 0;
+      b.writeln('- **$label**: $amount');
+    }
+  }
+  if (state.clinicianPerformance.isNotEmpty) {
+    b
+      ..writeln('')
+      ..writeln('## Clinician Performance');
+    for (final c in state.clinicianPerformance) {
+      final name = c['name'] ?? c['therapist_name'] ?? '-';
+      final sessions = c['sessions'] ?? c['completed'] ?? 0;
+      final rating = c['rating'] ?? '-';
+      b.writeln('- **$name**: $sessions sessions (Rating: $rating)');
+    }
+  }
+  return b.toString();
+}
+
 class _ExportButton extends StatelessWidget {
   final bool isDark;
+  final AdminAnalyticsState state;
 
-  const _ExportButton({required this.isDark});
+  const _ExportButton({required this.isDark, required this.state});
+
+  Future<void> _handleExport(BuildContext context, String format) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final now = DateTime.now();
+    final stamp =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+
+    try {
+      if (format == 'CSV') {
+        final csv = buildAnalyticsCsv(state);
+        if (kIsWeb) {
+          downloadCsvOnWeb(csv, 'sanad-analytics-$stamp.csv');
+          messenger.showSnackBar(
+            const SnackBar(content: Text('Analytics CSV downloaded.')),
+          );
+        } else {
+          await Clipboard.setData(ClipboardData(text: csv));
+          messenger.showSnackBar(
+            const SnackBar(content: Text('Analytics CSV copied to clipboard.')),
+          );
+        }
+      } else {
+        final md = buildAnalyticsMarkdown(state);
+        final bytes = await ReportPdf.build(markdown: md, locale: 'en');
+        await savePdf(bytes, 'sanad-analytics-$stamp.pdf');
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Analytics PDF exported.')),
+        );
+      }
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Export failed: $e'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return PopupMenuButton<String>(
-      onSelected: (value) {
-        // TODO: Implement export
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Exporting as $value...')));
-      },
+      onSelected: (value) => _handleExport(context, value),
       itemBuilder: (context) => [
         const PopupMenuItem(value: 'PDF', child: Text(AppStrings.exportAsPDF)),
         const PopupMenuItem(value: 'CSV', child: Text(AppStrings.exportAsCSV)),

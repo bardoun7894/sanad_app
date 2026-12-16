@@ -18,9 +18,7 @@ const _kPlayStoreMarketUrl =
 const _kPlayStoreFallbackUrl =
     'https://play.google.com/store/apps/details?id=com.sanadtherapy.app';
 
-// TODO(release): Replace id0 with the actual Apple App Store numeric ID for
-// com.sanad.sanadApp once the app is live on the App Store.
-const _kAppStoreUrl = 'https://apps.apple.com/app/id0';
+const _kAppStoreUrl = 'https://apps.apple.com/app/id6817892036';
 
 // ---------------------------------------------------------------------------
 // Screen

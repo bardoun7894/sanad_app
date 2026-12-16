@@ -38,60 +38,67 @@ class GamificationRetentionCard extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFD97706).withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.workspace_premium_rounded,
-                  size: 18,
-                  color: Color(0xFFD97706),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isAr
-                          ? 'التحديات والعملات الذهبية وجودة الاستبقاء'
-                          : 'Challenges, Gold Coins & Retention Health',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: isDark ? Colors.white : AppColors.textPrimary,
-                      ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isNarrow = constraints.maxWidth < 520;
+              final titleBlock = Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFD97706).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      isAr
-                          ? 'متابعة التحديات اليومية، رصيد المحافظ، سند ريلز، ومعدلات تفعيل الإشعارات'
-                          : 'Live monthly challenges, coin wallets, Sanad Reels, and ethical push opt-in',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark
-                            ? AppColors.adminTextSecondary
-                            : AppColors.textSecondary,
-                      ),
+                    child: const Icon(
+                      Icons.workspace_premium_rounded,
+                      size: 18,
+                      color: Color(0xFFD97706),
                     ),
-                  ],
-                ),
-              ),
-              Wrap(
-                spacing: 8,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isAr
+                              ? 'التحديات والعملات الذهبية وجودة الاستبقاء'
+                              : 'Challenges, Gold Coins & Retention Health',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: isDark ? Colors.white : AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          isAr
+                              ? 'متابعة التحديات اليومية، رصيد المحافظ، مساعد سند، ومعدلات تفعيل الإشعارات'
+                              : 'Live monthly challenges, coin wallets, Musaid Sanad, and ethical push opt-in',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isDark
+                                ? AppColors.adminTextSecondary
+                                : AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+              final actions = Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   TextButton(
                     onPressed: () => context.go('/admin/cms/challenges'),
                     child: Text(isAr ? 'التحديات' : 'Challenges'),
                   ),
                   TextButton(
-                    onPressed: () => context.go('/admin/cms/reels'),
-                    child: Text(isAr ? 'الريلز' : 'Reels'),
+                    onPressed: () => context.go('/admin/musaid-sanad'),
+                    child: Text(isAr ? 'مساعد سند' : 'Musaid'),
                   ),
                   IconButton(
                     tooltip: isAr ? 'تحديث' : 'Refresh',
@@ -100,8 +107,26 @@ class GamificationRetentionCard extends ConsumerWidget {
                         ref.invalidate(adminGamificationOverviewProvider),
                   ),
                 ],
-              ),
-            ],
+              );
+
+              if (isNarrow) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    titleBlock,
+                    const SizedBox(height: 8),
+                    actions,
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: titleBlock),
+                  const SizedBox(width: 8),
+                  actions,
+                ],
+              );
+            },
           ),
           const SizedBox(height: 18),
           overviewAsync.when(
