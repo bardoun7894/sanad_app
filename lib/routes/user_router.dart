@@ -73,6 +73,7 @@ import '../features/insights/insights_screen.dart';
 import '../features/gamification/screens/badge_cabinet_screen.dart';
 import '../features/gamification/screens/sanad_wallet_screen.dart';
 import '../features/reels/screens/reels_player_screen.dart';
+import '../features/musaid_sanad/screens/musaid_sanad_screen.dart';
 import '../features/common/screens/maintenance_screen.dart';
 import '../core/providers/system_settings_provider.dart';
 import 'app_routes.dart';
@@ -279,6 +280,19 @@ final userRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.chat,
         name: 'chat',
         builder: (context, state) => const ChatScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.musaidSanad,
+        name: 'musaidSanad',
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          return MusaidSanadScreen(
+            initialSuggestionId:
+                extra?['suggestionId'] as String? ??
+                state.uri.queryParameters['suggestion'],
+            initialText: extra?['initialText'] as String?,
+          );
+        },
       ),
       GoRoute(
         path: AppRoutes.moodTracker,

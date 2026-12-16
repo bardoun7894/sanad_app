@@ -204,6 +204,7 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
   String _buildStatsContext(
     List<RiskAlert> alerts, [
     AdminUsageInsights? insights,
+    Set<String> consentingAlertIds = const {},
   ]) {
     final statsAsync = ref.read(dashboardStatsProvider);
 
@@ -269,8 +270,11 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
           '\nتنبيهات المخاطر / Risk Alerts (${alerts.length} total):',
         );
         for (final alert in alerts.take(5)) {
+          final label = consentingAlertIds.contains(alert.patientId)
+              ? alert.patientName
+              : 'مستخدم (مجهول الهوية لعدم تفعيل موافقة AI)';
           buffer.writeln(
-            '  - ${alert.patientName}: ${alert.level.name} risk (mood declining ${alert.daysCount} days)',
+            '  - $label: ${alert.level.name} risk (mood declining ${alert.daysCount} days)',
           );
         }
       } else {
@@ -327,7 +331,17 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
     if (!mounted || _adminId != adminId) return;
     if (!await ensureAiPrivacyConsent(context, ref)) return;
     if (!mounted || _adminId != adminId) return;
-    final alerts = ref.read(riskAlertsProvider).valueOrNull ?? <RiskAlert>[];
+    var alerts = ref.read(riskAlertsProvider).valueOrNull ?? <RiskAlert>[];
+    if (alerts.isEmpty && ref.read(riskAlertsProvider).isLoading) {
+      try {
+        alerts = await ref
+            .read(riskAlertsProvider.future)
+            .timeout(const Duration(seconds: 3));
+      } catch (e) {
+        debugPrint('Admin AI: risk alerts unavailable: $e');
+      }
+    }
+    if (!mounted || _adminId != adminId) return;
     AdminUsageInsights? insights;
     try {
       insights = await ref.read(adminUsageInsightsProvider.future);
@@ -336,26 +350,53 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
       debugPrint('Admin AI: usage insights unavailable: $e');
     }
     if (!mounted || _adminId != adminId) return;
-    // Legacy history has no reliable patient provenance, so remains visible
-    // locally but is excluded from new AI transfers.
-    final transferableHistory = _messages
-        .where((message) => message.subjectUserIds != null)
-        .toList();
-    final subjectUserIds = {
+    final consentService = ref.read(aiPrivacyConsentServiceProvider);
+    final candidateSubjectIds = <String>{
       for (final alert in alerts.take(5)) alert.patientId,
       ...?insights?.consentingTopUserIds,
+      for (final message in _messages)
+        if (message.subjectUserIds != null) ...message.subjectUserIds!,
+    };
+    final consentedSubjectIds = <String>{};
+    for (final uid in candidateSubjectIds) {
+      if (await consentService.hasConsentForUser(uid)) {
+        consentedSubjectIds.add(uid);
+      }
+    }
+    if (!mounted || _adminId != adminId) return;
+
+    final consentingAlertIds = {
+      for (final alert in alerts.take(5))
+        if (consentedSubjectIds.contains(alert.patientId)) alert.patientId,
+    };
+
+    // Exclude legacy messages without provenance and any message whose subject
+    // users no longer have active AI privacy consent.
+    final transferableHistory = _messages
+        .where(
+          (message) =>
+              message.subjectUserIds != null &&
+              message.subjectUserIds!.every(consentedSubjectIds.contains),
+        )
+        .toList();
+    final subjectUserIds = {
+      ...consentingAlertIds,
+      if (insights != null)
+        ...insights.consentingTopUserIds.where(consentedSubjectIds.contains),
       for (final message in transferableHistory) ...message.subjectUserIds!,
     };
 
     try {
-      await ref
-          .read(aiPrivacyConsentServiceProvider)
-          .requireConsent(userId: adminId, subjectUserIds: subjectUserIds);
+      await consentService.requireConsent(
+        userId: adminId,
+        subjectUserIds: subjectUserIds,
+      );
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         _addBotMessage(
           S(ref.read(languageProvider).language).aiConsentRequired,
         );
+      }
       return;
     }
     if (!mounted || _adminId != adminId) return;
@@ -388,7 +429,7 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
         userId: adminId,
         subjectUserIds: subjectUserIds,
         messages: geminiHistory,
-        systemPrompt: _buildStatsContext(alerts, insights),
+        systemPrompt: _buildStatsContext(alerts, insights, consentingAlertIds),
       );
 
       if (!mounted || _adminId != adminId) return;

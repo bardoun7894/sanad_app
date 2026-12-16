@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:sanad_app/core/theme/soft_glass_tokens.dart';
 import 'package:sanad_app/features/reels/controllers/reel_player_pool.dart';
 import 'package:sanad_app/features/reels/models/reel_item.dart';
@@ -307,5 +310,188 @@ void main() {
         expect(find.text('Watch on YouTube'), findsNothing);
       },
     );
+
+    test('parseYouTubeDataApiJson parses playlistItems and skips private/deleted', () {
+      final body = jsonEncode({
+        'items': [
+          {
+            'snippet': {
+              'title': 'مراحل الزواج الخمسة',
+              'description': 'وصف قصير للريل',
+              'publishedAt': '2026-12-14T21:58:55Z',
+              'resourceId': {'videoId': 'dKxNk3GPG2U'},
+              'thumbnails': {
+                'high': {'url': 'https://i.ytimg.com/vi/dKxNk3GPG2U/hqdefault.jpg'},
+              },
+            },
+          },
+          {
+            'snippet': {
+              'title': 'Private video',
+              'description': '',
+              'publishedAt': '2026-12-14T20:00:00Z',
+              'resourceId': {'videoId': 'PRIVATE0001'},
+            },
+          },
+          {
+            'snippet': {
+              'title': 'Deleted video',
+              'description': '',
+              'publishedAt': '2026-12-14T19:00:00Z',
+              'resourceId': {'videoId': 'DELETED0001'},
+            },
+          },
+          {
+            'snippet': {
+              'title': 'Duplicate entry',
+              'description': 'ignored',
+              'publishedAt': '2026-12-14T18:00:00Z',
+              'resourceId': {'videoId': 'dKxNk3GPG2U'},
+            },
+          },
+        ],
+      });
+
+      final parsed = YouTubeShortsFeedService.parseYouTubeDataApiJson(body);
+      expect(parsed, hasLength(1));
+      expect(parsed.first.id, 'yt_dKxNk3GPG2U');
+      expect(parsed.first.title, 'مراحل الزواج الخمسة');
+      expect(parsed.first.caption, 'وصف قصير للريل');
+      expect(parsed.first.videoUrl, 'https://www.youtube.com/shorts/dKxNk3GPG2U');
+      expect(parsed.first.createdAt, DateTime.utc(2026, 12, 14, 21, 58, 55));
+    });
+
+    test('parseChannelShortsHtml extracts ytInitialData shorts in newest-first order', () {
+      const html = '''
+      <html><head></head><body><script>var ytInitialData = {
+        "contents": {
+          "items": [
+            {
+              "shortsLockupViewModel": {
+                "onTap": {"innertubeCommand": {"reelWatchEndpoint": {"videoId": "dKxNk3GPG2U"}}},
+                "overlayMetadata": {"primaryText": {"content": "مراحل الزواج الخمسة"}},
+                "thumbnail": {"sources": [{"url": "https://i.ytimg.com/vi/dKxNk3GPG2U/oar2.jpg"}]}
+              }
+            },
+            {
+              "shortsLockupViewModel": {
+                "onTap": {"innertubeCommand": {"reelWatchEndpoint": {"videoId": "HWYsmPm2Ne4"}}},
+                "overlayMetadata": {"primaryText": {"content": "علامات تحذيرية"}}
+              }
+            }
+          ]
+        }
+      };</script></body></html>
+      ''';
+
+      final refTime = DateTime.utc(2026, 12, 15, 6, 0);
+      final parsed = YouTubeShortsFeedService.parseChannelShortsHtml(
+        html,
+        referenceTime: refTime,
+      );
+      expect(parsed, hasLength(2));
+      expect(parsed[0].id, 'yt_dKxNk3GPG2U');
+      expect(parsed[0].title, 'مراحل الزواج الخمسة');
+      expect(parsed[0].thumbnailUrl, 'https://i.ytimg.com/vi/dKxNk3GPG2U/oar2.jpg');
+      expect(parsed[1].id, 'yt_HWYsmPm2Ne4');
+      expect(parsed[1].thumbnailUrl, 'https://img.youtube.com/vi/HWYsmPm2Ne4/hqdefault.jpg');
+      expect(parsed[0].createdAt.isAfter(parsed[1].createdAt), isTrue);
+    });
+
+    test('fetchShorts uses Data API v3 first when apiKey is present', () async {
+      final requestedHosts = <String>[];
+      final client = MockClient((request) async {
+        requestedHosts.add(request.url.host);
+        if (request.url.host == 'www.googleapis.com') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'snippet': {
+                    'title': 'API Short',
+                    'description': 'From Data API v3',
+                    'publishedAt': '2026-12-14T21:58:55Z',
+                    'resourceId': {'videoId': 'dKxNk3GPG2U'},
+                  },
+                },
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        return http.Response('unexpected', 503);
+      });
+
+      final service = YouTubeShortsFeedService(
+        client: client,
+        apiKey: 'test-api-key', // secret-scan:allow
+      );
+      final reels = await service.fetchShorts();
+      expect(reels, hasLength(1));
+      expect(reels.first.id, 'yt_dKxNk3GPG2U');
+      expect(requestedHosts, ['www.googleapis.com']);
+    });
+
+    test('fetchShorts falls back to Channel /shorts HTML when API fails and Atom RSS returns 503', () async {
+      final requestedPaths = <String>[];
+      final client = MockClient((request) async {
+        requestedPaths.add(request.url.path);
+        if (request.url.host == 'www.googleapis.com') {
+          return http.Response('{"error":{"code":403}}', 403);
+        }
+        if (request.url.path == '/feeds/videos.xml') {
+          return http.Response('Error 503 (Server Error)', 503);
+        }
+        if (request.url.path.endsWith('/shorts')) {
+          return http.Response(
+            '<script>var ytInitialData = {"a":{"shortsLockupViewModel":{"onTap":{"innertubeCommand":{"reelWatchEndpoint":{"videoId":"HWYsmPm2Ne4"}}},"overlayMetadata":{"primaryText":{"content":"Short From HTML Fallback"}}}}};</script>',
+            200,
+            headers: {'content-type': 'text/html; charset=utf-8'},
+          );
+        }
+        return http.Response('', 404);
+      });
+
+      final service = YouTubeShortsFeedService(
+        client: client,
+        apiKey: 'quota-exceeded-key', // secret-scan:allow
+      );
+      final reels = await service.fetchShorts();
+      expect(reels, hasLength(1));
+      expect(reels.first.id, 'yt_HWYsmPm2Ne4');
+      expect(reels.first.title, 'Short From HTML Fallback');
+      expect(requestedPaths, [
+        '/youtube/v3/playlistItems',
+        '/feeds/videos.xml',
+        '/channel/UCWS5K6VFx3YrGBqhoVmMRSQ/shorts',
+      ]);
+    });
+
+    test('fetchShorts does not cache empty results when all tiers fail', () async {
+      var attempt = 0;
+      final client = MockClient((request) async {
+        if (attempt == 0) {
+          return http.Response('Error 503', 503);
+        }
+        if (request.url.path == '/feeds/videos.xml') {
+          return http.Response(
+            sampleAtomXml,
+            200,
+            headers: {'content-type': 'application/atom+xml; charset=utf-8'},
+          );
+        }
+        return http.Response('Error 503', 503);
+      });
+
+      final service = YouTubeShortsFeedService(client: client, apiKey: '');
+      final first = await service.fetchShorts();
+      expect(first, isEmpty);
+
+      attempt = 1;
+      final second = await service.fetchShorts();
+      expect(second, hasLength(1));
+      expect(second.first.id, 'yt_RKl28WPX3Cs');
+    });
   });
 }

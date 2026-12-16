@@ -119,6 +119,8 @@ import '../features/admin/screens/clinic_report_viewer_screen.dart';
 import '../features/admin/screens/ai_analytics_screen.dart';
 import '../features/admin/screens/user_journey_screen.dart';
 import '../features/admin/screens/mood_feed_screen.dart';
+import '../features/musaid_sanad/screens/musaid_sanad_screen.dart';
+import '../features/admin/screens/musaid_sanad_admin_screen.dart';
 import '../features/common/screens/maintenance_screen.dart';
 import '../features/common/screens/force_update_screen.dart';
 import '../core/providers/system_settings_provider.dart';
@@ -397,6 +399,19 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.chat,
         name: 'chat',
         builder: (context, state) => const ChatScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.musaidSanad,
+        name: 'musaidSanad',
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          return MusaidSanadScreen(
+            initialSuggestionId:
+                extra?['suggestionId'] as String? ??
+                state.uri.queryParameters['suggestion'],
+            initialText: extra?['initialText'] as String?,
+          );
+        },
       ),
       GoRoute(
         path: AppRoutes.moodTracker,
@@ -808,6 +823,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.adminCrisisAlerts,
             name: 'adminCrisisAlerts',
             builder: (context, state) => const CrisisAlertsScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.adminMusaidSanad,
+            name: 'adminMusaidSanad',
+            builder: (context, state) => const MusaidSanadAdminScreen(),
           ),
           GoRoute(
             path: AppRoutes.adminSignupHealth,

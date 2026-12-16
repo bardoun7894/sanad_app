@@ -84,29 +84,49 @@ class TherapistCard extends ConsumerWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
                                 Expanded(
-                                  child: Text(
-                                    therapist.localizedName(langCode),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTypography.headingSmall.copyWith(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w800,
-                                      color: isDark
-                                          ? Colors.white
-                                          : const Color(0xFF0C222D),
-                                    ),
+                                  child: Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          therapist.localizedName(langCode),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTypography.headingSmall
+                                              .copyWith(
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.w800,
+                                                color: isDark
+                                                    ? Colors.white
+                                                    : const Color(0xFF0C222D),
+                                              ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Tooltip(
+                                        message: langCode.startsWith('ar')
+                                            ? (isAppleCoachingBuild
+                                                  ? 'مرشد معتمد'
+                                                  : 'معالج مرخّص')
+                                            : (isAppleCoachingBuild
+                                                  ? 'Certified coach'
+                                                  : 'Licensed specialist'),
+                                        child: const Icon(
+                                          Icons.verified_rounded,
+                                          size: 15,
+                                          color: Color(0xFF0EA5A4),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                if (therapist.rating > 0) ...[
-                                  const SizedBox(width: 8),
-                                  TherapistRatingPill(
-                                    therapist: therapist,
-                                    isDark: isDark,
-                                  ),
-                                ],
+                                const SizedBox(width: 8),
+                                TherapistRatingPill(
+                                  therapist: therapist,
+                                  isDark: isDark,
+                                ),
                               ],
                             ),
                             if (!isAppleCoachingBuild) ...[
@@ -136,7 +156,7 @@ class TherapistCard extends ConsumerWidget {
                                 const SizedBox(width: 4),
                                 Flexible(
                                   child: Text(
-                                    '${therapist.yearsExperience} ${s.years}',
+                                    '${therapist.yearsExperience} ${s.years}${therapist.languages.isNotEmpty ? ' · ${therapist.languages.take(2).join(' / ')}' : ''}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: AppTypography.caption.copyWith(

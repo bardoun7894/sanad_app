@@ -3876,4 +3876,46 @@ exports.onCommunityReactionWritten =
 exports.onOfficialSanadPostCreated =
   communityNotificationHandlers.onOfficialSanadPostCreated;
 
+// ============================================================================
+// Spec 010 — Sanad Reels: Scheduled YouTube Shorts -> Firestore `reels` Sync
+// ============================================================================
+const {
+  createYouTubeShortsSyncHandlers,
+} = require('./lib/youtubeShortsSync');
+const youtubeShortsSyncHandlers = createYouTubeShortsSyncHandlers({
+  db,
+  admin,
+  functions,
+});
+exports.syncYouTubeShortsToReels =
+  youtubeShortsSyncHandlers.syncYouTubeShortsToReels;
+
+// ============================================================================
+// Spec 013 — Musaid Sanad («مساعد سند») Zero-Waste Classifier, Coin & Alerts
+// ============================================================================
+const { createMusaidSanadHandlers } = require('./lib/musaidSanad');
+const musaidSanadHandlers = createMusaidSanadHandlers({
+  db,
+  admin,
+  functions,
+  GoogleGenerativeAI,
+  sendNotificationToUser,
+});
+exports.classifyMusaidInput = musaidSanadHandlers.classifyMusaidInput;
+exports.awardMusaidFirstUseCoin = musaidSanadHandlers.awardMusaidFirstUseCoin;
+exports.onMusaidRiskAlertCreated = musaidSanadHandlers.onMusaidRiskAlertCreated;
+exports.sendMusaidNextDayFollowUps =
+  musaidSanadHandlers.sendMusaidNextDayFollowUps;
+
+// ============================================================================
+// Spec 014 — Therapist Ratings & Verified Reviews Authoritative Aggregation
+// ============================================================================
+const { createTherapistReviewHandlers } = require('./lib/therapistReviews');
+const therapistReviewHandlers = createTherapistReviewHandlers({
+  db,
+  admin,
+  functions,
+});
+exports.recomputeTherapistRatings =
+  therapistReviewHandlers.recomputeTherapistRatings;
 

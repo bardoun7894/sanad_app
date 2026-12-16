@@ -1,12 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../../core/l10n/language_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../models/review.dart';
 import 'rating_stars.dart';
 
-/// Card displaying a single review
+/// Card displaying a single verified post-session review (Spec 014):
+/// - Displays first name only OR «اسم مخفي» / "Anonymous" based on user choice.
+/// - Displays verified session badge & star rating (stars are never hidden).
+/// - Displays public comment unless admin hid it for policy violation
+///   (shows neutral placeholder to users, full text + reason to admins).
+/// - Displays optional therapist public reply when present.
 class ReviewCard extends ConsumerWidget {
   final Review review;
   final String? userName;
@@ -28,86 +34,126 @@ class ReviewCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final dateFormat = DateFormat.yMMMd();
-    // Free-text comments are admin-only.
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
     final isAdmin = ref.watch(authProvider).isAdmin;
+    DateFormat dateFormat;
+    try {
+      dateFormat = DateFormat.yMMMd(isAr ? 'ar' : 'en');
+    } catch (_) {
+      dateFormat = DateFormat.yMMMd();
+    }
+
+    final authorLabel = userName != null && !review.isAnonymous
+        ? (Review.extractFirstName(userName) ??
+              review.visibleAuthorLabel(isArabic: isAr))
+        : review.visibleAuthorLabel(isArabic: isAr);
 
     return Card(
-      margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-      elevation: 1,
+      margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 0),
+      elevation: 0,
+      color: isDark ? const Color(0xFF172630) : Colors.white,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         side: BorderSide(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
+          color: isDark ? const Color(0xFF28434A) : const Color(0xFFE2E8F0),
           width: 1,
         ),
       ),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Header row: avatar, name, date
+              // Header row: avatar, author name (first name or hidden), date, stars
               Row(
                 children: [
-                  // User Avatar
                   CircleAvatar(
-                    radius: 20,
-                    backgroundColor: AppColors.primary.withValues(alpha: 0.1),
+                    radius: 18,
+                    backgroundColor: AppColors.primary.withValues(alpha: 0.12),
                     backgroundImage:
-                        userPhotoUrl != null ? NetworkImage(userPhotoUrl!) : null,
-                    child: userPhotoUrl == null
+                        !review.isAnonymous && userPhotoUrl != null
+                        ? NetworkImage(userPhotoUrl!)
+                        : null,
+                    child: review.isAnonymous || userPhotoUrl == null
                         ? Icon(
-                            Icons.person,
+                            review.isAnonymous
+                                ? Icons.visibility_off_outlined
+                                : Icons.person_outline_rounded,
                             color: AppColors.primary,
-                            size: 20,
+                            size: 18,
                           )
                         : null,
                   ),
-                  const SizedBox(width: 12),
-
-                  // Name and date
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          userName ?? 'Anonymous',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14,
-                            color: isDark ? Colors.white : AppColors.textPrimary,
-                          ),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                authorLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                  color: isDark
+                                      ? Colors.white
+                                      : const Color(0xFF0F172A),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF10B981)
+                                    .withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                isAr ? 'جلسة موثّقة' : 'Verified',
+                                style: const TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF059669),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 2),
                         Text(
                           dateFormat.format(review.createdAt),
                           style: TextStyle(
-                            fontSize: 12,
-                            color:
-                                isDark ? Colors.white60 : AppColors.textSecondary,
+                            fontSize: 11.5,
+                            color: isDark
+                                ? Colors.white60
+                                : AppColors.textSecondary,
                           ),
                         ),
                       ],
                     ),
                   ),
-
-                  // Rating stars
                   RatingStars.small(rating: review.rating),
                 ],
               ),
 
-              // Therapist name (if showing)
               if (showTherapistName && therapistName != null) ...[
                 const SizedBox(height: 8),
                 Row(
                   children: [
                     Icon(
                       Icons.medical_services_outlined,
-                      size: 14,
+                      size: 13,
                       color: isDark ? Colors.white60 : AppColors.textSecondary,
                     ),
                     const SizedBox(width: 4),
@@ -115,50 +161,111 @@ class ReviewCard extends ConsumerWidget {
                       therapistName!,
                       style: TextStyle(
                         fontSize: 12,
-                        color: isDark ? Colors.white60 : AppColors.textSecondary,
+                        color: isDark
+                            ? Colors.white60
+                            : AppColors.textSecondary,
                       ),
                     ),
                   ],
                 ),
               ],
 
-              // Comment (admin-only)
-              if (isAdmin &&
-                  review.comment != null &&
-                  review.comment!.isNotEmpty) ...[
-                const SizedBox(height: 12),
+              // Public comment or moderated placeholder (stars always remain visible)
+              if (review.commentHidden) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.04)
+                        : const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isAr
+                            ? 'تم إخفاء نص التعليق لمخالفته سياسة المجتمع (التقييم بالنجوم محفوظ).'
+                            : 'This comment was hidden for policy reasons (star rating preserved).',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontStyle: FontStyle.italic,
+                          color: isDark
+                              ? Colors.white60
+                              : const Color(0xFF64748B),
+                        ),
+                      ),
+                      if (isAdmin && review.hasComment) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          '[Admin view] ${review.comment!}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isDark ? Colors.amber[200] : Colors.brown,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ] else if (review.hasVisiblePublicComment) ...[
+                const SizedBox(height: 10),
                 Text(
                   review.comment!,
                   style: TextStyle(
-                    fontSize: 14,
-                    color: isDark ? Colors.white.withValues(alpha: 0.87) : AppColors.textPrimary,
-                    height: 1.4,
+                    fontSize: 13.5,
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.9)
+                        : const Color(0xFF1E293B),
+                    height: 1.5,
                   ),
-                  maxLines: 4,
-                  overflow: TextOverflow.ellipsis,
                 ),
               ],
 
-              // Updated badge
-              if (review.updatedAt != null) ...[
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.edit,
-                      size: 12,
-                      color: isDark ? Colors.white54 : Colors.grey,
+              // Optional therapist public reply
+              if (review.hasTherapistReply) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(
+                      alpha: isDark ? 0.14 : 0.06,
                     ),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Edited',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontStyle: FontStyle.italic,
-                        color: isDark ? Colors.white54 : Colors.grey,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border(
+                      right: BorderSide(
+                        color: AppColors.primary.withValues(alpha: 0.5),
+                        width: 3,
                       ),
                     ),
-                  ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isAr ? 'رد المختص' : 'Specialist reply',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        review.therapistReply!,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.45,
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.88)
+                              : const Color(0xFF334155),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ],

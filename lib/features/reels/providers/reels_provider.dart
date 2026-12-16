@@ -11,7 +11,12 @@ final youtubeShortsFeedServiceProvider = Provider<YouTubeShortsFeedService>((
 });
 
 /// Live YouTube Shorts fetched from Sanad Therapy's official Shorts tab.
-final youtubeShortsFeedProvider = FutureProvider<List<ReelItem>>((ref) async {
+/// Uses `autoDispose` so an empty transient failure isn't stuck cached for the
+/// entire app session, while successful non-empty results remain cached inside
+/// [YouTubeShortsFeedService] for its TTL.
+final youtubeShortsFeedProvider = FutureProvider.autoDispose<List<ReelItem>>((
+  ref,
+) async {
   return ref.watch(youtubeShortsFeedServiceProvider).fetchShorts();
 });
 
