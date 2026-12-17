@@ -239,6 +239,7 @@ void main() {
         expect(find.textContaining('غير متاح بعد'), findsWidgets);
         expect(find.textContaining('3.0'), findsNothing);
         expect(find.textContaining('تقديرية'), findsNothing);
+        expect(find.textContaining('★'), findsNothing);
         expect(find.textContaining('v1.2.2+'), findsOneWidget);
         expect(find.textContaining('4.5'), findsWidgets);
       },

@@ -1831,7 +1831,7 @@ class _FilterDropdown extends StatelessWidget {
           value: value,
           hint: Text(
             label,
-            style: TextStyle(
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
               fontSize: 13,
               color: isDark
                   ? AppColors.adminTextSecondary
@@ -1843,7 +1843,7 @@ class _FilterDropdown extends StatelessWidget {
             color: isDark ? AppColors.adminTextSecondary : AppColors.textMuted,
           ),
           dropdownColor: isDark ? AppColors.adminSurface : Colors.white,
-          style: TextStyle(
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
             fontSize: 13,
             color: isDark ? Colors.white : AppColors.textPrimary,
           ),

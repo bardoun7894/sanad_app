@@ -194,7 +194,7 @@ class _ContentConversionAnalyticsCardState
               _MiniKpi(
                 label: 'متوسط التقييم الحقيقي',
                 value: avgRating != null
-                    ? '${avgRating.toStringAsFixed(1)} ★ (${state.ratedCount})'
+                    ? '${avgRating.toStringAsFixed(1)} (${state.ratedCount})'
                     : 'غير متاح بعد',
                 icon: Icons.star_rounded,
                 color: avgRating != null ? Colors.orange : AppColors.textMuted,
@@ -251,28 +251,32 @@ class _ContentConversionAnalyticsCardState
               _FilterChip(
                 label: 'الكل',
                 selected: _typeFilter == 'all',
+                isDark: isDark,
                 onTap: () => setState(() => _typeFilter = 'all'),
               ),
               _FilterChip(
                 label: 'المقالات',
                 selected: _typeFilter == 'article',
+                isDark: isDark,
                 onTap: () => setState(() => _typeFilter = 'article'),
               ),
               _FilterChip(
                 label: 'التمارين',
                 selected: _typeFilter == 'exercise',
+                isDark: isDark,
                 onTap: () => setState(() => _typeFilter = 'exercise'),
               ),
               _FilterChip(
                 label: 'الفيديو',
                 selected: _typeFilter == 'video',
+                isDark: isDark,
                 onTap: () => setState(() => _typeFilter = 'video'),
               ),
               const SizedBox(width: 12),
               DropdownButton<String>(
                 value: _sortBy,
                 underline: const SizedBox.shrink(),
-                style: TextStyle(
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   fontSize: 13,
                   color: isDark ? Colors.white : AppColors.textPrimary,
                 ),
@@ -511,7 +515,7 @@ class _ContentConversionAnalyticsCardState
                                   Directionality(
                                     textDirection: TextDirection.ltr,
                                     child: Text(
-                                      '${m.ratingScore!.toStringAsFixed(1)} ★ (${m.ratingCount})',
+                                      '${m.ratingScore!.toStringAsFixed(1)} (${m.ratingCount})',
                                       style: const TextStyle(
                                         fontWeight: FontWeight.bold,
                                       ),
@@ -700,21 +704,38 @@ class _MiniKpi extends StatelessWidget {
 class _FilterChip extends StatelessWidget {
   final String label;
   final bool selected;
+  final bool isDark;
   final VoidCallback onTap;
 
   const _FilterChip({
     required this.label,
     required this.selected,
+    required this.isDark,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final activeFg = isDark ? Colors.white : AppColors.primary;
+    final inactiveFg =
+        isDark ? AppColors.adminTextSecondary : AppColors.textSecondary;
     return ChoiceChip(
       label: Text(label),
       selected: selected,
       onSelected: (_) => onTap(),
-      selectedColor: AppColors.primary.withValues(alpha: 0.18),
+      selectedColor: AppColors.primary.withValues(alpha: isDark ? 0.28 : 0.14),
+      backgroundColor: Colors.transparent,
+      checkmarkColor: activeFg,
+      labelStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
+        fontSize: 13,
+        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+        color: selected ? activeFg : inactiveFg,
+      ),
+      side: BorderSide(
+        color: selected
+            ? AppColors.primary.withValues(alpha: 0.6)
+            : (isDark ? AppColors.adminBorder : AppColors.borderLight),
+      ),
     );
   }
 }

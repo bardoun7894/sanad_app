@@ -168,22 +168,41 @@ String relativeTime(DateTime dt) {
 
 // ─── Mood/Trend display helpers ─────────────────────────────────────────────
 
-String _moodEmoji(String mood) {
+IconData _moodIcon(String mood) {
   switch (mood.toLowerCase()) {
     case 'happy':
-      return '😊';
+      return Icons.sentiment_very_satisfied_rounded;
     case 'calm':
-      return '😌';
+      return Icons.spa_rounded;
     case 'anxious':
-      return '😰';
+      return Icons.psychology_alt_rounded;
     case 'sad':
-      return '😢';
+      return Icons.sentiment_dissatisfied_rounded;
     case 'angry':
-      return '😠';
+      return Icons.sentiment_very_dissatisfied_rounded;
     case 'tired':
-      return '😴';
+      return Icons.bedtime_rounded;
     default:
-      return '😐';
+      return Icons.sentiment_neutral_rounded;
+  }
+}
+
+Color _moodColor(String mood) {
+  switch (mood.toLowerCase()) {
+    case 'happy':
+      return AppColors.success;
+    case 'calm':
+      return AppColors.primary;
+    case 'anxious':
+      return AppColors.riskHigh;
+    case 'sad':
+      return AppColors.statusInfo;
+    case 'angry':
+      return AppColors.riskCritical;
+    case 'tired':
+      return AppColors.warning;
+    default:
+      return AppColors.textMuted;
   }
 }
 
@@ -1031,7 +1050,7 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
             underline: const SizedBox.shrink(),
             isDense: true,
             borderRadius: BorderRadius.circular(12),
-            style: TextStyle(
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
               fontSize: 13,
               color: active ? AppColors.primary : textColor,
               fontWeight: active ? FontWeight.w600 : FontWeight.w400,
@@ -1179,33 +1198,35 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
             columns: [
               DataColumn(
                 label: Text('Name',
-                    style: _headerStyle(isDark, textSecondary)),
+                    style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
                 label: Text('Email',
-                    style: _headerStyle(isDark, textSecondary)),
+                    style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
                 label: Text(_stringOrKey(s, 'lastMood'),
-                    style: _headerStyle(isDark, textSecondary)),
+                    style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
-                label: Text('Trend', style: _headerStyle(isDark, textSecondary)),
+                label: Text('Trend',
+                    style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
-                label: Text('Risk', style: _headerStyle(isDark, textSecondary)),
+                label: Text('Risk',
+                    style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
                 label: Text(_stringOrKey(s, 'lastMood') + ' date',
-                    style: _headerStyle(isDark, textSecondary)),
+                    style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
                 label: Text(_stringOrKey(s, 'totalEntries'),
-                    style: _headerStyle(isDark, textSecondary)),
+                    style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
                 label: Text('Actions',
-                    style: _headerStyle(isDark, textSecondary)),
+                    style: _headerStyle(isDark, isAr, textSecondary)),
               ),
             ],
             rows: users.map((user) {
@@ -1227,12 +1248,12 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
     );
   }
 
-  TextStyle _headerStyle(bool isDark, Color textSecondary) {
+  TextStyle _headerStyle(bool isDark, bool isAr, Color textSecondary) {
     return TextStyle(
       fontSize: 12,
       fontWeight: FontWeight.w700,
       color: textSecondary,
-      letterSpacing: 0.5,
+      letterSpacing: isAr ? 0 : 0.5,
     );
   }
 
@@ -1320,7 +1341,7 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(_moodEmoji(mood), style: const TextStyle(fontSize: 18)),
+              Icon(_moodIcon(mood), size: 17, color: _moodColor(mood)),
               const SizedBox(width: 6),
               Text(
                 mood.isEmpty
@@ -1397,7 +1418,10 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
                   label: const Text('Report'),
                   style: TextButton.styleFrom(
                     foregroundColor: AppColors.primary,
-                    textStyle: const TextStyle(fontSize: 12),
+                    textStyle: Theme.of(context)
+                        .textTheme
+                        .labelMedium
+                        ?.copyWith(fontSize: 12, fontWeight: FontWeight.w600),
                     padding: const EdgeInsets.symmetric(
                         horizontal: 8, vertical: 4),
                   ),
@@ -1417,7 +1441,10 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
                         isDark
                             ? AppColors.adminTextSecondary
                             : AppColors.textSecondary,
-                    textStyle: const TextStyle(fontSize: 12),
+                    textStyle: Theme.of(context)
+                        .textTheme
+                        .labelMedium
+                        ?.copyWith(fontSize: 12, fontWeight: FontWeight.w600),
                     padding: const EdgeInsets.symmetric(
                         horizontal: 8, vertical: 4),
                   ),

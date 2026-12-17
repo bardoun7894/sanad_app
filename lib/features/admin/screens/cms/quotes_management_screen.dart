@@ -502,7 +502,9 @@ class _QuotesManagementScreenState
                 DropdownButtonFormField<String>(
               initialValue: category,
               dropdownColor: dialogBg,
-              style: TextStyle(color: primaryText),
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: primaryText,
+              ),
               decoration: InputDecoration(
                 labelText: 'Category',
                 labelStyle: TextStyle(color: secondaryText),
