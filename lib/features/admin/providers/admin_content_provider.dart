@@ -152,13 +152,14 @@ class AdminContentNotifier extends StateNotifier<AdminContentState> {
   Future<void> loadContent() async {
     state = state.copyWith(isLoading: true, error: null);
     try {
-      final snapshot = await _firestore
-          .collection('content')
-          .orderBy('created_at', descending: true)
-          .get();
+      // Do NOT use `.orderBy('created_at')` here — Firestore silently drops
+      // content docs missing `created_at` (causing 162 vs 187 mismatch with
+      // Dashboard). Fetch all docs and sort newest-first locally.
+      final snapshot = await _firestore.collection('content').get();
       final content = snapshot.docs
           .map((doc) => AppContent.fromFirestore(doc))
-          .toList();
+          .toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
       state = state.copyWith(isLoading: false, contentList: content);
     } catch (e) {
       state = state.copyWith(isLoading: false, error: e.toString());

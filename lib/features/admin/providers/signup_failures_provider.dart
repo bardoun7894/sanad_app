@@ -3,6 +3,40 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/signup_failure.dart';
+import 'admin_provider.dart';
+
+/// Canonical incomplete-profile filter matching `AdminUsersProvider` and
+/// Cloud Functions (`isIncompleteProfileUser`): real registered user accounts
+/// (non-demo, non-guest, non-admin, non-therapist) missing any of:
+/// real name, phone number, or valid email address.
+Future<List<SignupFailure>> fetchCanonicalIncompleteProfiles(
+  FirebaseFirestore firestore,
+) async {
+  final snap = await firestore.collection('users').get();
+  final list = <SignupFailure>[];
+  for (final doc in snap.docs) {
+    final data = doc.data();
+    if (data['is_deleted'] == true || data['account_deleted'] == true) {
+      continue;
+    }
+    if (isDemoUser(data) || isGuestUserData(data)) continue;
+    final role = (data['role'] as String? ?? 'user').toLowerCase();
+    if (role == 'admin' || role == 'therapist') continue;
+    final row = SignupFailure.fromIncompleteUser(doc);
+    if (row.missingFields.isNotEmpty) {
+      list.add(row);
+    }
+  }
+  list.sort((a, b) {
+    final ta = a.attemptedAt;
+    final tb = b.attemptedAt;
+    if (ta == null && tb == null) return 0;
+    if (ta == null) return 1;
+    if (tb == null) return -1;
+    return tb.compareTo(ta);
+  });
+  return list;
+}
 
 class SignupFailuresState {
   final bool isLoading;
@@ -51,15 +85,7 @@ class SignupFailuresNotifier extends StateNotifier<SignupFailuresState> {
       final failures =
           failuresSnap.docs.map(SignupFailure.fromFirestore).toList();
 
-      final incompleteSnap = await _firestore
-          .collection('users')
-          .where('has_complete_profile', isEqualTo: false)
-          .orderBy('created_at', descending: true)
-          .limit(50)
-          .get();
-
-      final incomplete =
-          incompleteSnap.docs.map(SignupFailure.fromIncompleteUser).toList();
+      final incomplete = await fetchCanonicalIncompleteProfiles(_firestore);
 
       state = state.copyWith(
         isLoading: false,
@@ -147,12 +173,5 @@ final signupFailuresProvider =
 /// can match abandoned users, and the (has_complete_profile, created_at) index.
 final incompleteProfilesProvider =
     FutureProvider.autoDispose<List<SignupFailure>>((ref) async {
-  final snap = await FirebaseFirestore.instance
-      .collection('users')
-      .where('has_complete_profile', isEqualTo: false)
-      .orderBy('created_at', descending: true)
-      .limit(50)
-      .get();
-
-  return snap.docs.map(SignupFailure.fromIncompleteUser).toList();
+  return fetchCanonicalIncompleteProfiles(FirebaseFirestore.instance);
 });

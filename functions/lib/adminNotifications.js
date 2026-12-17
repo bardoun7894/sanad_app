@@ -7,6 +7,11 @@
  * - Notification document construction for FCM fanout (`onNotificationCreated`)
  */
 
+const {
+  CAMPAIGN_SOURCE_ADMIN,
+  isValidCampaignId,
+} = require('./campaignTelemetry');
+
 const AUDIENCE_SEGMENTS = Object.freeze([
   'all',
   'premium',
@@ -114,16 +119,43 @@ function getLastActivityDate(user) {
 }
 
 /**
+ * Matches AdminDashboard (`isDemoUser` / `isGuestUserData`) and Users List
+ * (`isGuestUser`) so every screen uses one single definition of real users.
+ */
+function isDemoOrGuestUser(user) {
+  if (!user || typeof user !== 'object') return true;
+  if (user.is_demo === true) return true;
+  const authProvider = String(user.auth_provider || '').trim().toLowerCase();
+  if (authProvider === 'anonymous') return true;
+  const email = String(user.email || '').trim();
+  const phone = String(
+    user.phone_number || user.phone || user.whatsapp_number || ''
+  ).trim();
+  const noEmail = !email || email === 'No Email';
+  const noPhone = !phone;
+  const unknownProvider = !authProvider || authProvider === 'unknown';
+  return unknownProvider && noEmail && noPhone;
+}
+
+/**
+ * Returns true when the user explicitly disabled push notifications.
+ */
+function isUserNotificationsOptedOut(user) {
+  if (!user || typeof user !== 'object') return false;
+  if (user.notifications_enabled === false || user.push_enabled === false) {
+    return true;
+  }
+  const prefs = user.notification_preferences;
+  return Boolean(prefs && typeof prefs === 'object' && prefs.push_enabled === false);
+}
+
+/**
  * Returns true when the user has not disabled push notifications and has an
  * associated FCM token (either on the user doc or in `pushTokenUserIds`).
  */
 function isUserPushEligible(user, pushTokenUserIds = null) {
   if (!user || typeof user !== 'object') return false;
-  if (user.notifications_enabled === false || user.push_enabled === false) {
-    return false;
-  }
-  const prefs = user.notification_preferences;
-  if (prefs && typeof prefs === 'object' && prefs.push_enabled === false) {
+  if (isUserNotificationsOptedOut(user)) {
     return false;
   }
   const uid = String(user.uid || user.id || '');
@@ -145,6 +177,7 @@ function isUserPushEligible(user, pushTokenUserIds = null) {
 function matchesAudienceSegment(user, segment, now = new Date(), pushTokenUserIds = null) {
   if (!user || typeof user !== 'object') return false;
   if (user.is_deleted === true || user.account_deleted === true) return false;
+  if (isDemoOrGuestUser(user)) return false;
 
   const normalizedSegment = String(segment || 'all').trim();
   const role = String(user.role || 'user').toLowerCase();
@@ -194,11 +227,20 @@ function estimateAudienceCounts(users, now = new Date(), pushTokenUserIds = null
   }
 
   let totalActiveUsers = 0;
+  let notificationsOffCount = 0;
+  let excludedDemoOrGuestCount = 0;
   for (const user of list) {
     if (!user || user.is_deleted === true || user.account_deleted === true) {
       continue;
     }
+    if (isDemoOrGuestUser(user)) {
+      excludedDemoOrGuestCount += 1;
+      continue;
+    }
     totalActiveUsers += 1;
+    if (isUserNotificationsOptedOut(user)) {
+      notificationsOffCount += 1;
+    }
     const pushReady = isUserPushEligible(user, pushTokenUserIds);
     for (const seg of AUDIENCE_SEGMENTS) {
       if (matchesAudienceSegment(user, seg, now, pushTokenUserIds)) {
@@ -212,6 +254,8 @@ function estimateAudienceCounts(users, now = new Date(), pushTokenUserIds = null
 
   return {
     totalUsers: totalActiveUsers,
+    notificationsOffCount,
+    excludedDemoOrGuestCount,
     segmentCounts,
     pushReachableCounts,
   };
@@ -331,10 +375,16 @@ function buildNotificationDoc({
   isTest = false,
   createdAt = null,
 }) {
+  const hasValidCampaignId =
+    !isTest && campaignId !== null && campaignId !== undefined && campaignId !== '';
+  if (hasValidCampaignId && !isValidCampaignId(campaignId)) {
+    throw new Error(`Invalid campaignId: ${campaignId}`);
+  }
+
   const dataPayload = {
     is_announcement: !isTest,
     ...(isTest ? { is_test: true } : {}),
-    ...(campaignId ? { campaign_id: campaignId } : {}),
+    ...(hasValidCampaignId ? { campaign_id: campaignId } : {}),
     ...(linkUrl ? { link_url: linkUrl } : {}),
     ...(linkUrl && linkLabel ? { link_label: linkLabel } : {}),
   };
@@ -347,6 +397,7 @@ function buildNotificationDoc({
     created_at: createdAt,
     is_read: false,
     data: dataPayload,
+    ...(hasValidCampaignId ? { campaign_source: CAMPAIGN_SOURCE_ADMIN } : {}),
     ...(actionRoute ? { action_route: actionRoute } : {}),
     push_fcm: true,
   };
@@ -359,6 +410,8 @@ module.exports = {
   MIN_SCHEDULE_LEAD_MS,
   parseTimestamp,
   isPremiumUser,
+  isDemoOrGuestUser,
+  isUserNotificationsOptedOut,
   isIncompleteProfileUser,
   getLastActivityDate,
   isUserPushEligible,

@@ -10,6 +10,7 @@ import 'package:intl/intl.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../../routes/app_routes.dart';
+import '../providers/admin_provider.dart';
 import '../providers/admin_users_provider.dart';
 import '../models/clinical_note.dart';
 import '../services/admin_chat_service.dart';
@@ -252,7 +253,7 @@ class _ClinicPatientProfileScreenState
           final userName =
               userData['name'] ?? userData['display_name'] ?? 'Unknown User';
           final userEmail = userData['email'] ?? 'No email';
-          final isPremium = userData['is_premium'] == true;
+          final isPremium = isPremiumUserData(userData);
           final isBlocked = userData['is_blocked'] == true;
           final createdAt = userData['created_at'] as Timestamp?;
           final joinDate = createdAt != null

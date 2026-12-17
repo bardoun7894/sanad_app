@@ -13,6 +13,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/responsive.dart';
 import '../models/activity_log.dart';
 import '../providers/activity_log_provider.dart';
+import '../providers/admin_provider.dart';
 import '../providers/admin_users_provider.dart';
 import '../utils/csv_download_stub.dart'
     if (dart.library.js_interop) '../utils/csv_download_web.dart';
@@ -103,11 +104,15 @@ const List<_CollectionMeta> _kTrackedCollections = [
 class DataOverviewSnapshot {
   final Map<String, int> collectionCounts;
   final Map<String, int> roleCounts;
+  final int rawUsersDocs;
+  final int excludedUsersDocs;
   final DateTime fetchedAt;
 
   const DataOverviewSnapshot({
     required this.collectionCounts,
     required this.roleCounts,
+    this.rawUsersDocs = 0,
+    this.excludedUsersDocs = 0,
     required this.fetchedAt,
   });
 
@@ -129,39 +134,56 @@ final adminDataOverviewProvider = FutureProvider<DataOverviewSnapshot>((
     }
   }
 
-  final collectionFutures = _kTrackedCollections
-      .map((c) => safeCount(firestore.collection(c.id)))
-      .toList();
+  // Canonical users calculation matching Home, Users List & Notifications Studio:
+  // exclude deleted, demo, and anonymous/guest accounts.
+  final nonUserCollections =
+      _kTrackedCollections.where((c) => c.id != 'users').toList();
 
-  final roleFutures = [
-    safeCount(
-      firestore.collection('users').where('role', isEqualTo: 'admin'),
-    ),
-    safeCount(
-      firestore.collection('users').where('role', isEqualTo: 'therapist'),
-    ),
-    safeCount(
-      firestore.collection('users').where('role', isEqualTo: 'user'),
-    ),
-  ];
+  final results = await Future.wait([
+    firestore.collection('users').get(),
+    ...nonUserCollections.map((c) => safeCount(firestore.collection(c.id))),
+  ]);
 
-  final results = await Future.wait([...collectionFutures, ...roleFutures]);
+  final usersSnap = results[0] as QuerySnapshot<Map<String, dynamic>>;
+  int canonicalUsers = 0;
+  int excludedUsers = 0;
+  int adminRoleCount = 0;
+  int therapistRoleCount = 0;
+  int regularUserRoleCount = 0;
 
-  final collectionCounts = <String, int>{};
-  for (var i = 0; i < _kTrackedCollections.length; i++) {
-    collectionCounts[_kTrackedCollections[i].id] = results[i];
+  for (final doc in usersSnap.docs) {
+    final data = doc.data();
+    if (isDeletedUserData(data) || isDemoUser(data) || isGuestUserData(data)) {
+      excludedUsers++;
+      continue;
+    }
+    canonicalUsers++;
+    final role = (data['role'] as String? ?? 'user').toLowerCase();
+    if (role == 'admin') {
+      adminRoleCount++;
+    } else if (role == 'therapist') {
+      therapistRoleCount++;
+    } else {
+      regularUserRoleCount++;
+    }
   }
 
-  final offset = _kTrackedCollections.length;
+  final collectionCounts = <String, int>{'users': canonicalUsers};
+  for (var i = 0; i < nonUserCollections.length; i++) {
+    collectionCounts[nonUserCollections[i].id] = results[i + 1] as int;
+  }
+
   final roleCounts = <String, int>{
-    'admin': results[offset],
-    'therapist': results[offset + 1],
-    'user': results[offset + 2],
+    'admin': adminRoleCount,
+    'therapist': therapistRoleCount,
+    'user': regularUserRoleCount,
   };
 
   return DataOverviewSnapshot(
     collectionCounts: collectionCounts,
     roleCounts: roleCounts,
+    rawUsersDocs: usersSnap.docs.length,
+    excludedUsersDocs: excludedUsers,
     fetchedAt: DateTime.now(),
   );
 });
@@ -685,10 +707,19 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
                                       ),
                                     ),
                                     Text(
-                                      meta.id,
+                                      meta.id == 'users'
+                                          ? (isAr
+                                              ? 'حسابات مسجّلة (مستبعد: ${snapshot.excludedUsersDocs} ضيف/تجريبي/محذوف)'
+                                              : 'Registered users (${snapshot.excludedUsersDocs} guest/demo/deleted excl.)')
+                                          : meta.id == 'therapists'
+                                              ? (isAr
+                                                  ? 'ملفات دليل الأخصائيين (therapists)'
+                                                  : 'Directory profiles (therapists)')
+                                              : meta.id,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 11,
-                                        fontFamily: 'monospace',
+                                        fontSize: 10.5,
                                         color: AdminBento.textSecondary(isDark),
                                       ),
                                     ),

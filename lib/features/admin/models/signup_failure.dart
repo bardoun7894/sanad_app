@@ -83,18 +83,29 @@ class SignupFailure {
       return (v is String && v.trim().isNotEmpty) ? v : null;
     }
 
-    final name = s('name') ?? s('display_name') ?? s('first_name');
-    final phone = s('phone') ?? s('phone_number');
-    final hasAvatar = s('avatar_url') != null;
-    final hasDob = data['date_of_birth'] != null;
+    final rawName = s('display_name') ??
+        s('name') ??
+        s('full_name') ??
+        [s('first_name'), s('last_name')].whereType<String>().join(' ').trim();
+    final normalizedName = rawName.trim().toLowerCase();
+    final hasRealName = normalizedName.isNotEmpty &&
+        normalizedName != 'user' &&
+        normalizedName != 'مستخدم';
+    final name = hasRealName ? rawName.trim() : null;
+    final phone = s('phone') ?? s('phone_number') ?? s('whatsapp_number');
+    final rawEmail = s('email');
+    final hasValidEmail = rawEmail != null &&
+        rawEmail.toLowerCase() != 'no email' &&
+        rawEmail.contains('@');
+    final email = hasValidEmail ? rawEmail : null;
     final gender = s('gender');
 
+    // Canonical incomplete-profile definition (shared with AdminUsersProvider
+    // & Cloud Functions): missing any of Name, Phone, or Email.
     final missing = <String>[
       if (name == null) 'name',
       if (phone == null) 'phone',
-      if (!hasAvatar) 'avatar',
-      if (!hasDob) 'birth date',
-      if (gender == null) 'gender',
+      if (email == null) 'email',
     ];
 
     final pct = data['profile_completion_percentage'];
@@ -111,8 +122,8 @@ class SignupFailure {
       platform: s('auth_provider'),
       attemptedFields: const [],
       displayName: name,
-      email: s('email'),
-      phone: phone ?? s('whatsapp_number'),
+      email: email,
+      phone: phone,
       gender: gender,
       completionPercent: pct is num ? pct.toInt() : null,
       missingFields: missing,

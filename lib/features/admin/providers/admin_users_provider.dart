@@ -55,6 +55,8 @@ class AdminUser {
   final bool hasCompleteProfile;
   final DateTime? updatedAt;
   final Map<String, dynamic>? matchingPreferences;
+  final int profileReminderCount;
+  final DateTime? lastProfileReminderAt;
 
   AdminUser({
     required this.id,
@@ -78,6 +80,8 @@ class AdminUser {
     this.hasCompleteProfile = false,
     this.updatedAt,
     this.matchingPreferences,
+    this.profileReminderCount = 0,
+    this.lastProfileReminderAt,
   });
 
   /// Best-effort full name: explicit display_name/name, else first+last.
@@ -94,10 +98,9 @@ class AdminUser {
   String? get effectivePhoneNumber =>
       _firstNonEmpty([phoneNumber, whatsappNumber]);
 
-  /// Whether the user has all three core profile fields required for a
-  /// complete profile in the admin Users dashboard:
-  /// name, phone number (or WhatsApp), and email address.
-  bool get hasBasicProfile {
+  /// Explicit list of missing core profile fields (`name`, `phone`, `email`)
+  /// matching the canonical incomplete-profile definition across all screens.
+  List<String> get missingBasicProfileFields {
     final name = fullName?.trim();
     final hasName = name != null &&
         name.isNotEmpty &&
@@ -108,11 +111,32 @@ class AdminUser {
     final hasEmail = trimmedEmail.isNotEmpty &&
         trimmedEmail.toLowerCase() != 'no email' &&
         trimmedEmail.contains('@');
-    return hasName && hasPhone && hasEmail;
+    return <String>[
+      if (!hasName) 'name',
+      if (!hasPhone) 'phone',
+      if (!hasEmail) 'email',
+    ];
   }
+
+  /// True when the user received 4+ incomplete-profile reminders without completing.
+  bool get hasProfileReminderNoResponseAlert =>
+      !hasBasicProfile && profileReminderCount >= 4;
+
+  /// Whether the user has all three core profile fields required for a
+  /// complete profile in the admin Users dashboard:
+  /// name, phone number (or WhatsApp), and email address.
+  bool get hasBasicProfile => missingBasicProfileFields.isEmpty;
 
   factory AdminUser.fromFirestore(DocumentSnapshot doc) {
     final data = doc.data() as Map<String, dynamic>;
+    final subStatus = (data['subscription_status'] as String?) ?? 'free';
+    final subLower = subStatus.toLowerCase();
+    final isPremiumCanonical = (data['is_premium'] == true) ||
+        subLower == 'active' ||
+        subLower == 'premium' ||
+        subLower == 'trialing';
+    final rawRemCount = data['profile_reminder_count'];
+    final remCount = rawRemCount is num ? rawRemCount.toInt() : 0;
     return AdminUser(
       id: doc.id,
       email: _firstNonEmpty([data['email']]) ?? 'No Email',
@@ -121,9 +145,9 @@ class AdminUser {
         data['name'],
         data['full_name'],
       ]),
-      isPremium: data['is_premium'] ?? false,
+      isPremium: isPremiumCanonical,
       createdAt: (data['created_at'] as Timestamp?)?.toDate(),
-      subscriptionStatus: data['subscription_status'] ?? 'free',
+      subscriptionStatus: subStatus,
       role: data['role'] ?? 'user',
       // Phone is written as 'phone' (signup) and sometimes 'phone_number'.
       phoneNumber: _firstNonEmpty([data['phone'], data['phone_number']]),
@@ -141,6 +165,9 @@ class AdminUser {
       updatedAt: (data['updated_at'] as Timestamp?)?.toDate(),
       matchingPreferences:
           (data['matching_preferences'] as Map?)?.cast<String, dynamic>(),
+      profileReminderCount: remCount,
+      lastProfileReminderAt:
+          (data['profile_reminder_sent_at'] as Timestamp?)?.toDate(),
     );
   }
 
@@ -173,6 +200,8 @@ class AdminUser {
       hasCompleteProfile: hasCompleteProfile,
       updatedAt: updatedAt,
       matchingPreferences: matchingPreferences,
+      profileReminderCount: profileReminderCount,
+      lastProfileReminderAt: lastProfileReminderAt,
     );
   }
 }
@@ -223,17 +252,36 @@ void sortUsersByCreatedAtDesc(List<AdminUser> users) {
 /// 'anonymous' by the backend). Real registrations always carry an email
 /// (Google) or a phone (phone signup), so they are never hidden.
 bool isGuestUser(AdminUser u) {
-  if (u.authProvider == 'anonymous') return true;
-  final noEmail = u.email.isEmpty || u.email == 'No Email';
-  final noPhone = (u.phoneNumber ?? '').isEmpty;
-  final unknownProvider =
-      u.authProvider == null || u.authProvider == 'unknown';
+  final provider = (u.authProvider ?? '').trim().toLowerCase();
+  if (provider == 'anonymous') return true;
+  final noEmail = u.email.trim().isEmpty || u.email == 'No Email';
+  final noPhone = u.effectivePhoneNumber == null;
+  final unknownProvider = provider.isEmpty || provider == 'unknown';
   return unknownProvider && noEmail && noPhone;
 }
 
-/// A user profile is incomplete in the admin Users filter when it is missing
-/// any of the three core fields: name, phone number, or email address.
-bool isIncompleteProfile(AdminUser user) => !user.hasBasicProfile;
+/// Canonical incomplete-profile predicate shared across Users List, Signup
+/// Health, and Notifications Studio: non-staff registered user missing any of
+/// the three core fields (name, phone number, or email address).
+bool isIncompleteProfile(AdminUser user) {
+  final role = user.role.toLowerCase();
+  if (role == 'admin' || role == 'therapist') return false;
+  return !user.hasBasicProfile;
+}
+
+/// Localized label for a missing core profile field (`name`, `phone`, `email`).
+String localizedMissingProfileField(String fieldKey, bool isAr) {
+  switch (fieldKey.toLowerCase()) {
+    case 'name':
+      return isAr ? 'الاسم' : 'Name';
+    case 'phone':
+      return isAr ? 'الهاتف' : 'Phone';
+    case 'email':
+      return isAr ? 'البريد' : 'Email';
+    default:
+      return fieldKey;
+  }
+}
 
 class AdminUsersNotifier extends StateNotifier<AdminUsersState> {
   final FirebaseFirestore _firestore;
@@ -257,7 +305,12 @@ class AdminUsersNotifier extends StateNotifier<AdminUsersState> {
       final snapshot = await _firestore.collection('users').get();
 
       final users = snapshot.docs
-          .where((doc) => doc.data()['is_demo'] != true)
+          .where((doc) {
+            final d = doc.data();
+            return d['is_demo'] != true &&
+                d['is_deleted'] != true &&
+                d['account_deleted'] != true;
+          })
           .map((doc) => AdminUser.fromFirestore(doc))
           .where((u) => !isGuestUser(u)) // hide anonymous/guest accounts
           .toList();

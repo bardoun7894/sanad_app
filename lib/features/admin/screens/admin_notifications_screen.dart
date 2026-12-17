@@ -112,6 +112,9 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
   Map<String, int> _segmentCounts = const {};
   Map<String, int> _pushReachableCounts = const {};
   int _totalUsers = 0;
+  int _notificationsOffCount = 0;
+  int _excludedDemoOrGuestCount = 0;
+  bool _fcmServerConfigured = true;
   List<Map<String, dynamic>> _campaigns = const [];
 
   FirebaseFunctions get _functions =>
@@ -179,6 +182,11 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
       if (!mounted) return;
       setState(() {
         _totalUsers = (estData['totalUsers'] as num?)?.toInt() ?? 0;
+        _notificationsOffCount =
+            (estData['notificationsOffCount'] as num?)?.toInt() ?? 0;
+        _excludedDemoOrGuestCount =
+            (estData['excludedDemoOrGuestCount'] as num?)?.toInt() ?? 0;
+        _fcmServerConfigured = estData['fcmServerConfigured'] != false;
         _segmentCounts = segRaw.map(
           (k, v) => MapEntry(k, (v as num?)?.toInt() ?? 0),
         );
@@ -296,14 +304,20 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
       _successMessage = null;
     });
     try {
-      await _functions
+      final resp = await _functions
           .httpsCallable('adminSendTestNotification')
           .call<dynamic>(payload);
+      final respData = Map<String, dynamic>.from((resp.data as Map?) ?? const {});
+      final hasFcmToken = respData['hasFcmToken'] == true;
+      final pushEligible = respData['pushEligible'] == true;
       if (!mounted) return;
       setState(() {
         _isSendingTest = false;
-        _successMessage =
-            'تم إرسال إشعار تجريبي [تجربة] إلى حسابك الإداري بنجاح.';
+        _successMessage = pushEligible
+            ? 'تم إرسال إشعار تجريبي [تجربة] عبر FCM إلى جهازك المسجّل وحسابك الإداري بنجاح.'
+            : (hasFcmToken
+                ? 'تم إنشاء الإشعار التجريبي داخل التطبيق، لكن إشعارات Push متوقفة في إعدادات حسابك الإداري.'
+                : 'تم إنشاء الإشعار التجريبي داخل التطبيق — لكن لا يوجد رمز FCM مسجّل لهاتف حسابك الإداري بعد (سجّل الدخول من تطبيق الموبايل أولاً).');
       });
     } catch (e) {
       if (!mounted) return;
@@ -625,12 +639,27 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
                 color: AppColors.primary.withValues(alpha: 0.25),
               ),
             ),
-            child: Text(
-              'المستلمون المتوقعون: $expectedCount من إجمالي $_totalUsers · قابل للوصول الفوري (Push): $pushCount',
-              style: const TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'المستلمون في الفئة: $expectedCount من إجمالي $_totalUsers مستخدم مسجّل · قابل للوصول الفوري (Push مفعّل + رمز FCM): $pushCount',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'أوقفوا الإشعارات: $_notificationsOffCount · مستبعد (ضيوف/تجريبي): $_excludedDemoOrGuestCount · خادم FCM: ${_fcmServerConfigured ? 'مهيأ (Firebase Admin SDK)' : 'غير مهيأ'} · توجيه محتوى محدد يتطلب v1.2.1+',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: isDark
+                        ? AppColors.adminTextSecondary
+                        : AppColors.textSecondary,
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 16),
@@ -951,6 +980,13 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
                 final status = (c['status'] ?? 'sent').toString();
                 final segment = (c['segment'] ?? 'all').toString();
                 final sentCount = (c['sentCount'] as num?)?.toInt() ?? 0;
+                final failedCount = (c['failedCount'] as num?)?.toInt() ?? 0;
+                final fcmSentCount = (c['fcmSentCount'] as num?)?.toInt() ?? 0;
+                final fcmFailedCount =
+                    (c['fcmFailedCount'] as num?)?.toInt() ?? 0;
+                final fcmNoTokenCount =
+                    (c['fcmNoTokenCount'] as num?)?.toInt() ?? 0;
+                final openedCount = (c['openedCount'] as num?)?.toInt() ?? 0;
                 final targetCount = (c['targetCount'] as num?)?.toInt() ?? 0;
                 final isScheduled = status == 'scheduled';
                 final statusColor = switch (status) {
@@ -1011,9 +1047,19 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
                                 ),
                               ),
                               Text(
-                                '${_segmentLabel(segment)} · $sentCount/$targetCount',
+                                '${_segmentLabel(segment)} · أُرسل: $sentCount/$targetCount · فشل: ${failedCount + fcmFailedCount}',
                                 style: const TextStyle(fontSize: 11.5),
                               ),
+                              if (!isScheduled)
+                                Text(
+                                  'FCM وصل: $fcmSentCount · بلا رمز/متوقف: $fcmNoTokenCount · فُتح: $openedCount',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: isDark
+                                        ? AppColors.adminTextSecondary
+                                        : AppColors.textSecondary,
+                                  ),
+                                ),
                               if ((c['scheduledAt'] ?? '').toString().isNotEmpty)
                                 Text(
                                   'مجدولة: ${(c['scheduledAt'] ?? '').toString().substring(0, 16).replaceFirst('T', ' ')} UTC',

@@ -48,9 +48,16 @@ async function loadAudienceDataset(db) {
   const pushTokenUserIds = new Set();
   for (const doc of tokensSnap.docs) {
     const data = doc.data() || {};
+    const hasValidArrayToken =
+      Array.isArray(data.tokens) &&
+      data.tokens.some((t) =>
+        typeof t === 'string'
+          ? t.trim().length > 0
+          : Boolean(t && typeof t.token === 'string' && t.token.trim().length > 0)
+      );
     const hasToken =
       (typeof data.token === 'string' && data.token.trim().length > 0) ||
-      (Array.isArray(data.tokens) && data.tokens.length > 0) ||
+      hasValidArrayToken ||
       (typeof data.fcm_token === 'string' && data.fcm_token.trim().length > 0);
     if (hasToken) {
       pushTokenUserIds.add(doc.id);
@@ -160,6 +167,10 @@ function serializeCampaign(doc) {
     targetCount: Number(d.target_count || 0),
     sentCount: Number(d.sent_count || 0),
     failedCount: Number(d.failed_count || 0),
+    fcmSentCount: Number(d.fcm_sent_count || 0),
+    fcmFailedCount: Number(d.fcm_failed_count || 0),
+    fcmNoTokenCount: Number(d.fcm_no_token_count || 0),
+    openedCount: Number(d.opened_count || 0),
     pushReachableCount: Number(d.push_reachable_count || 0),
     scheduledAt: toIso(d.scheduled_at),
     sentAt: toIso(d.sent_at),
@@ -187,6 +198,9 @@ function createAdminNotificationsHandlers(db) {
         expectedCount: estimate.segmentCounts[requestedSegment] || 0,
         pushReachableCount: estimate.pushReachableCounts[requestedSegment] || 0,
         totalUsers: estimate.totalUsers,
+        notificationsOffCount: estimate.notificationsOffCount || 0,
+        excludedDemoOrGuestCount: estimate.excludedDemoOrGuestCount || 0,
+        fcmServerConfigured: true,
         segmentCounts: estimate.segmentCounts,
         pushReachableCounts: estimate.pushReachableCounts,
       };
@@ -215,6 +229,36 @@ function createAdminNotificationsHandlers(db) {
         ? data.targetUserId.trim()
         : actor.uid;
 
+    const [targetUserSnap, targetTokenSnap] = await Promise.all([
+      db.collection('users').doc(targetUid).get(),
+      db.collection('user_fcm_tokens').doc(targetUid).get(),
+    ]);
+    const targetUser = targetUserSnap.exists
+      ? { uid: targetUid, ...targetUserSnap.data() }
+      : null;
+    const tokenData = targetTokenSnap.exists ? targetTokenSnap.data() || {} : {};
+    const hasArrayToken =
+      Array.isArray(tokenData.tokens) &&
+      tokenData.tokens.some((t) =>
+        typeof t === 'string'
+          ? t.trim().length > 0
+          : Boolean(t && typeof t.token === 'string' && t.token.trim().length > 0)
+      );
+    const hasFcmToken = Boolean(
+      (typeof tokenData.token === 'string' && tokenData.token.trim().length > 0) ||
+        hasArrayToken ||
+        (typeof tokenData.fcm_token === 'string' && tokenData.fcm_token.trim().length > 0) ||
+        (targetUser &&
+          typeof targetUser.fcm_token === 'string' &&
+          targetUser.fcm_token.trim().length > 0)
+    );
+    const pushEligible = Boolean(
+      hasFcmToken &&
+        targetUser &&
+        targetUser.notifications_enabled !== false &&
+        targetUser.push_enabled !== false
+    );
+
     const notifRef = db.collection('notifications').doc();
     await notifRef.set(
       buildNotificationDoc({
@@ -235,6 +279,9 @@ function createAdminNotificationsHandlers(db) {
       targetUserId: targetUid,
       actionRoute: validated.actionRoute,
       linkUrl: validated.linkUrl,
+      hasFcmToken,
+      pushEligible,
+      fcmServerConfigured: true,
     };
   });
 
@@ -270,6 +317,10 @@ function createAdminNotificationsHandlers(db) {
         push_reachable_count: pushReachableCount,
         sent_count: 0,
         failed_count: 0,
+        fcm_sent_count: 0,
+        fcm_failed_count: 0,
+        fcm_no_token_count: 0,
+        opened_count: 0,
         errors: [],
         scheduled_at: validated.scheduledAt
           ? admin.firestore.Timestamp.fromDate(validated.scheduledAt)

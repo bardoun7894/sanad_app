@@ -100,7 +100,7 @@ function createAdminGamificationHandlers(db) {
     const reels = reelsSnap.docs.map((d) => d.data() || {});
     const posts = postsSnap.docs.map((d) => d.data() || {});
 
-    return aggregateGamificationOverview({
+    const overview = aggregateGamificationOverview({
       summaries,
       todayLogs,
       monthLogs,
@@ -111,6 +111,74 @@ function createAdminGamificationHandlers(db) {
       todayKey,
       yearMonth,
     });
+
+    // Idempotently ensure existing >=15/30/60 coin holders have their one-time
+    // milestone alert created (respects notified_coin_thresholds so it never repeats).
+    const usersById = new Map(users.map((u) => [u.uid, u]));
+    const nowTs = admin.firestore.Timestamp.now();
+    const pendingBackfills = [];
+    for (const s of summaries) {
+      const uid = s.uid;
+      if (!uid) continue;
+      const userData = usersById.get(uid);
+      if (!userData || userData.is_demo === true) continue;
+      const role = String(userData.role || 'user').toLowerCase();
+      if (role !== 'user') continue;
+      const coins = Math.max(0, Number(s.gold_coins) || 0);
+      if (coins < 15) continue;
+      const existingNotified = Array.isArray(s.notified_coin_thresholds)
+        ? s.notified_coin_thresholds
+        : [];
+      const crossed = detectNewlyCrossedCoinMilestones({
+        previousCoins: 0,
+        nextCoins: coins,
+        notifiedThresholds: existingNotified,
+      });
+      if (crossed.length === 0) continue;
+      const nextNotified = Array.from(
+        new Set([...existingNotified, ...crossed.map((m) => m.threshold)])
+      );
+      const userName =
+        userData.display_name ||
+        userData.name ||
+        userData.full_name ||
+        userData.email ||
+        uid;
+      pendingBackfills.push(
+        (async () => {
+          const batch = db.batch();
+          for (const milestone of crossed) {
+            const alertRef = db
+              .collection('admin_coin_milestone_alerts')
+              .doc(coinMilestoneAlertDocId(uid, milestone.threshold));
+            const existingAlert = await alertRef.get();
+            if (!existingAlert.exists) {
+              batch.set(
+                alertRef,
+                buildCoinMilestoneAlertDoc({
+                  uid,
+                  userName,
+                  coins,
+                  milestone,
+                  nowTs,
+                })
+              );
+            }
+          }
+          batch.set(
+            db.collection('users').doc(uid).collection('gamification').doc('summary'),
+            { notified_coin_thresholds: nextNotified },
+            { merge: true }
+          );
+          await batch.commit();
+        })().catch(() => {})
+      );
+    }
+    if (pendingBackfills.length > 0) {
+      await Promise.all(pendingBackfills);
+    }
+
+    return overview;
   });
 
   const adminAdjustUserGoldCoins = functions.https.onCall(async (data, context) => {

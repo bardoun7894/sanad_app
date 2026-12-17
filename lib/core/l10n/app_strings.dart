@@ -1154,7 +1154,7 @@ class AppStrings {
   static const String analyticsSubtitle = 'تتبع الأداء والتوجهات';
   static const String adminSessionVolume = 'حجم الجلسات';
   static const String weeklySessions = 'جلسات أسبوعية';
-  static const String monthlyRevenue = 'الإيرادات الشهرية (ر.س)';
+  static const String monthlyRevenue = 'الإيرادات الشهرية (USD)';
   static const String adminNoShowRate = 'معدل عدم الحضور';
   static const String missedSessionsPercentage = 'نسبة الجلسات الفائتة';
   static const String adminSessionTypes = 'أنواع الجلسات';
