@@ -8,6 +8,15 @@ import '../../therapists/providers/therapist_assignment_provider.dart';
 import '../../notifications/services/notification_service.dart';
 import '../../notifications/models/app_notification.dart';
 
+String? _firstNonEmpty(List<dynamic> candidates) {
+  for (final raw in candidates) {
+    if (raw is String && raw.trim().isNotEmpty) {
+      return raw.trim();
+    }
+  }
+  return null;
+}
+
 // Simple model for User list (expand as needed)
 class AdminUser {
   final String id;
@@ -67,25 +76,50 @@ class AdminUser {
         lastName: lastName,
       );
 
+  /// Best-effort contact phone number: explicit `phoneNumber`, else `whatsappNumber`.
+  String? get effectivePhoneNumber =>
+      _firstNonEmpty([phoneNumber, whatsappNumber]);
+
+  /// Whether the user has all three core profile fields required for a
+  /// complete profile in the admin Users dashboard:
+  /// name, phone number (or WhatsApp), and email address.
+  bool get hasBasicProfile {
+    final name = fullName?.trim();
+    final hasName = name != null &&
+        name.isNotEmpty &&
+        name.toLowerCase() != 'user' &&
+        name != 'مستخدم';
+    final hasPhone = effectivePhoneNumber != null;
+    final trimmedEmail = email.trim();
+    final hasEmail = trimmedEmail.isNotEmpty &&
+        trimmedEmail.toLowerCase() != 'no email' &&
+        trimmedEmail.contains('@');
+    return hasName && hasPhone && hasEmail;
+  }
+
   factory AdminUser.fromFirestore(DocumentSnapshot doc) {
     final data = doc.data() as Map<String, dynamic>;
     return AdminUser(
       id: doc.id,
-      email: data['email'] ?? 'No Email',
-      displayName: data['display_name'] ?? data['name'] ?? data['full_name'],
+      email: _firstNonEmpty([data['email']]) ?? 'No Email',
+      displayName: _firstNonEmpty([
+        data['display_name'],
+        data['name'],
+        data['full_name'],
+      ]),
       isPremium: data['is_premium'] ?? false,
       createdAt: (data['created_at'] as Timestamp?)?.toDate(),
       subscriptionStatus: data['subscription_status'] ?? 'free',
       role: data['role'] ?? 'user',
       // Phone is written as 'phone' (signup) and sometimes 'phone_number'.
-      phoneNumber: data['phone'] ?? data['phone_number'],
+      phoneNumber: _firstNonEmpty([data['phone'], data['phone_number']]),
       dateOfBirth: (data['date_of_birth'] as Timestamp?)?.toDate(),
       assignedTherapistId: data['assigned_therapist_id'] as String?,
       assignedTherapistName: data['assigned_therapist_name'] as String?,
       firstName: data['first_name'] as String?,
       lastName: data['last_name'] as String?,
       gender: data['gender'] as String?,
-      whatsappNumber: data['whatsapp_number'] as String?,
+      whatsappNumber: _firstNonEmpty([data['whatsapp_number']]),
       whatsappConsent: data['whatsapp_consent'] as bool? ?? false,
       authProvider: data['auth_provider'] as String?,
       avatarUrl: data['avatar_url'] as String?,
@@ -182,6 +216,10 @@ bool isGuestUser(AdminUser u) {
       u.authProvider == null || u.authProvider == 'unknown';
   return unknownProvider && noEmail && noPhone;
 }
+
+/// A user profile is incomplete in the admin Users filter when it is missing
+/// any of the three core fields: name, phone number, or email address.
+bool isIncompleteProfile(AdminUser user) => !user.hasBasicProfile;
 
 class AdminUsersNotifier extends StateNotifier<AdminUsersState> {
   final FirebaseFirestore _firestore;

@@ -66,10 +66,54 @@ class UsersFilter {
 bool isUnknownUser(AdminUser user) {
   final noName = user.fullName == null || user.fullName!.trim().isEmpty;
   final noEmail = user.email.trim().isEmpty || user.email == 'No Email';
-  final noPhone =
-      user.phoneNumber == null || user.phoneNumber!.trim().isEmpty;
+  final noPhone = user.effectivePhoneNumber == null;
   final isAnonymous = (user.authProvider ?? '').toLowerCase() == 'anonymous';
   return isAnonymous || (noName && noEmail && noPhone);
+}
+
+/// Pure filtering helper for the admin Users list.
+///
+/// The `'incomplete'` profile filter checks the three core profile fields
+/// (name, phone number, email) via [isIncompleteProfile] rather than the raw
+/// onboarding wizard flag so users who have all three fields are never listed
+/// as incomplete.
+List<AdminUser> filterAdminUsers(List<AdminUser> users, UsersFilter filter) {
+  return users.where((user) {
+    // Search filter
+    if (filter.searchQuery.isNotEmpty) {
+      final query = filter.searchQuery.toLowerCase();
+      final nameMatch = user.fullName?.toLowerCase().contains(query) ?? false;
+      final emailMatch = user.email.toLowerCase().contains(query);
+      final phoneMatch =
+          (user.phoneNumber?.toLowerCase().contains(query) ?? false) ||
+          (user.whatsappNumber?.toLowerCase().contains(query) ?? false);
+      if (!nameMatch && !emailMatch && !phoneMatch) return false;
+    }
+
+    // Role filter
+    if (filter.roleFilter != null && user.role != filter.roleFilter) {
+      return false;
+    }
+
+    // Status filter
+    if (filter.statusFilter != null) {
+      if (filter.statusFilter == 'premium' && !user.isPremium) return false;
+      if (filter.statusFilter == 'free' && user.isPremium) return false;
+    }
+
+    // Profile filter: named (registered), unknown (guests),
+    // incomplete (missing any of: name, phone, email).
+    if (filter.profileFilter != null) {
+      final unknown = isUnknownUser(user);
+      if (filter.profileFilter == 'named' && unknown) return false;
+      if (filter.profileFilter == 'unknown' && !unknown) return false;
+      if (filter.profileFilter == 'incomplete' && !isIncompleteProfile(user)) {
+        return false;
+      }
+    }
+
+    return true;
+  }).toList();
 }
 
 class UsersListScreen extends ConsumerStatefulWidget {
@@ -340,44 +384,10 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
     final telemetryMap =
         ref.watch(usersTelemetryProvider).valueOrNull ?? const <String, UserTelemetry>{};
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final incompleteCount =
-        state.users.where((u) => !u.hasCompleteProfile).length;
+    final incompleteCount = state.users.where(isIncompleteProfile).length;
 
     // Filter users based on search and filters
-    final filteredUsers = state.users.where((user) {
-      // Search filter
-      if (filter.searchQuery.isNotEmpty) {
-        final query = filter.searchQuery.toLowerCase();
-        final nameMatch = user.fullName?.toLowerCase().contains(query) ?? false;
-        final emailMatch = user.email.toLowerCase().contains(query);
-        final phoneMatch =
-            user.phoneNumber?.toLowerCase().contains(query) ?? false;
-        if (!nameMatch && !emailMatch && !phoneMatch) return false;
-      }
-
-      // Role filter
-      if (filter.roleFilter != null && user.role != filter.roleFilter) {
-        return false;
-      }
-
-      // Status filter
-      if (filter.statusFilter != null) {
-        if (filter.statusFilter == 'premium' && !user.isPremium) return false;
-        if (filter.statusFilter == 'free' && user.isPremium) return false;
-      }
-
-      // Profile filter: named (registered), unknown (guests), incomplete (missing profile fields)
-      if (filter.profileFilter != null) {
-        final unknown = isUnknownUser(user);
-        if (filter.profileFilter == 'named' && unknown) return false;
-        if (filter.profileFilter == 'unknown' && !unknown) return false;
-        if (filter.profileFilter == 'incomplete' && user.hasCompleteProfile) {
-          return false;
-        }
-      }
-
-      return true;
-    }).toList();
+    final filteredUsers = filterAdminUsers(state.users, filter);
 
     final selectedUsers = filteredUsers
         .where((u) => _selectedUserIds.contains(u.id))
@@ -1867,21 +1877,15 @@ class _UserRow extends StatelessWidget {
                         builder: (context) {
                           final hasEmail =
                               user.email.trim().isNotEmpty &&
-                              user.email != 'No Email';
-                          final hasPhone =
-                              user.phoneNumber != null &&
-                              user.phoneNumber!.trim().isNotEmpty;
+                              user.email.toLowerCase() != 'no email';
+                          final displayPhone = user.effectivePhoneNumber;
+                          final hasPhone = displayPhone != null;
                           // Phone-only signups have no name yet. Show the phone
                           // (or WhatsApp) as the identifier instead of the
                           // "مستخدم بدون اسم" placeholder, and suppress the
                           // duplicate phone line below when it's used as the name.
                           final displayLabel = user.fullName ??
-                              (hasPhone
-                                  ? user.phoneNumber!
-                                  : (user.whatsappNumber != null &&
-                                          user.whatsappNumber!.trim().isNotEmpty
-                                      ? user.whatsappNumber!
-                                      : 'مستخدم بدون اسم'));
+                              (hasPhone ? displayPhone : 'مستخدم بدون اسم');
                           final phoneUsedAsName =
                               user.fullName == null && hasPhone;
                           final secondaryColor = isDark
@@ -1939,7 +1943,7 @@ class _UserRow extends StatelessWidget {
                                     const SizedBox(width: 4),
                                     Flexible(
                                       child: Text(
-                                        user.phoneNumber!,
+                                        displayPhone,
                                         style: TextStyle(
                                           fontSize: 12,
                                           color: secondaryColor,
@@ -1950,7 +1954,7 @@ class _UserRow extends StatelessWidget {
                                     const SizedBox(width: 2),
                                     GestureDetector(
                                       onTap: () {
-                                        Clipboard.setData(ClipboardData(text: user.phoneNumber!));
+                                        Clipboard.setData(ClipboardData(text: displayPhone));
                                         ScaffoldMessenger.of(context).showSnackBar(
                                           const SnackBar(content: Text('Copied'), duration: Duration(seconds: 1)),
                                         );
