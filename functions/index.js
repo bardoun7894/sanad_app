@@ -3920,3 +3920,24 @@ const therapistReviewHandlers = createTherapistReviewHandlers({
 exports.recomputeTherapistRatings =
   therapistReviewHandlers.recomputeTherapistRatings;
 
+// ============================================================================
+// Admin Notifications Studio — Audience Segmentation, Test Send & Scheduling
+// ============================================================================
+const {
+  createAdminNotificationsHandlers,
+} = require('./lib/adminNotificationsHandlers');
+const adminNotificationsHandlers = createAdminNotificationsHandlers(db);
+exports.adminEstimateNotificationAudience =
+  adminNotificationsHandlers.adminEstimateNotificationAudience;
+exports.adminSendTestNotification =
+  adminNotificationsHandlers.adminSendTestNotification;
+exports.adminCreateNotificationCampaign =
+  adminNotificationsHandlers.adminCreateNotificationCampaign;
+exports.adminCancelNotificationCampaign =
+  adminNotificationsHandlers.adminCancelNotificationCampaign;
+exports.adminListNotificationCampaigns =
+  adminNotificationsHandlers.adminListNotificationCampaigns;
+exports.dispatchScheduledNotificationCampaigns =
+  adminNotificationsHandlers.dispatchScheduledNotificationCampaigns;
+
+

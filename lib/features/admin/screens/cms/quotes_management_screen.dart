@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/admin_content_provider.dart';
 import '../../models/cms_models.dart';
+import '../../widgets/monthly_calendar_import_dialog.dart';
+import '../../../../core/l10n/language_provider.dart';
+import '../../../../core/providers/system_settings_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/glass_card.dart';
 
@@ -18,6 +21,9 @@ class _QuotesManagementScreenState
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(adminContentProvider);
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
+    final settings =
+        ref.watch(systemSettingsProvider).valueOrNull ?? const SystemSettings();
     final theme = Theme.of(context);
     final textColor = theme.textTheme.bodyLarge?.color ?? Colors.white;
 
@@ -26,8 +32,26 @@ class _QuotesManagementScreenState
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        title: Text('Quotes Management', style: TextStyle(color: textColor)),
+        title: Text(
+          isAr ? 'إدارة الاقتباسات اليومية' : 'Quotes Management',
+          style: TextStyle(color: textColor),
+        ),
         actions: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            child: OutlinedButton.icon(
+              onPressed: () => showMonthlyCalendarAndImportDialog(
+                context,
+                isAr: isAr,
+                onImported: () =>
+                    ref.read(adminContentProvider.notifier).loadQuotes(),
+              ),
+              icon: const Icon(Icons.calendar_month_rounded, size: 16),
+              label: Text(
+                isAr ? 'تقويم واستيراد الشهر' : 'Monthly Calendar & Import',
+              ),
+            ),
+          ),
           IconButton(
             icon: Icon(Icons.refresh_rounded, color: textColor),
             onPressed: () =>
@@ -40,88 +64,166 @@ class _QuotesManagementScreenState
         backgroundColor: AppColors.primary,
         child: const Icon(Icons.add_rounded, color: Colors.white),
       ),
-      body: state.isLoading && state.quotes.isEmpty
-          ? const Center(
-              child: CircularProgressIndicator(color: AppColors.primary),
-            )
-          : ListView.builder(
-              padding: const EdgeInsets.all(24),
-              itemCount: state.quotes.length,
-              itemBuilder: (context, index) {
-                final quote = state.quotes[index];
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: GlassCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.primary.withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                quote.category.toUpperCase(),
-                                style: const TextStyle(
-                                  color: AppColors.primary,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                            Row(
-                              children: [
-                                IconButton(
-                                  icon: Icon(
-                                    Icons.edit_outlined,
-                                    color: textColor.withValues(alpha: 0.5),
-                                    size: 20,
-                                  ),
-                                  onPressed: () => _showQuoteDialog(quote),
-                                ),
-                                IconButton(
-                                  icon: Icon(
-                                    Icons.delete_outline_rounded,
-                                    color: AppColors.error.withValues(alpha: 0.5),
-                                    size: 20,
-                                  ),
-                                  onPressed: () => _deleteQuote(quote.id),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          '"${quote.text}"',
-                          style: TextStyle(
-                            color: textColor,
-                            fontSize: 16,
-                            fontStyle: FontStyle.italic,
-                            height: 1.4,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          '- ${quote.author}',
-                          style: TextStyle(
-                            color: textColor.withValues(alpha: 0.6),
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+            child: GlassCard(
+              child: SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 2,
+                ),
+                secondary: Icon(
+                  settings.showDailyQuoteCard
+                      ? Icons.visibility_rounded
+                      : Icons.visibility_off_rounded,
+                  color: settings.showDailyQuoteCard
+                      ? AppColors.primary
+                      : AppColors.statusWarning,
+                ),
+                title: Text(
+                  isAr
+                      ? 'إظهار بطاقة الاقتباسات اليومية في الصفحة الرئيسية'
+                      : 'Show Daily Quotes Card on Home Screen',
+                  style: TextStyle(
+                    color: textColor,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
                   ),
-                );
-              },
+                ),
+                subtitle: Text(
+                  settings.showDailyQuoteCard
+                      ? (isAr
+                            ? 'ظاهرة حالياً — إيقاف المفتاح يخفيها فوراً دون حذف الاقتباسات أو جدولها'
+                            : 'Visible now — turning off hides immediately without deleting quotes')
+                      : (isAr
+                            ? 'مخفية حالياً لتقليل ازدحام الرئيسية — يمكنك إعادتها في أي وقت'
+                            : 'Currently hidden — turn on anytime to show again'),
+                  style: TextStyle(
+                    color: textColor.withValues(alpha: 0.65),
+                    fontSize: 12,
+                  ),
+                ),
+                value: settings.showDailyQuoteCard,
+                onChanged: (v) async {
+                  await ref
+                      .read(systemSettingsProvider.notifier)
+                      .updateSetting('show_daily_quote_card', v);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          v
+                              ? (isAr
+                                    ? 'تم إظهار بطاقة الاقتباسات اليومية في الرئيسية'
+                                    : 'Daily Quote card enabled on Home')
+                              : (isAr
+                                    ? 'تم إخفاء بطاقة الاقتباسات اليومية مؤقتاً'
+                                    : 'Daily Quote card hidden on Home'),
+                        ),
+                        backgroundColor: AppColors.statusSuccess,
+                      ),
+                    );
+                  }
+                },
+              ),
             ),
+          ),
+          Expanded(
+            child: state.isLoading && state.quotes.isEmpty
+                ? const Center(
+                    child: CircularProgressIndicator(color: AppColors.primary),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(24),
+                    itemCount: state.quotes.length,
+                    itemBuilder: (context, index) {
+                      final quote = state.quotes[index];
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: GlassCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primary.withValues(
+                                        alpha: 0.1,
+                                      ),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      quote.category.toUpperCase(),
+                                      style: const TextStyle(
+                                        color: AppColors.primary,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                  Row(
+                                    children: [
+                                      IconButton(
+                                        icon: Icon(
+                                          Icons.edit_outlined,
+                                          color: textColor.withValues(
+                                            alpha: 0.5,
+                                          ),
+                                          size: 20,
+                                        ),
+                                        onPressed: () =>
+                                            _showQuoteDialog(quote),
+                                      ),
+                                      IconButton(
+                                        icon: Icon(
+                                          Icons.delete_outline_rounded,
+                                          color: AppColors.error.withValues(
+                                            alpha: 0.5,
+                                          ),
+                                          size: 20,
+                                        ),
+                                        onPressed: () => _deleteQuote(quote.id),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                '"${quote.text}"',
+                                style: TextStyle(
+                                  color: textColor,
+                                  fontSize: 16,
+                                  fontStyle: FontStyle.italic,
+                                  height: 1.4,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                '- ${quote.author}',
+                                style: TextStyle(
+                                  color: textColor.withValues(alpha: 0.6),
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
     );
   }
 

@@ -88,10 +88,66 @@ function isUserPremium(data) {
   return status === 'active' || status === 'trialing';
 }
 
+function hasRealUserName(data) {
+  const candidates = [
+    data.display_name,
+    data.name,
+    data.full_name,
+    [data.first_name, data.last_name].filter(Boolean).join(' '),
+  ];
+  return candidates.some((raw) => {
+    if (typeof raw !== 'string') return false;
+    const t = raw.trim().toLowerCase();
+    return t.length > 0 && t !== 'user' && t !== 'مستخدم';
+  });
+}
+
 function isProfileComplete(data) {
   if (!data) return false;
-  if (data.has_complete_profile === true) return true;
-  return Boolean((data.first_name || data.display_name || data.name) && (data.phone || data.phone_number));
+  const hasName = hasRealUserName(data);
+  const phone = String(
+    data.phone || data.phone_number || data.whatsapp_number || ''
+  ).trim();
+  const email = String(data.email || '').trim();
+  const hasEmail =
+    email.length > 0 &&
+    email.toLowerCase() !== 'no email' &&
+    email.includes('@');
+  if (hasName && phone.length > 0 && hasEmail) return true;
+  if (data.has_complete_profile === true) {
+    const explicitMissingEmail = 'email' in data && !hasEmail;
+    const explicitMissingPhone =
+      ('phone' in data || 'phone_number' in data || 'whatsapp_number' in data) &&
+      !phone;
+    return hasName && !explicitMissingEmail && !explicitMissingPhone;
+  }
+  return false;
+}
+
+function isDemoUserDoc(data) {
+  return Boolean(data && data.is_demo === true);
+}
+
+/**
+ * Matches AdminUsersProvider.isGuestUser & DashboardStats:
+ * - auth_provider === 'anonymous'
+ * - OR missing/unknown provider with neither email nor phone.
+ */
+function isGuestUserDoc(data) {
+  if (!data) return true;
+  const provider = data.auth_provider;
+  if (provider === 'anonymous') return true;
+  const email = String(data.email || '').trim();
+  const phone = String(data.phone_number || data.phone || '').trim();
+  const noEmail = !email || email === 'No Email';
+  const noPhone = !phone;
+  const unknownProvider = provider == null || provider === '' || provider === 'unknown';
+  return unknownProvider && noEmail && noPhone;
+}
+
+function isExcludedBasicUser(data) {
+  if (!data) return false;
+  return isDemoUserDoc(data) || data.auth_provider === 'anonymous';
 }
 
 /**
@@ -107,7 +163,16 @@ function isProfileComplete(data) {
  */
 function computeUsageInsights({ users, events, journeyEvents = [], now, windowDays = 30, topN = 10 }) {
   const since = now - windowDays * DAY_MS;
-  const userById = new Map(users.map((u) => [u.id, u.data || {}]));
+  const excludedIds = new Set();
+  const realUsers = [];
+  for (const u of users) {
+    if (isExcludedBasicUser(u.data)) {
+      excludedIds.add(u.id);
+    } else {
+      realUsers.push(u);
+    }
+  }
+  const userById = new Map(realUsers.map((u) => [u.id, u.data || {}]));
   const isPatient = (uid) => userById.has(uid) && (userById.get(uid).role || 'user') === 'user';
 
   // ── Active users from presence fields ──────────────────────────────────
@@ -120,7 +185,7 @@ function computeUsageInsights({ users, events, journeyEvents = [], now, windowDa
   let profileCompletedCount = 0;
   let subscribedCount = 0;
 
-  for (const { id, data } of users) {
+  for (const { id, data } of realUsers) {
     const seen = Math.max(toMillis(data.last_seen) || 0, toMillis(data.last_login) || 0) || null;
     if (seen) lastSeenById.set(id, seen);
     if (seen && seen >= now - DAY_MS) active1++;
@@ -172,7 +237,7 @@ function computeUsageInsights({ users, events, journeyEvents = [], now, windowDa
   for (const ev of events) {
     const s = section[ev.section];
     const at = toMillis(ev.at);
-    if (!s || !ev.uid || !at || at > now + DAY_MS) continue;
+    if (!s || !ev.uid || excludedIds.has(ev.uid) || !at || at > now + DAY_MS) continue;
     const weight = Math.max(1, Number(ev.weight) || 1);
 
     s.eventsAllTime += weight;
@@ -219,7 +284,7 @@ function computeUsageInsights({ users, events, journeyEvents = [], now, windowDa
   for (const je of journeyEvents) {
     const s = section[je.section];
     const at = toMillis(je.at);
-    if (!s || !je.uid || !at || at > now + DAY_MS) continue;
+    if (!s || !je.uid || excludedIds.has(je.uid) || !at || at > now + DAY_MS) continue;
     const durRaw = Number(je.durationSeconds);
     const duration = Number.isFinite(durRaw) ? Math.max(1, Math.min(3600, Math.round(durRaw))) : 0;
 
@@ -360,7 +425,7 @@ function computeUsageInsights({ users, events, journeyEvents = [], now, windowDa
   });
 
   const segments = buildTargetingSegments({
-    users,
+    users: realUsers,
     perUser,
     lastSeenById,
     bookedEver,
@@ -393,7 +458,7 @@ function computeUsageInsights({ users, events, journeyEvents = [], now, windowDa
   return {
     generatedAt: new Date(now).toISOString(),
     windowDays,
-    totals: { users: users.length, active1d: active1, active7d: active7, active30d: active30, newUsers },
+    totals: { users: realUsers.length, active1d: active1, active7d: active7, active30d: active30, newUsers },
     sections,
     topUsers,
     firstFeature,
@@ -436,6 +501,31 @@ async function loadUsageInsights(db, { now = Date.now(), windowDays = 30, topN =
     }
   };
 
+  // Private journal text stays 100% locally encrypted on-device; aggregate
+  // privacy-safe journal check-in / visit flags from monthly_challenge_logs.
+  const loadJournalChallengeVisits = async () => {
+    try {
+      const snap = await db
+        .collectionGroup('monthly_challenge_logs')
+        .select('journal_visited', 'completed_at', 'updated_at')
+        .get();
+      const out = [];
+      for (const d of snap.docs) {
+        if (d.get('journal_visited') === true) {
+          out.push({
+            section: 'journal',
+            uid: parentUid(d),
+            at: d.get('completed_at') || d.get('updated_at'),
+          });
+        }
+      }
+      return out;
+    } catch (err) {
+      console.warn('[usageInsights] Could not read monthly_challenge_logs for journal visits:', err.message);
+      return [];
+    }
+  };
+
   const [
     usersSnap,
     moodSnap,
@@ -447,6 +537,7 @@ async function loadUsageInsights(db, { now = Date.now(), windowDays = 30, topN =
     postSnap,
     messageSnap,
     journeyEvents,
+    journalChallengeEvents,
   ] = await Promise.all([
     db
       .collection('users')
@@ -455,6 +546,8 @@ async function loadUsageInsights(db, { now = Date.now(), windowDays = 30, topN =
         'last_seen',
         'last_login',
         'role',
+        'auth_provider',
+        'is_demo',
         'display_name',
         'name',
         'first_name',
@@ -479,12 +572,25 @@ async function loadUsageInsights(db, { now = Date.now(), windowDays = 30, topN =
     // support threads also hold admin broadcasts and welcome messages.
     db.collectionGroup('messages').select('sender_id', 'timestamp').get(),
     loadJourneyEvents(),
+    loadJournalChallengeVisits(),
   ]);
+
+  const includedUsers = [];
+  const excludedUserIds = new Set();
+  for (const d of usersSnap.docs) {
+    const data = d.data();
+    if (isDemoUserDoc(data) || isGuestUserDoc(data)) {
+      excludedUserIds.add(d.id);
+    } else {
+      includedUsers.push({ id: d.id, data });
+    }
+  }
 
   const events = [];
   moodSnap.docs.forEach((d) => events.push({ section: 'mood', uid: parentUid(d), at: d.get('date') }));
   challengeSnap.docs.forEach((d) => events.push({ section: 'challenges', uid: parentUid(d), at: d.get('completed_at') }));
   testSnap.docs.forEach((d) => events.push({ section: 'tests', uid: parentUid(d), at: d.get('created_at') }));
+  journalChallengeEvents.forEach((ev) => events.push(ev));
   aiSnap.docs.forEach((d) => {
     const uid = d.get('user_id');
     events.push({ section: 'aiChat', uid, at: d.get('created_at') });
@@ -515,14 +621,25 @@ async function loadUsageInsights(db, { now = Date.now(), windowDays = 30, topN =
     }
   });
 
+  const filteredEvents = events.filter((ev) => !excludedUserIds.has(ev.uid));
+  const filteredJourneyEvents = journeyEvents.filter((je) => !excludedUserIds.has(je.uid));
+
   return computeUsageInsights({
-    users: usersSnap.docs.map((d) => ({ id: d.id, data: d.data() })),
-    events,
-    journeyEvents,
+    users: includedUsers,
+    events: filteredEvents,
+    journeyEvents: filteredJourneyEvents,
     now,
     windowDays,
     topN,
   });
 }
 
-module.exports = { computeUsageInsights, loadUsageInsights, toMillis, SECTIONS, NOT_TRACKED };
+module.exports = {
+  computeUsageInsights,
+  loadUsageInsights,
+  toMillis,
+  isDemoUserDoc,
+  isGuestUserDoc,
+  SECTIONS,
+  NOT_TRACKED,
+};

@@ -60,6 +60,15 @@ class ChatThread {
   final DateTime lastMessageTime;
   final int unreadCount;
 
+  /// Admin triage priority: `'normal'`, `'high'`, or `'urgent'`.
+  final String priority;
+
+  /// Explicit clinical/safety risk flag toggled inside the conversation.
+  final bool riskFlag;
+
+  /// Optional short note explaining why the thread was flagged for risk.
+  final String? riskNote;
+
   ChatThread({
     required this.userId,
     required this.userEmail,
@@ -67,10 +76,18 @@ class ChatThread {
     required this.lastMessage,
     required this.lastMessageTime,
     this.unreadCount = 0,
+    this.priority = 'normal',
+    this.riskFlag = false,
+    this.riskNote,
   });
 
   factory ChatThread.fromFirestore(DocumentSnapshot doc) {
-    final data = doc.data() as Map<String, dynamic>;
+    final data = (doc.data() as Map<String, dynamic>?) ?? const {};
+    final rawPriority = (data['priority'] as String?)?.trim().toLowerCase();
+    final priority =
+        rawPriority == 'urgent' || rawPriority == 'high' || rawPriority == 'normal'
+            ? rawPriority!
+            : 'normal';
     return ChatThread(
       userId: doc.id,
       userEmail: data['user_email'] ?? 'Unknown User',
@@ -79,8 +96,14 @@ class ChatThread {
       lastMessageTime:
           (data['last_message_time'] as Timestamp?)?.toDate() ?? DateTime.now(),
       unreadCount: data['unread_count_admin'] ?? 0,
+      priority: priority,
+      riskFlag: data['risk_flag'] == true,
+      riskNote: (data['risk_note'] as String?)?.trim(),
     );
   }
+
+  bool get isUrgentOrRisk =>
+      riskFlag || priority == 'urgent' || priority == 'high';
 
   /// Best-effort display name using only the data already on this thread.
   /// Treats the legacy 'User' placeholder as absent so the caller can fall
@@ -211,6 +234,42 @@ class AdminChatService {
       if (v != null && v.isNotEmpty) return v;
     }
     return null;
+  }
+
+  /// Updates triage metadata (`priority` and/or `risk_flag`) on a support chat
+  /// thread so admins can escalate priority and flag clinical risk directly
+  /// inside the conversation.
+  Future<void> updateThreadTriage({
+    required String userId,
+    String? priority,
+    bool? riskFlag,
+    String? riskNote,
+    String? updatedBy,
+  }) async {
+    final payload = <String, dynamic>{
+      'triage_updated_at': FieldValue.serverTimestamp(),
+    };
+    if (priority != null) {
+      final normalized = priority.trim().toLowerCase();
+      if (normalized == 'normal' ||
+          normalized == 'high' ||
+          normalized == 'urgent') {
+        payload['priority'] = normalized;
+      }
+    }
+    if (riskFlag != null) {
+      payload['risk_flag'] = riskFlag;
+    }
+    if (riskNote != null) {
+      payload['risk_note'] = riskNote.trim();
+    }
+    if (updatedBy != null && updatedBy.trim().isNotEmpty) {
+      payload['triage_updated_by'] = updatedBy.trim();
+    }
+    await _firestore
+        .collection('support_chats')
+        .doc(userId)
+        .set(payload, SetOptions(merge: true));
   }
 
   /// Stream of a single [ChatThread] by userId. Emits null when no doc exists.

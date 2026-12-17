@@ -305,6 +305,13 @@ class MusaidSuggestion {
   final String scheduleWindow;
   final String summaryAr;
   final String summaryEn;
+
+  /// Multiple rotating response variants so replies never feel robotic/repetitive.
+  /// When non-empty, `MusaidService` rotates automatically across these entries
+  /// (falling back to `[summaryAr]` / `[summaryEn]` if empty).
+  final List<String> responseVariantsAr;
+  final List<String> responseVariantsEn;
+
   final MusaidStepAction primaryStep;
   final List<MusaidStepAction> alternativeSteps;
   final bool isActive;
@@ -322,6 +329,8 @@ class MusaidSuggestion {
     this.scheduleWindow = 'all_day',
     required this.summaryAr,
     required this.summaryEn,
+    this.responseVariantsAr = const [],
+    this.responseVariantsEn = const [],
     required this.primaryStep,
     required this.alternativeSteps,
     this.isActive = true,
@@ -333,6 +342,32 @@ class MusaidSuggestion {
 
   String title(bool isArabic) => isArabic ? titleAr : titleEn;
   String summary(bool isArabic) => isArabic ? summaryAr : summaryEn;
+
+  /// Effective rotating response pool (always contains at least the primary summary).
+  List<String> effectiveVariants(bool isArabic) {
+    final primary = (isArabic ? summaryAr : summaryEn).trim();
+    final extras = (isArabic ? responseVariantsAr : responseVariantsEn)
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final merged = <String>[
+      if (primary.isNotEmpty) primary,
+      ...extras.where((e) => e != primary),
+    ];
+    if (merged.isEmpty) {
+      return [
+        isArabic
+            ? 'سمعتك. خلينا نبدأ بخطوة بسيطة وهادئة الآن.'
+            : 'I hear you. Let us start with one calm step right now.',
+      ];
+    }
+    return merged;
+  }
+
+  String summaryAtIndex(int index, {required bool isArabic}) {
+    final pool = effectiveVariants(isArabic);
+    return pool[index.abs() % pool.length];
+  }
 
   int get helpfulPercent {
     final total = helpfulYes + helpfulNo;
@@ -349,6 +384,8 @@ class MusaidSuggestion {
     String? scheduleWindow,
     String? summaryAr,
     String? summaryEn,
+    List<String>? responseVariantsAr,
+    List<String>? responseVariantsEn,
     MusaidStepAction? primaryStep,
     List<MusaidStepAction>? alternativeSteps,
     bool? isActive,
@@ -366,6 +403,8 @@ class MusaidSuggestion {
       scheduleWindow: scheduleWindow ?? this.scheduleWindow,
       summaryAr: summaryAr ?? this.summaryAr,
       summaryEn: summaryEn ?? this.summaryEn,
+      responseVariantsAr: responseVariantsAr ?? this.responseVariantsAr,
+      responseVariantsEn: responseVariantsEn ?? this.responseVariantsEn,
       primaryStep: primaryStep ?? this.primaryStep,
       alternativeSteps: alternativeSteps ?? this.alternativeSteps,
       isActive: isActive ?? this.isActive,
@@ -385,6 +424,8 @@ class MusaidSuggestion {
     'schedule_window': scheduleWindow,
     'summary_ar': summaryAr,
     'summary_en': summaryEn,
+    'response_variants_ar': responseVariantsAr,
+    'response_variants_en': responseVariantsEn,
     'primary_step': primaryStep.toMap(),
     'alternative_steps': alternativeSteps.map((s) => s.toMap()).toList(),
     'is_active': isActive,
@@ -405,6 +446,14 @@ class MusaidSuggestion {
       scheduleWindow: (map['schedule_window'] as String?) ?? 'all_day',
       summaryAr: (map['summary_ar'] as String?) ?? '',
       summaryEn: (map['summary_en'] as String?) ?? '',
+      responseVariantsAr: (map['response_variants_ar'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList(),
+      responseVariantsEn: (map['response_variants_en'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList(),
       primaryStep: map['primary_step'] is Map<String, dynamic>
           ? MusaidStepAction.fromMap(map['primary_step'] as Map<String, dynamic>)
           : MusaidStepLibrary.breathing3Min(),
@@ -458,7 +507,12 @@ class MusaidConfig {
     this.placeholderEn = "Example: I'm anxious and can't sleep...",
     this.privacyLineAr = 'كلامك ما بيتنشر ولا بيظهر باسمك',
     this.privacyLineEn = 'Your words are never posted or shown with your name',
-    this.homeSuggestionIds = const ['anxiety', 'sleep', 'relationships'],
+    this.homeSuggestionIds = const [
+      'anxiety',
+      'sleep',
+      'relationships',
+      'loneliness',
+    ],
     this.freeDailyAiLimit = 1,
     this.premiumDailyAiLimit = 5,
     this.monthlyCostCapUsd = 50.0,
@@ -494,9 +548,12 @@ class MusaidConfig {
     }
   }
 
-  /// Dynamically selects 3 Home pills respecting time-of-day & seasonal boosts
-  /// (Spec 013 line 80: e.g. prioritize sleep at night, work/exam stress in morning/exam season).
-  List<MusaidSuggestion> resolveHomeSuggestions({DateTime? now}) {
+  /// Dynamically selects up to [limit] (default 4) Home pills respecting
+  /// time-of-day & seasonal boosts (Spec 013 + Mohaned 2026-12-16 update).
+  List<MusaidSuggestion> resolveHomeSuggestions({
+    DateTime? now,
+    int limit = 4,
+  }) {
     final dt = now ?? DateTime.now();
     final hour = dt.hour;
     final currentWindow = (hour >= 21 || hour < 5)
@@ -533,15 +590,15 @@ class MusaidConfig {
     // 3. Configured Home quick chips
     for (final id in homeSuggestionIds) {
       addIfPresent(activeById[id]);
-      if (ordered.length >= 3) break;
+      if (ordered.length >= limit) break;
     }
 
-    // 4. Fill any remaining slots up to 3
+    // 4. Fill any remaining slots up to [limit]
     for (final s in active) {
       addIfPresent(s);
-      if (ordered.length >= 3) break;
+      if (ordered.length >= limit) break;
     }
-    return ordered.take(3).toList();
+    return ordered.take(limit).toList();
   }
 
   MusaidConfig copyWith({
@@ -706,6 +763,14 @@ class MusaidConfig {
             'الباين من كلامك إنو في قلق وتفكير زائد ضاغط عليك هسي. خلينا نبدأ بخطوة هادية وبسيطة.',
         summaryEn:
             'It sounds like anxiety and racing thoughts are weighing on you right now. Let us start with one calm step.',
+        responseVariantsAr: const [
+          'أفكارك المتسارعة متعبة فعلاً — ناخد نفس عميق سوا ونرجع للهدوء خطوة بخطوة.',
+          'ما تضغط على نفسك هسي؛ 3 دقائق تنفس هادئ تقدر تخفف شدة القلق فوراً.',
+        ],
+        responseVariantsEn: const [
+          'Racing thoughts can feel exhausting — let us slow down together with one simple step.',
+          'You do not have to solve everything at once; three calm minutes can ease the tension right now.',
+        ],
         primaryStep: MusaidStepLibrary.breathing3Min(),
         alternativeSteps: [
           MusaidStepLibrary.writeInJournal(),
@@ -724,6 +789,14 @@ class MusaidConfig {
             'قلة النوم بتتعب الجسم والراس. نبدأ بتهدئة بسيطة تريح بالك وتساعدك تنوم أهدى.',
         summaryEn:
             'Trouble sleeping drains both body and mind. Let us start with a gentle wind-down step.',
+        responseVariantsAr: const [
+          'السهر والتفكير بالليل بيزيد التوتر؛ جرب تمرين استرخاء خفيف يهيئ جسمك للنوم.',
+          'خلينا نطفي زحمة الأفكار بهدوء عشان تقدر تغفى بارتياح الليلة.',
+        ],
+        responseVariantsEn: const [
+          'Late-night thoughts keep the mind alert; let us try a brief relaxation reset for sleep.',
+          'Let us gently quiet the mental noise so your body can settle into rest tonight.',
+        ],
         primaryStep: MusaidStepLibrary.sleepWindDown(),
         alternativeSteps: [
           MusaidStepLibrary.writeInJournal(),
@@ -760,6 +833,14 @@ class MusaidConfig {
             'إحساس الوحدة صعب خصوصاً في الغربة. أنت ما براك، وفي ناس بتفهمك وتسمعك هنا.',
         summaryEn:
             'Loneliness feels heavy, especially far from home. You are not alone — supportive spaces are right here.',
+        responseVariantsAr: const [
+          'الشعور بالوحدة ثقيل، لكن وجودك هنا خطوة شجاعة. خلينا نفتح مساحة دافئة تسمعك.',
+          'مرات نحتاج بس نحس إنو في زول شايفنا وفاهمنا — تقدر تشارك براحتك وبخصوصية تامة.',
+        ],
+        responseVariantsEn: const [
+          'Loneliness weighs heavily, and reaching out takes courage. Let us open a warm space for you.',
+          'Sometimes we just need to feel heard — you can share safely and privately right now.',
+        ],
         primaryStep: MusaidStepLibrary.anonymousCommunity(),
         alternativeSteps: [
           MusaidStepLibrary.talkToSupport(),
@@ -778,6 +859,14 @@ class MusaidConfig {
             'الضغط المتواصل بيخلي الواحد يحس إنه مثقل. ناخد 3 دقائق نفصل فيها ونرجع أهدى.',
         summaryEn:
             'Constant pressure wears anyone down. Let us take 3 minutes to reset before your next task.',
+        responseVariantsAr: const [
+          'كثرة المسؤوليات بتستنزف طاقتك — وقفة قصيرة الآن بترجع ليك تركيزك وتوازنك.',
+          'خذ استراحة سريعة لنفسك؛ دقيقة وعي وتأريض بتفرق كتير وسط زحمة اليوم.',
+        ],
+        responseVariantsEn: const [
+          'Carrying too much drains your energy — a short reset right now helps restore clarity.',
+          'Pause for a brief breather; a grounding exercise makes a real difference in a heavy day.',
+        ],
         primaryStep: MusaidStepLibrary.grounding54321(),
         alternativeSteps: [
           MusaidStepLibrary.breathing3Min(),

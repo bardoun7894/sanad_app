@@ -848,6 +848,32 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Admin Operational Collections — strictly admin-only
+    match /admin_templates/{templateId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /admin_daily_tasks/{taskId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /notification_campaigns/{campaignId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Gold Coin milestone alerts — created by Cloud Functions Admin SDK only,
+    // read and acknowledged by admins in the admin notification bell.
+    match /admin_coin_milestone_alerts/{alertId} {
+      allow read: if isAdmin();
+      allow create, delete: if false;
+      allow update: if isAdmin() &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['acknowledged', 'acknowledged_at']) &&
+        request.resource.data.acknowledged is bool &&
+        (!('acknowledged_at' in request.resource.data) ||
+          request.resource.data.acknowledged_at is timestamp);
+    }
+
     // Default Deny
     match /{document=**} {
       allow read, write: if false;

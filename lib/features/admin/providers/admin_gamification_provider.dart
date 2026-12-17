@@ -77,6 +77,7 @@ class GamificationOverview {
   final int monthGoldCoins;
   final int activeCoinHolders;
   final List<CoinHolderSummary> topHolders;
+  final List<CoinHolderSummary> milestoneHolders;
   final int startedToday;
   final int completedToday;
   final int monthCompletions;
@@ -101,6 +102,7 @@ class GamificationOverview {
     this.monthGoldCoins = 0,
     this.activeCoinHolders = 0,
     this.topHolders = const [],
+    this.milestoneHolders = const [],
     this.startedToday = 0,
     this.completedToday = 0,
     this.monthCompletions = 0,
@@ -145,6 +147,18 @@ class GamificationOverview {
         )
         .toList();
 
+    final milestoneRaw = (coins['milestoneHolders'] as List?) ?? const [];
+    final milestoneHolders = milestoneRaw.isNotEmpty
+        ? milestoneRaw
+            .whereType<Map>()
+            .map(
+              (m) => CoinHolderSummary.fromMap(
+                m.map((k, v) => MapEntry(k.toString(), v)),
+              ),
+            )
+            .toList()
+        : holders.where((h) => h.goldCoins >= 15).toList();
+
     return GamificationOverview(
       yearMonth: (map['yearMonth'] as String?) ?? '',
       todayKey: (map['todayKey'] as String?) ?? '',
@@ -152,6 +166,7 @@ class GamificationOverview {
       monthGoldCoins: (coins['monthGoldCoins'] as num?)?.toInt() ?? 0,
       activeCoinHolders: (coins['activeCoinHolders'] as num?)?.toInt() ?? 0,
       topHolders: holders,
+      milestoneHolders: milestoneHolders,
       startedToday: (challenges['startedToday'] as num?)?.toInt() ?? 0,
       completedToday: (challenges['completedToday'] as num?)?.toInt() ?? 0,
       monthCompletions: (challenges['monthCompletions'] as num?)?.toInt() ?? 0,

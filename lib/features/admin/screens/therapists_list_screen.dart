@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/l10n/app_strings.dart';
+import '../../../core/l10n/language_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/responsive.dart';
 import '../providers/admin_therapist_provider.dart';
@@ -78,6 +79,9 @@ class _TherapistsListScreenState extends ConsumerState<TherapistsListScreen>
   Widget build(BuildContext context) {
     final state = ref.watch(adminTherapistProvider);
     final filter = ref.watch(therapistsFilterProvider);
+    final workloads = ref.watch(therapistWorkloadsProvider).valueOrNull ??
+        const <String, TherapistWorkload>{};
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
@@ -88,7 +92,7 @@ class _TherapistsListScreenState extends ConsumerState<TherapistsListScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Header
-            _buildHeader(isDark, state),
+            _buildHeader(isDark, state, isAr),
             const SizedBox(height: 24),
 
             // Search and Filters
@@ -112,16 +116,22 @@ class _TherapistsListScreenState extends ConsumerState<TherapistsListScreen>
                           _filterTherapists(state.pendingTherapists, filter),
                           isDark,
                           'pending',
+                          workloads: workloads,
+                          isAr: isAr,
                         ),
                         _buildTherapistsView(
                           _filterTherapists(state.approvedTherapists, filter),
                           isDark,
                           'approved',
+                          workloads: workloads,
+                          isAr: isAr,
                         ),
                         _buildTherapistsView(
                           _filterTherapists(state.rejectedTherapists, filter),
                           isDark,
                           'rejected',
+                          workloads: workloads,
+                          isAr: isAr,
                         ),
                       ],
                     ),
@@ -158,7 +168,7 @@ class _TherapistsListScreenState extends ConsumerState<TherapistsListScreen>
     }).toList();
   }
 
-  Widget _buildHeader(bool isDark, AdminTherapistState state) {
+  Widget _buildHeader(bool isDark, AdminTherapistState state, bool isAr) {
     final isMobile = AdminResponsive.isMobile(context);
     final totalCount = state.therapists.length;
     final approvedCount = state.approvedTherapists.length;
@@ -183,7 +193,7 @@ class _TherapistsListScreenState extends ConsumerState<TherapistsListScreen>
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
-              '$totalCount total',
+              isAr ? '$totalCount إجمالي' : '$totalCount total',
               style: TextStyle(
                 fontSize: 14,
                 color: isDark
@@ -192,11 +202,11 @@ class _TherapistsListScreenState extends ConsumerState<TherapistsListScreen>
               ),
             ),
             _StatDot(
-              label: '$approvedCount active',
+              label: isAr ? '$approvedCount نشط' : '$approvedCount active',
               color: AppColors.statusSuccess,
             ),
             _StatDot(
-              label: '$pendingCount pending',
+              label: isAr ? '$pendingCount بانتظار المراجعة' : '$pendingCount pending',
               color: AppColors.statusWarning,
             ),
           ],
@@ -239,14 +249,16 @@ class _TherapistsListScreenState extends ConsumerState<TherapistsListScreen>
         ),
         _ActionButton(
           icon: Icons.refresh_rounded,
-          label: 'Refresh',
+          label: isAr ? 'تحديث' : 'Refresh',
           isDark: isDark,
-          onPressed: () =>
-              ref.read(adminTherapistProvider.notifier).refresh(),
+          onPressed: () {
+            ref.read(adminTherapistProvider.notifier).refresh();
+            ref.invalidate(therapistWorkloadsProvider);
+          },
         ),
         FilledButton.icon(
           icon: const Icon(Icons.person_add_rounded, size: 16),
-          label: const Text('Add Therapist'),
+          label: Text(isAr ? 'إضافة أخصائي' : 'Add Therapist'),
           onPressed: () {
             showDialog(
               context: context,
@@ -619,16 +631,30 @@ class _TherapistsListScreenState extends ConsumerState<TherapistsListScreen>
   Widget _buildTherapistsView(
     List<TherapistProfile> therapists,
     bool isDark,
-    String status,
-  ) {
+    String status, {
+    required Map<String, TherapistWorkload> workloads,
+    required bool isAr,
+  }) {
     if (therapists.isEmpty) {
       return _buildEmptyState(isDark, status);
     }
 
     if (_isGridView) {
-      return _buildGridView(therapists, isDark, status);
+      return _buildGridView(
+        therapists,
+        isDark,
+        status,
+        workloads: workloads,
+        isAr: isAr,
+      );
     } else {
-      return _buildListView(therapists, isDark, status);
+      return _buildListView(
+        therapists,
+        isDark,
+        status,
+        workloads: workloads,
+        isAr: isAr,
+      );
     }
   }
 
@@ -686,8 +712,10 @@ class _TherapistsListScreenState extends ConsumerState<TherapistsListScreen>
   Widget _buildGridView(
     List<TherapistProfile> therapists,
     bool isDark,
-    String status,
-  ) {
+    String status, {
+    required Map<String, TherapistWorkload> workloads,
+    required bool isAr,
+  }) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final crossAxisCount = constraints.maxWidth > 1200
@@ -703,8 +731,8 @@ class _TherapistsListScreenState extends ConsumerState<TherapistsListScreen>
             mainAxisSpacing: 16,
             crossAxisSpacing: 16,
             mainAxisExtent: status == 'pending'
-                ? 360
-                : 280, // Fixed height prevents overflow
+                ? 400
+                : 325, // Room for capacity/workload strip without overflow
           ),
           itemCount: therapists.length,
           itemBuilder: (context, index) {
@@ -713,8 +741,13 @@ class _TherapistsListScreenState extends ConsumerState<TherapistsListScreen>
               therapist: therapist,
               isDark: isDark,
               status: status,
-              onTap: () =>
-                  context.pushNamed('adminTherapistDetail', extra: therapist),
+              workload: workloads[therapist.id],
+              isAr: isAr,
+              onTap: () => context.pushNamed(
+                'adminTherapistDetail',
+                queryParameters: {'id': therapist.id},
+                extra: therapist,
+              ),
               onApprove: status == 'pending'
                   ? () => _handleApprove(therapist)
                   : null,
@@ -731,8 +764,10 @@ class _TherapistsListScreenState extends ConsumerState<TherapistsListScreen>
   Widget _buildListView(
     List<TherapistProfile> therapists,
     bool isDark,
-    String status,
-  ) {
+    String status, {
+    required Map<String, TherapistWorkload> workloads,
+    required bool isAr,
+  }) {
     return Container(
       margin: const EdgeInsets.only(top: 8),
       decoration: AdminBento.cardDecoration(isDark),
@@ -749,8 +784,13 @@ class _TherapistsListScreenState extends ConsumerState<TherapistsListScreen>
             therapist: therapist,
             isDark: isDark,
             status: status,
-            onTap: () =>
-                context.pushNamed('adminTherapistDetail', extra: therapist),
+            workload: workloads[therapist.id],
+            isAr: isAr,
+            onTap: () => context.pushNamed(
+              'adminTherapistDetail',
+              queryParameters: {'id': therapist.id},
+              extra: therapist,
+            ),
             onApprove: status == 'pending'
                 ? () => _handleApprove(therapist)
                 : null,
@@ -829,6 +869,8 @@ class _TherapistCard extends StatelessWidget {
   final TherapistProfile therapist;
   final bool isDark;
   final String status;
+  final TherapistWorkload? workload;
+  final bool isAr;
   final VoidCallback onTap;
   final VoidCallback? onApprove;
   final VoidCallback? onReject;
@@ -837,6 +879,8 @@ class _TherapistCard extends StatelessWidget {
     required this.therapist,
     required this.isDark,
     required this.status,
+    required this.workload,
+    required this.isAr,
     required this.onTap,
     this.onApprove,
     this.onReject,
@@ -844,6 +888,7 @@ class _TherapistCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final effectiveWorkload = workload ?? computeTherapistWorkload(0);
     return Container(
       decoration: AdminBento.cardDecoration(isDark),
       child: Material(
@@ -861,7 +906,7 @@ class _TherapistCard extends StatelessWidget {
               Stack(
                 children: [
                   CircleAvatar(
-                    radius: 36,
+                    radius: 34,
                     backgroundColor: AppColors.primary.withValues(alpha: 0.1),
                     backgroundImage:
                         (therapist.photoUrl != null &&
@@ -903,7 +948,7 @@ class _TherapistCard extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
 
               // Name and Title inside Flexible to prevent overflow
               Flexible(
@@ -913,7 +958,7 @@ class _TherapistCard extends StatelessWidget {
                     Text(
                       therapist.name,
                       style: TextStyle(
-                        fontSize: 16,
+                        fontSize: 15.5,
                         fontWeight: FontWeight.w600,
                         color: isDark ? Colors.white : AppColors.textPrimary,
                       ),
@@ -921,9 +966,10 @@ class _TherapistCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 3),
                     Text(
-                      therapist.title ?? 'Mental Health Professional',
+                      therapist.title ??
+                          (isAr ? 'أخصائي صحة نفسية' : 'Mental Health Professional'),
                       style: TextStyle(
                         fontSize: 12,
                         color: isDark
@@ -934,7 +980,7 @@ class _TherapistCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     if (therapist.specialties.isNotEmpty)
                       Wrap(
                         alignment: WrapAlignment.center,
@@ -961,17 +1007,23 @@ class _TherapistCard extends StatelessWidget {
                   _StatItem(
                     icon: Icons.payments_outlined,
                     value: '${therapist.sessionPrice}',
-                    label: 'Session',
+                    label: isAr ? 'الجلسة' : 'Session',
                     isDark: isDark,
                   ),
                   const SizedBox(width: 16),
                   _StatItem(
                     icon: Icons.star_outline,
-                    value: '${therapist.rating.toStringAsFixed(1)}',
-                    label: 'Rating',
+                    value: therapist.rating.toStringAsFixed(1),
+                    label: isAr ? 'التقييم' : 'Rating',
                     isDark: isDark,
                   ),
                 ],
+              ),
+              const SizedBox(height: 10),
+              _WorkloadStrip(
+                workload: effectiveWorkload,
+                isDark: isDark,
+                isAr: isAr,
               ),
 
               if (status == 'pending' &&
@@ -993,7 +1045,7 @@ class _TherapistCard extends StatelessWidget {
                             ),
                           ),
                         ),
-                        child: const Text('Reject'),
+                        child: Text(isAr ? 'رفض' : 'Reject'),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -1011,7 +1063,7 @@ class _TherapistCard extends StatelessWidget {
                           ),
                           elevation: 0,
                         ),
-                        child: const Text('Approve'),
+                        child: Text(isAr ? 'اعتماد' : 'Approve'),
                       ),
                     ),
                   ],
@@ -1037,11 +1089,85 @@ class _TherapistCard extends StatelessWidget {
   }
 }
 
+class _WorkloadStrip extends StatelessWidget {
+  final TherapistWorkload workload;
+  final bool isDark;
+  final bool isAr;
+  final bool compact;
+
+  const _WorkloadStrip({
+    required this.workload,
+    required this.isDark,
+    required this.isAr,
+    this.compact = false,
+  });
+
+  Color get _statusColor => switch (workload.status) {
+        TherapistWorkloadStatus.available => AppColors.statusSuccess,
+        TherapistWorkloadStatus.busy => AppColors.statusWarning,
+        TherapistWorkloadStatus.full => AppColors.statusDanger,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _statusColor;
+    return Container(
+      width: compact ? 148 : double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: isDark ? 0.14 : 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.28)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                workload.label(isAr),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
+              Text(
+                '${workload.activeSessionsThisWeek}/${workload.weeklyCapacity} ${isAr ? "أسبوعياً" : "/wk"}',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  color: isDark
+                      ? AppColors.adminTextSecondary
+                      : AppColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: workload.utilization.clamp(0.0, 1.0),
+              minHeight: 4,
+              backgroundColor: color.withValues(alpha: 0.15),
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 // Therapist List Item Widget (List View)
 class _TherapistListItem extends StatelessWidget {
   final TherapistProfile therapist;
   final bool isDark;
   final String status;
+  final TherapistWorkload? workload;
+  final bool isAr;
   final VoidCallback onTap;
   final VoidCallback? onApprove;
   final VoidCallback? onReject;
@@ -1050,6 +1176,8 @@ class _TherapistListItem extends StatelessWidget {
     required this.therapist,
     required this.isDark,
     required this.status,
+    required this.workload,
+    required this.isAr,
     required this.onTap,
     this.onApprove,
     this.onReject,
@@ -1057,6 +1185,7 @@ class _TherapistListItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final effectiveWorkload = workload ?? computeTherapistWorkload(0);
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -1135,7 +1264,8 @@ class _TherapistListItem extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      therapist.title ?? 'Mental Health Professional',
+                      therapist.title ??
+                          (isAr ? 'أخصائي صحة نفسية' : 'Mental Health Professional'),
                       style: TextStyle(
                         fontSize: 12,
                         color: isDark
@@ -1171,7 +1301,16 @@ class _TherapistListItem extends StatelessWidget {
                         .toList(),
                   ),
                 ),
-              const SizedBox(width: 16),
+              const SizedBox(width: 14),
+
+              // Weekly Workload Pill
+              _WorkloadStrip(
+                workload: effectiveWorkload,
+                isDark: isDark,
+                isAr: isAr,
+                compact: true,
+              ),
+              const SizedBox(width: 14),
 
               // Rating
               Row(
@@ -1202,13 +1341,13 @@ class _TherapistListItem extends StatelessWidget {
                       onPressed: onReject,
                       icon: const Icon(Icons.close_rounded),
                       color: AppColors.statusDanger,
-                      tooltip: 'Reject',
+                      tooltip: isAr ? 'رفض' : 'Reject',
                     ),
                     IconButton(
                       onPressed: onApprove,
                       icon: const Icon(Icons.check_rounded),
                       color: AppColors.statusSuccess,
-                      tooltip: 'Approve',
+                      tooltip: isAr ? 'اعتماد' : 'Approve',
                     ),
                   ],
                 )

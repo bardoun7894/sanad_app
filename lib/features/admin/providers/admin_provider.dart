@@ -429,9 +429,9 @@ class DashboardStats {
 
   String get formattedRevenue {
     if (totalRevenue >= 1000) {
-      return 'SAR ${(totalRevenue / 1000).toStringAsFixed(1)}k';
+      return '\$${(totalRevenue / 1000).toStringAsFixed(1)}k';
     }
-    return 'SAR ${totalRevenue.toStringAsFixed(0)}';
+    return '\$${totalRevenue.toStringAsFixed(0)}';
   }
 
   String get usersTrend {
@@ -444,6 +444,22 @@ class DashboardStats {
 /// Store-review and screenshot accounts (`is_demo: true`) must not inflate the
 /// dashboard's user, premium, active or new-user counts.
 bool isDemoUser(Map<String, dynamic> data) => data['is_demo'] == true;
+
+/// Anonymous / guest accounts (matching [isGuestUser] in AdminUsersProvider)
+/// must not inflate Dashboard user totals or diverge from Users / User Journey.
+bool isGuestUserData(Map<String, dynamic> data) {
+  final authProvider = data['auth_provider'] as String?;
+  if (authProvider == 'anonymous') return true;
+  final email = (data['email'] as String? ?? '').trim();
+  final phone =
+      (data['phone_number'] as String? ?? data['phone'] as String? ?? '').trim();
+  final noEmail = email.isEmpty || email == 'No Email';
+  final noPhone = phone.isEmpty;
+  final unknownProvider = authProvider == null ||
+      authProvider.isEmpty ||
+      authProvider == 'unknown';
+  return unknownProvider && noEmail && noPhone;
+}
 
 // Dashboard Stats Provider
 final dashboardStatsProvider = FutureProvider<DashboardStats>((ref) async {
@@ -495,8 +511,9 @@ final dashboardStatsProvider = FutureProvider<DashboardStats>((ref) async {
     final faqsSnapshot = results[8];
     final therapistsSnapshot = results[9];
 
-    final userDocs =
-        usersSnapshot.docs.where((doc) => !isDemoUser(doc.data())).toList();
+    final userDocs = usersSnapshot.docs
+        .where((doc) => !isDemoUser(doc.data()) && !isGuestUserData(doc.data()))
+        .toList();
     final totalUsers = userDocs.length;
 
     // Count premium users

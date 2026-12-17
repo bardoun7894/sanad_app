@@ -66,4 +66,18 @@ void main() {
     final csv = buildUsersCsv([commaUser]);
     expect(csv, contains('"Smith, John"'));
   });
+
+  test('profile completeness column reflects name + phone + email', () {
+    final completeByFields = AdminUser(
+      id: 'u4',
+      displayName: 'Sharaf Abubaker',
+      phoneNumber: '+249912345678',
+      email: 'sharaf@example.com',
+      hasCompleteProfile: false,
+    );
+    final csv = buildUsersCsv([completeByFields, phoneOnly]);
+    final lines = csv.trim().split('\n');
+    expect(lines[1], contains(',نعم,'));
+    expect(lines[2], contains(',لا,'));
+  });
 }

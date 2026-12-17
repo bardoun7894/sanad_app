@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/l10n/language_provider.dart';
 import '../../providers/admin_content_provider.dart';
 import '../../models/cms_models.dart';
+import '../../widgets/monthly_calendar_import_dialog.dart';
 import '../../widgets/monthly_challenges_admin_dialogs.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/glass_card.dart';
@@ -73,6 +74,17 @@ class _ChallengesManagementScreenState
           style: TextStyle(color: textColor, fontWeight: FontWeight.w700),
         ),
         actions: [
+          TextButton.icon(
+            onPressed: () => showMonthlyCalendarAndImportDialog(
+              context,
+              isAr: isAr,
+              onImported: () =>
+                  ref.read(adminContentProvider.notifier).loadChallenges(),
+            ),
+            icon: const Icon(Icons.calendar_month_rounded, size: 18),
+            label: Text(isAr ? 'التقويم والاستيراد' : 'Calendar & Import'),
+          ),
+          const SizedBox(width: 4),
           TextButton.icon(
             onPressed: () =>
                 showSeedMonthlyChallengesDialog(context, ref, isAr: isAr),

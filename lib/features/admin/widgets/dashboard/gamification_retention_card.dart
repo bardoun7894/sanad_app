@@ -6,8 +6,8 @@ import '../../../../core/theme/app_colors.dart';
 import '../../providers/admin_gamification_provider.dart';
 
 /// 2026 Bento card on AdminDashboardScreen surfacing live metrics for the new
-/// Dec 2026 features: Gold Coins, Monthly Challenges & Badges, Sanad Reels,
-/// Official Posts, and Hooked Retention Health.
+/// Dec 2026 features: Gold Coins, Monthly Challenges & Badges, and Hooked
+/// Retention Health.
 class GamificationRetentionCard extends ConsumerWidget {
   const GamificationRetentionCard({super.key});
 
@@ -185,16 +185,6 @@ class GamificationRetentionCard extends ConsumerWidget {
                       sub: isAr
                           ? 'ذهبي ${data.goldBadges} • فضي ${data.silverBadges} • برونزي ${data.bronzeBadges}'
                           : 'Gold ${data.goldBadges} • Silver ${data.silverBadges} • Bronze ${data.bronzeBadges}',
-                      isDark: isDark,
-                    ),
-                    _MetricTile(
-                      icon: Icons.smart_display_rounded,
-                      accent: const Color(0xFF8B5CF6),
-                      label: isAr ? 'سند ريلز والمنشورات' : 'Reels & Official Posts',
-                      value: '${data.publishedReels} / ${data.totalReels}',
-                      sub: isAr
-                          ? '${data.totalReelViews} مشاهدة • ${data.officialPostsCount} منشور رسمي'
-                          : '${data.totalReelViews} views • ${data.officialPostsCount} official posts',
                       isDark: isDark,
                     ),
                     _MetricTile(

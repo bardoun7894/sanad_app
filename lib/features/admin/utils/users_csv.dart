@@ -16,11 +16,18 @@ import '../providers/admin_users_provider.dart';
 ///
 /// Escaping: RFC 4180 — fields containing commas or double-quotes are wrapped
 /// in double-quotes; embedded double-quotes are doubled.
-String buildUsersCsv(List<AdminUser> users) {
+String buildUsersCsv(
+  List<AdminUser> users, {
+  Map<String, int> goldCoinsByUid = const {},
+  Map<String, DateTime?> lastActiveByUid = const {},
+}) {
   final buf = StringBuffer();
 
   // UTF-8 BOM — Excel needs this to auto-detect UTF-8 Arabic text.
   buf.write('﻿');
+
+  final includeTelemetry =
+      goldCoinsByUid.isNotEmpty || lastActiveByUid.isNotEmpty;
 
   // Header row.
   buf.writeln(_row([
@@ -36,6 +43,8 @@ String buildUsersCsv(List<AdminUser> users) {
     'الملف مكتمل',
     'مزود الدخول',
     'تاريخ التسجيل',
+    if (includeTelemetry) 'العملات الذهبية',
+    if (includeTelemetry) 'آخر نشاط',
   ]));
 
   // Data rows — only the supplied (already-filtered) users.
@@ -50,9 +59,12 @@ String buildUsersCsv(List<AdminUser> users) {
       u.isPremium ? 'مدفوع' : 'مجاني',
       u.subscriptionStatus,
       u.assignedTherapistName ?? '',
-      u.hasCompleteProfile ? 'نعم' : 'لا',
+      u.hasBasicProfile ? 'نعم' : 'لا',
       u.authProvider ?? '',
       _formatDate(u.createdAt),
+      if (includeTelemetry) '${goldCoinsByUid[u.id] ?? 0}',
+      if (includeTelemetry)
+        _formatDate(lastActiveByUid[u.id] ?? u.updatedAt ?? u.createdAt),
     ]));
   }
 

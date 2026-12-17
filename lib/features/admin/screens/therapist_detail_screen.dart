@@ -3,11 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
-import '../../../../core/theme/app_colors.dart';
-import '../../../../core/utils/responsive.dart';
+import 'package:go_router/go_router.dart';
+import '../../../core/l10n/language_provider.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/responsive.dart';
 
-import '../../../../core/widgets/glass_card.dart';
-import '../../../../core/widgets/skeuomorphic_button.dart';
+import '../../../core/widgets/glass_card.dart';
+import '../../../core/widgets/skeuomorphic_button.dart';
 import '../../therapist_portal/models/therapist_profile.dart';
 import '../../reviews/models/review.dart';
 import '../../reviews/providers/review_provider.dart';
@@ -16,6 +18,188 @@ import '../providers/admin_therapist_provider.dart';
 import '../widgets/therapist_form_dialog.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../therapists/providers/therapist_assignment_provider.dart';
+
+/// Fallback loader for `/admin/therapists/detail?id=...` and
+/// `/admin/therapists/:therapistId` when GoRouter `state.extra` is absent
+/// (for example after a Flutter Web browser refresh or deep link).
+class TherapistDetailLoaderScreen extends ConsumerStatefulWidget {
+  final String therapistId;
+
+  const TherapistDetailLoaderScreen({super.key, required this.therapistId});
+
+  @override
+  ConsumerState<TherapistDetailLoaderScreen> createState() =>
+      _TherapistDetailLoaderScreenState();
+}
+
+class _TherapistDetailLoaderScreenState
+    extends ConsumerState<TherapistDetailLoaderScreen> {
+  Future<TherapistProfile?>? _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _loadTherapist();
+  }
+
+  Future<TherapistProfile?> _loadTherapist() async {
+    final id = widget.therapistId.trim();
+    if (id.isEmpty) return null;
+
+    final cached = ref.read(adminTherapistProvider).therapists;
+    for (final t in cached) {
+      if (t.id == id) return t;
+    }
+
+    final doc = await FirebaseFirestore.instance
+        .collection('therapists')
+        .doc(id)
+        .get()
+        .timeout(const Duration(seconds: 20));
+    if (!doc.exists) return null;
+    return TherapistProfile.fromFirestore(doc);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgColor = isDark
+        ? AppColors.adminBackground
+        : AppColors.backgroundLight;
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
+    final textColor =
+        Theme.of(context).textTheme.bodyLarge?.color ?? AppColors.textPrimary;
+
+    if (widget.therapistId.trim().isEmpty) {
+      return Scaffold(
+        backgroundColor: bgColor,
+        appBar: AppBar(
+          title: Text(
+            isAr ? 'تفاصيل الأخصائي' : 'Therapist Detail',
+            style: TextStyle(color: textColor, fontWeight: FontWeight.w700),
+          ),
+          foregroundColor: textColor,
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          leading: BackButton(
+            color: textColor,
+            onPressed: () => context.go('/admin/therapists'),
+          ),
+        ),
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.person_search_outlined, size: 48),
+              const SizedBox(height: 12),
+              Text(
+                isAr
+                    ? 'لم يتم تحديد الأخصائي — اختر أخصائياً من القائمة.'
+                    : 'No therapist selected — choose one from the list.',
+                style: TextStyle(color: textColor),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () => context.go('/admin/therapists'),
+                child: Text(isAr ? 'العودة لقائمة الأخصائيين' : 'Back to Therapists'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return FutureBuilder<TherapistProfile?>(
+      future: _future,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Scaffold(
+            backgroundColor: bgColor,
+            body: const Center(
+              child: CircularProgressIndicator(color: AppColors.primary),
+            ),
+          );
+        }
+        if (snapshot.hasError) {
+          return Scaffold(
+            backgroundColor: bgColor,
+            appBar: AppBar(
+              title: Text(
+                isAr ? 'تفاصيل الأخصائي' : 'Therapist Detail',
+                style: TextStyle(color: textColor, fontWeight: FontWeight.w700),
+              ),
+              foregroundColor: textColor,
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              leading: BackButton(
+                color: textColor,
+                onPressed: () => context.go('/admin/therapists'),
+              ),
+            ),
+            body: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.error_outline, size: 44, color: AppColors.error),
+                  const SizedBox(height: 12),
+                  Text(
+                    isAr
+                        ? 'تعذر تحميل بيانات الأخصائي'
+                        : 'Failed to load therapist profile',
+                    style: TextStyle(color: textColor),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: () => setState(() => _future = _loadTherapist()),
+                    child: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+        final therapist = snapshot.data;
+        if (therapist == null) {
+          return Scaffold(
+            backgroundColor: bgColor,
+            appBar: AppBar(
+              title: Text(
+                isAr ? 'تفاصيل الأخصائي' : 'Therapist Detail',
+                style: TextStyle(color: textColor, fontWeight: FontWeight.w700),
+              ),
+              foregroundColor: textColor,
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              leading: BackButton(
+                color: textColor,
+                onPressed: () => context.go('/admin/therapists'),
+              ),
+            ),
+            body: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.person_off_outlined, size: 44),
+                  const SizedBox(height: 12),
+                  Text(
+                    isAr ? 'الأخصائي غير موجود' : 'Therapist not found',
+                    style: TextStyle(color: textColor),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: () => context.go('/admin/therapists'),
+                    child: Text(isAr ? 'العودة لقائمة الأخصائيين' : 'Back to Therapists'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+        return TherapistDetailScreen(therapist: therapist);
+      },
+    );
+  }
+}
 
 class TherapistDetailScreen extends ConsumerStatefulWidget {
   final TherapistProfile therapist;
@@ -320,6 +504,9 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
+    final langCode = isAr ? 'ar' : 'en';
     final textColor = theme.textTheme.bodyLarge?.color ?? AppColors.textPrimary;
     final isMobile = AdminResponsive.isMobile(context);
 
@@ -334,12 +521,28 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
     );
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: isDark
+          ? AppColors.adminBackground
+          : AppColors.backgroundLight,
       appBar: AppBar(
-        title: const Text("Therapist Detail"),
+        title: Text(
+          isAr ? 'تفاصيل الأخصائي' : 'Therapist Detail',
+          style: TextStyle(color: textColor, fontWeight: FontWeight.w700),
+        ),
+        foregroundColor: textColor,
+        iconTheme: IconThemeData(color: textColor),
         backgroundColor: Colors.transparent,
         elevation: 0,
-        leading: BackButton(color: textColor),
+        leading: BackButton(
+          color: textColor,
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/admin/therapists');
+            }
+          },
+        ),
         actions: [
           IconButton(
             icon: const Icon(Icons.edit_rounded),
@@ -473,23 +676,25 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          widget.therapist.localizedName('en'),
+                          therapist.localizedName(langCode).isNotEmpty
+                              ? therapist.localizedName(langCode)
+                              : therapist.localizedName('en'),
                           style: TextStyle(
                             fontSize: isMobile ? 20 : 24,
                             fontWeight: FontWeight.bold,
-                            color: Colors.white,
+                            color: textColor,
                           ),
                         ),
                         Text(
-                          widget.therapist.localizedTitle('en').isEmpty
-                              ? 'Therapist'
-                              : widget.therapist.localizedTitle('en'),
+                          therapist.localizedTitle(langCode).isNotEmpty
+                              ? therapist.localizedTitle(langCode)
+                              : (isAr ? 'أخصائي نفسي' : 'Therapist'),
                           style: TextStyle(
-                            color: textColor.withValues(alpha: 0.6),
+                            color: textColor.withValues(alpha: 0.65),
                           ),
                         ),
                         const SizedBox(height: 8),
-                        _buildStatusBadge(widget.therapist.approvalStatus),
+                        _buildStatusBadge(therapist.approvalStatus),
                       ],
                     ),
                   ),
@@ -506,36 +711,46 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
                 final leftColumn = Column(
                   children: [
                     _buildSection(
-                      "Professional Bio",
+                      isAr ? 'النبذة المهنية' : 'Professional Bio',
                       Text(
-                        widget.therapist.localizedBio('en').isNotEmpty
-                            ? widget.therapist.localizedBio('en')
-                            : 'No bio provided',
+                        widget.therapist.localizedBio(langCode).isNotEmpty
+                            ? widget.therapist.localizedBio(langCode)
+                            : (widget.therapist.localizedBio('en').isNotEmpty
+                                  ? widget.therapist.localizedBio('en')
+                                  : (isAr
+                                        ? 'لا توجد نبذة مضافة'
+                                        : 'No bio provided')),
                         style: TextStyle(color: textColor, height: 1.5),
                       ),
                       textColor,
                     ),
                     const SizedBox(height: 24),
                     _buildSection(
-                      "Experience & Qualifications",
+                      isAr ? 'الخبرة والمؤهلات' : 'Experience & Qualifications',
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           _InfoRow(
-                            "Years of Exp",
-                            "${widget.therapist.yearsExperience} years",
+                            isAr ? 'سنوات الخبرة' : 'Years of Exp',
+                            isAr
+                                ? '${widget.therapist.yearsExperience} سنوات'
+                                : '${widget.therapist.yearsExperience} years',
                             textColor,
                           ),
                           _InfoRow(
-                            "Qualifications",
-                            widget.therapist.qualifications.join(", "),
+                            isAr ? 'المؤهلات' : 'Qualifications',
+                            widget.therapist.qualifications.isNotEmpty
+                                ? widget.therapist.qualifications.join('، ')
+                                : (isAr ? 'غير محددة' : 'Not provided'),
                             textColor,
                           ),
                           _InfoRow(
-                            "Specialties",
-                            widget.therapist.specialties
-                                .map((s) => s.name)
-                                .join(", "),
+                            isAr ? 'التخصصات' : 'Specialties',
+                            widget.therapist.specialties.isNotEmpty
+                                ? widget.therapist.specialties
+                                      .map((s) => s.name)
+                                      .join('، ')
+                                : (isAr ? 'غير محددة' : 'Not provided'),
                             textColor,
                           ),
                         ],
@@ -548,16 +763,33 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
                 final rightColumn = Column(
                   children: [
                     _buildSection(
-                      "Contact Info",
+                      isAr ? 'معلومات التواصل' : 'Contact Info',
                       Column(
                         children: [
-                          _InfoRow("Email", widget.therapist.email, textColor),
                           _InfoRow(
-                            "Phone",
-                            widget.therapist.phoneNumber ?? 'Not provided',
+                            isAr ? 'البريد الإلكتروني' : 'Email',
+                            widget.therapist.email,
+                            textColor,
+                          ),
+                          _InfoRow(
+                            isAr ? 'الهاتف' : 'Phone',
+                            widget.therapist.phoneNumber ??
+                                (isAr ? 'غير متوفر' : 'Not provided'),
                             textColor,
                           ),
                         ],
+                      ),
+                      textColor,
+                    ),
+                    const SizedBox(height: 24),
+                    _buildSection(
+                      isAr
+                          ? 'السعة وضغط الجلسات الأسبوعي'
+                          : 'Weekly Capacity & Workload',
+                      _buildCapacityCardContent(
+                        therapist: therapist,
+                        textColor: textColor,
+                        isAr: isAr,
                       ),
                       textColor,
                     ),
@@ -568,12 +800,12 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
                           Uri.parse(widget.therapist.licenseDocumentUrl!),
                         ),
                         baseColor: AppColors.primary,
-                        child: const Row(
+                        child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Icon(Icons.description_outlined, size: 18),
-                            SizedBox(width: 8),
-                            Text("View License"),
+                            const Icon(Icons.description_outlined, size: 18),
+                            const SizedBox(width: 8),
+                            Text(isAr ? 'عرض الترخيص' : 'View License'),
                           ],
                         ),
                       ),
@@ -605,7 +837,7 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
 
             // ── Assigned Users Section ─────────────────────────────
             _buildSection(
-              "Assigned Users",
+              isAr ? 'العملاء المسندون' : 'Assigned Users',
               _buildAssignedUsersSection(textColor),
               textColor,
             ),
@@ -614,8 +846,10 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
 
             // ── Verified Reviews & Comment-Only Moderation (Spec 014) ──
             _buildSection(
-              "Verified Reviews & Comment Moderation",
-              _buildReviewsModerationSection(therapist, textColor),
+              isAr
+                  ? 'التقييمات الموثقة وإشراف التعليقات'
+                  : 'Verified Reviews & Comment Moderation',
+              _buildReviewsModerationSection(therapist, textColor, isAr),
               textColor,
             ),
 
@@ -638,7 +872,11 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
                                 ? const CircularProgressIndicator(
                                     color: Colors.white,
                                   )
-                                : const Text("Approve Therapist"),
+                                : Text(
+                                    isAr
+                                        ? 'اعتماد الأخصائي'
+                                        : 'Approve Therapist',
+                                  ),
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -647,7 +885,9 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
                           child: SkeuomorphicButton(
                             onPressed: _isProcessing ? null : _showRejectDialog,
                             baseColor: AppColors.error,
-                            child: const Text("Reject Application"),
+                            child: Text(
+                              isAr ? 'رفض الطلب' : 'Reject Application',
+                            ),
                           ),
                         ),
                       ],
@@ -664,7 +904,11 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
                               ? const CircularProgressIndicator(
                                   color: Colors.white,
                                 )
-                              : const Text("Approve Therapist"),
+                              : Text(
+                                  isAr
+                                      ? 'اعتماد الأخصائي'
+                                      : 'Approve Therapist',
+                                ),
                         ),
                       ),
                       const SizedBox(width: 24),
@@ -672,7 +916,9 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
                         child: SkeuomorphicButton(
                           onPressed: _isProcessing ? null : _showRejectDialog,
                           baseColor: AppColors.error,
-                          child: const Text("Reject Application"),
+                          child: Text(
+                            isAr ? 'رفض الطلب' : 'Reject Application',
+                          ),
                         ),
                       ),
                     ],
@@ -682,6 +928,146 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildCapacityCardContent({
+    required TherapistProfile therapist,
+    required Color textColor,
+    required bool isAr,
+  }) {
+    final workloadsAsync = ref.watch(therapistWorkloadsProvider);
+    final workload = workloadsAsync.valueOrNull?[therapist.id] ??
+        computeTherapistWorkload(0);
+
+    final statusColor = switch (workload.status) {
+      TherapistWorkloadStatus.available => AppColors.statusSuccess,
+      TherapistWorkloadStatus.busy => AppColors.statusWarning,
+      TherapistWorkloadStatus.full => AppColors.statusDanger,
+    };
+
+    Future<void> adjustCapacity(int delta) async {
+      final nextCap = (workload.weeklyCapacity + delta).clamp(1, 80);
+      if (nextCap == workload.weeklyCapacity) return;
+      final adminId = ref.read(authProvider).user?.uid ?? 'unknown';
+      try {
+        await ref
+            .read(adminTherapistProvider.notifier)
+            .updateWeeklyCapacity(therapist.id, nextCap, adminId);
+        ref.invalidate(therapistWorkloadsProvider);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isAr
+                  ? 'تم تحديث السعة الأسبوعية إلى $nextCap جلسة'
+                  : 'Updated weekly capacity to $nextCap sessions',
+            ),
+            backgroundColor: AppColors.statusSuccess,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isAr ? 'تعذر تحديث السعة: $e' : 'Failed to update capacity: $e',
+            ),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: statusColor.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(99),
+              ),
+              child: Text(
+                workload.label(isAr),
+                style: TextStyle(
+                  color: statusColor,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Text(
+              '${workload.activeSessionsThisWeek} / ${workload.weeklyCapacity} ${isAr ? "جلسة هذا الأسبوع" : "sessions / wk"}',
+              style: TextStyle(
+                color: textColor,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: LinearProgressIndicator(
+            value: workload.utilization.clamp(0.0, 1.0),
+            minHeight: 8,
+            backgroundColor: textColor.withValues(alpha: 0.1),
+            color: statusColor,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          isAr
+              ? 'نسبة الإشغال للأيام السبعة القادمة: ${workload.utilizationPercent}%'
+              : 'Next 7-day utilization: ${workload.utilizationPercent}%',
+          style: TextStyle(
+            fontSize: 12,
+            color: textColor.withValues(alpha: 0.7),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                isAr ? 'الحد الأسبوعي للجلسات' : 'Weekly session limit',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: textColor,
+                ),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.remove_circle_outline_rounded, size: 20),
+              color: AppColors.primary,
+              tooltip: isAr ? 'تقليل السعة' : 'Decrease capacity',
+              onPressed: () => adjustCapacity(-5),
+            ),
+            Text(
+              '${workload.weeklyCapacity}',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: textColor,
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
+              color: AppColors.primary,
+              tooltip: isAr ? 'زيادة السعة' : 'Increase capacity',
+              onPressed: () => adjustCapacity(5),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -939,7 +1325,9 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
   Widget _buildReviewsModerationSection(
     TherapistProfile therapist,
     Color textColor,
+    bool isAr,
   ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final reviewsAsync = ref.watch(therapistReviewsProvider(therapist.id));
 
     return Column(
@@ -968,8 +1356,12 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
               Expanded(
                 child: Text(
                   therapist.reviewCount < kMinReviewsForPublicRating
-                      ? 'New on Sanad (${therapist.reviewCount}/$kMinReviewsForPublicRating reviews — numeric rating hidden from patients). Star ratings are immutable and cannot be deleted; admins may only hide offensive comments with a logged reason.'
-                      : 'Public Rating: ★ ${therapist.rating.toStringAsFixed(1)} (${therapist.reviewCount} verified). Star ratings are immutable and cannot be deleted; admins may only hide offensive comments with a logged reason.',
+                      ? (isAr
+                            ? 'جديد على سند (${therapist.reviewCount}/$kMinReviewsForPublicRating تقييمات — التقييم الرقمي مخفي عن العملاء). تقييم النجوم ثابت ولا يمكن حذفه؛ يمكن للإدارة فقط إخفاء التعليقات المسيئة مع تسجيل السبب.'
+                            : 'New on Sanad (${therapist.reviewCount}/$kMinReviewsForPublicRating reviews — numeric rating hidden from patients). Star ratings are immutable and cannot be deleted; admins may only hide offensive comments with a logged reason.')
+                      : (isAr
+                            ? 'التقييم العام: ★ ${therapist.rating.toStringAsFixed(1)} (${therapist.reviewCount} تقييم موثق). تقييم النجوم ثابت ولا يمكن حذفه؛ يمكن للإدارة فقط إخفاء التعليقات المسيئة مع تسجيل السبب.'
+                            : 'Public Rating: ★ ${therapist.rating.toStringAsFixed(1)} (${therapist.reviewCount} verified). Star ratings are immutable and cannot be deleted; admins may only hide offensive comments with a logged reason.'),
                   style: TextStyle(
                     color: textColor.withValues(alpha: 0.85),
                     fontSize: 12,
@@ -988,13 +1380,15 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
             ),
           ),
           error: (err, _) => Text(
-            'Could not load reviews: $err',
+            isAr ? 'تعذر تحميل التقييمات: $err' : 'Could not load reviews: $err',
             style: const TextStyle(color: Colors.redAccent, fontSize: 12),
           ),
           data: (reviews) {
             if (reviews.isEmpty) {
               return Text(
-                'No verified session reviews yet.',
+                isAr
+                    ? 'لا توجد تقييمات جلسات موثقة بعد.'
+                    : 'No verified session reviews yet.',
                 style: TextStyle(
                   color: textColor.withValues(alpha: 0.6),
                   fontStyle: FontStyle.italic,
@@ -1009,12 +1403,16 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
                   margin: const EdgeInsets.only(bottom: 10),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.04),
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.04)
+                        : AppColors.backgroundLight,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
                       color: review.commentHidden
                           ? Colors.amber.withValues(alpha: 0.45)
-                          : Colors.white.withValues(alpha: 0.1),
+                          : (isDark
+                                ? Colors.white.withValues(alpha: 0.1)
+                                : AppColors.borderLight),
                     ),
                   ),
                   child: Column(
@@ -1023,7 +1421,7 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
                       Row(
                         children: [
                           Text(
-                            review.visibleAuthorLabel(isArabic: false),
+                            review.visibleAuthorLabel(isArabic: isAr),
                             style: TextStyle(
                               color: textColor,
                               fontWeight: FontWeight.w700,
@@ -1046,7 +1444,7 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
                           ),
                           const Spacer(),
                           Text(
-                            'Booking: ${review.bookingId.length > 8 ? review.bookingId.substring(0, 8) : review.bookingId}',
+                            '${isAr ? 'الحجز' : 'Booking'}: ${review.bookingId.length > 8 ? review.bookingId.substring(0, 8) : review.bookingId}',
                             style: TextStyle(
                               color: textColor.withValues(alpha: 0.5),
                               fontSize: 11,
@@ -1072,7 +1470,9 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
                       if (review.commentHidden) ...[
                         const SizedBox(height: 6),
                         Text(
-                          'Hidden comment — Reason: ${review.hiddenReason ?? 'Not specified'}',
+                          isAr
+                              ? 'تعليق مخفي — السبب: ${review.hiddenReason ?? 'غير محدد'}'
+                              : 'Hidden comment — Reason: ${review.hiddenReason ?? 'Not specified'}',
                           style: const TextStyle(
                             color: Colors.amber,
                             fontSize: 11.5,
@@ -1087,21 +1487,21 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
                           child: review.commentHidden
                               ? OutlinedButton.icon(
                                   onPressed: () =>
-                                      _restoreReviewComment(review.id),
+                                      _restoreReviewComment(review.id, isAr),
                                   icon: const Icon(
                                     Icons.visibility_outlined,
                                     size: 15,
                                   ),
-                                  label: const Text(
-                                    'Restore Comment',
-                                    style: TextStyle(fontSize: 11.5),
+                                  label: Text(
+                                    isAr ? 'استعادة التعليق' : 'Restore Comment',
+                                    style: const TextStyle(fontSize: 11.5),
                                   ),
                                 )
                               : OutlinedButton.icon(
                                   onPressed: () =>
-                                      _showHideCommentDialog(review),
+                                      _showHideCommentDialog(review, isAr),
                                   style: OutlinedButton.styleFrom(
-                                    foregroundColor: Colors.amber,
+                                    foregroundColor: Colors.amber.shade800,
                                     side: BorderSide(
                                       color: Colors.amber.withValues(
                                         alpha: 0.45,
@@ -1112,9 +1512,11 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
                                     Icons.visibility_off_outlined,
                                     size: 15,
                                   ),
-                                  label: const Text(
-                                    'Hide Offensive Comment',
-                                    style: TextStyle(fontSize: 11.5),
+                                  label: Text(
+                                    isAr
+                                        ? 'إخفاء التعليق المسيء'
+                                        : 'Hide Offensive Comment',
+                                    style: const TextStyle(fontSize: 11.5),
                                   ),
                                 ),
                         ),
@@ -1130,28 +1532,34 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
     );
   }
 
-  Future<void> _showHideCommentDialog(Review review) async {
+  Future<void> _showHideCommentDialog(Review review, bool isAr) async {
     final reasonController = TextEditingController();
     final reason = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Hide Offensive Comment'),
+        title: Text(isAr ? 'إخفاء تعليق مسيء' : 'Hide Offensive Comment'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'The star rating remains intact and counted. Only the comment text will be replaced with a neutral policy notice.',
-              style: TextStyle(fontSize: 12.5),
+            Text(
+              isAr
+                  ? 'يبقى تقييم النجوم ثابتاً ومحسوباً. سيتم استبدال نص التعليق فقط بإشعار سياسة محايد.'
+                  : 'The star rating remains intact and counted. Only the comment text will be replaced with a neutral policy notice.',
+              style: const TextStyle(fontSize: 12.5),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: reasonController,
               maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Mandatory moderation reason',
-                hintText: 'e.g., Profanity / hate speech / spam',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                labelText: isAr
+                    ? 'سبب الإخفاء (إلزامي)'
+                    : 'Mandatory moderation reason',
+                hintText: isAr
+                    ? 'مثال: ألفاظ مسيئة / محتوى مزعج'
+                    : 'e.g., Profanity / hate speech / spam',
+                border: const OutlineInputBorder(),
               ),
             ),
           ],
@@ -1159,7 +1567,7 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
+            child: Text(isAr ? 'إلغاء' : 'Cancel'),
           ),
           FilledButton(
             onPressed: () {
@@ -1167,7 +1575,7 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
               if (text.isEmpty) return;
               Navigator.pop(ctx, text);
             },
-            child: const Text('Hide Comment'),
+            child: Text(isAr ? 'إخفاء التعليق' : 'Hide Comment'),
           ),
         ],
       ),
@@ -1186,8 +1594,12 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
           );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Comment hidden (star rating preserved).'),
+          SnackBar(
+            content: Text(
+              isAr
+                  ? 'تم إخفاء التعليق مع الحفاظ على تقييم النجوم.'
+                  : 'Comment hidden (star rating preserved).',
+            ),
             backgroundColor: AppColors.statusSuccess,
           ),
         );
@@ -1196,7 +1608,9 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to hide comment: $e'),
+            content: Text(
+              isAr ? 'فشل إخفاء التعليق: $e' : 'Failed to hide comment: $e',
+            ),
             backgroundColor: AppColors.error,
           ),
         );
@@ -1204,7 +1618,7 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
     }
   }
 
-  Future<void> _restoreReviewComment(String reviewId) async {
+  Future<void> _restoreReviewComment(String reviewId, bool isAr) async {
     try {
       final adminId = ref.read(authProvider).user?.uid ?? 'admin';
       await ref
@@ -1212,8 +1626,8 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
           .restoreReviewComment(reviewId: reviewId, adminId: adminId);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Comment restored.'),
+          SnackBar(
+            content: Text(isAr ? 'تمت استعادة التعليق.' : 'Comment restored.'),
             backgroundColor: AppColors.statusSuccess,
           ),
         );
@@ -1222,7 +1636,11 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to restore comment: $e'),
+            content: Text(
+              isAr
+                  ? 'فشلت استعادة التعليق: $e'
+                  : 'Failed to restore comment: $e',
+            ),
             backgroundColor: AppColors.error,
           ),
         );
@@ -1237,10 +1655,10 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
         children: [
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
-              color: Colors.white,
+              color: textColor,
             ),
           ),
           const SizedBox(height: 16),

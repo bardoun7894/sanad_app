@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +9,83 @@ import '../../notifications/models/app_notification.dart';
 import '../../notifications/providers/notification_provider.dart';
 import 'admin_bento_ui.dart';
 
+/// Instant one-time admin alert emitted when a user crosses 15, 30, or 60 Gold Coins.
+class CoinMilestoneAlert {
+  final String id;
+  final String uid;
+  final String userName;
+  final int coins;
+  final int threshold;
+  final String rewardLabelAr;
+  final String rewardLabelEn;
+  final DateTime createdAt;
+
+  const CoinMilestoneAlert({
+    required this.id,
+    required this.uid,
+    required this.userName,
+    required this.coins,
+    required this.threshold,
+    required this.rewardLabelAr,
+    required this.rewardLabelEn,
+    required this.createdAt,
+  });
+
+  factory CoinMilestoneAlert.fromDoc(
+    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    final d = doc.data();
+    final ts = d['created_at'];
+    final created = ts is Timestamp ? ts.toDate() : DateTime.now();
+    final threshold = (d['threshold'] as num?)?.toInt() ?? 15;
+    return CoinMilestoneAlert(
+      id: doc.id,
+      uid: (d['uid'] as String?) ?? '',
+      userName: (d['user_name'] as String?) ?? (d['uid'] as String?) ?? '',
+      coins: (d['coins'] as num?)?.toInt() ?? threshold,
+      threshold: threshold,
+      rewardLabelAr: (d['reward_label_ar'] as String?) ??
+          (threshold >= 60
+              ? 'جلسة مجانية'
+              : threshold >= 30
+                  ? 'خصم ٢٠٪ على جلسة'
+                  : 'خصم ١٠٪ على جلسة'),
+      rewardLabelEn: (d['reward_label_en'] as String?) ??
+          (threshold >= 60
+              ? 'Free session'
+              : threshold >= 30
+                  ? '20% session discount'
+                  : '10% session discount'),
+      createdAt: created,
+    );
+  }
+}
+
+final unreadCoinMilestoneAlertsProvider =
+    StreamProvider.autoDispose<List<CoinMilestoneAlert>>((ref) {
+  return FirebaseFirestore.instance
+      .collection('admin_coin_milestone_alerts')
+      .where('acknowledged', isEqualTo: false)
+      .snapshots()
+      .map((snap) {
+        final list = snap.docs.map(CoinMilestoneAlert.fromDoc).toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        return list;
+      });
+});
+
+Future<void> _acknowledgeMilestoneAlert(String alertId) async {
+  try {
+    await FirebaseFirestore.instance
+        .collection('admin_coin_milestone_alerts')
+        .doc(alertId)
+        .update({
+          'acknowledged': true,
+          'acknowledged_at': FieldValue.serverTimestamp(),
+        });
+  } catch (_) {}
+}
+
 class NotificationBell extends ConsumerWidget {
   final VoidCallback? onTap;
 
@@ -15,19 +93,30 @@ class NotificationBell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final s = S(ref.watch(languageProvider).language);
+    final lang = ref.watch(languageProvider).language;
+    final s = S(lang);
+    final isAr = lang == AppLanguage.arabic;
     final notificationState = ref.watch(notificationProvider);
-    final unreadCount = notificationState.unreadCount;
+    final coinAlerts =
+        ref.watch(unreadCoinMilestoneAlertsProvider).valueOrNull ?? const [];
+    final unreadCount = notificationState.unreadCount + coinAlerts.length;
 
     return AdminHeaderIconButton(
       icon: Icons.notifications_outlined,
       tooltip: s.notifications,
       badgeCount: unreadCount,
-      onTap: onTap ?? () => _showNotificationsPanel(context, ref, s),
+      onTap: onTap ??
+          () => _showNotificationsPanel(context, ref, s, isAr, coinAlerts),
     );
   }
 
-  void _showNotificationsPanel(BuildContext context, WidgetRef ref, S strings) {
+  void _showNotificationsPanel(
+    BuildContext context,
+    WidgetRef ref,
+    S strings,
+    bool isAr,
+    List<CoinMilestoneAlert> coinAlerts,
+  ) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isMobile = AdminResponsive.isMobile(context);
     final notificationState = ref.read(notificationProvider);
@@ -43,8 +132,10 @@ class NotificationBell extends ConsumerWidget {
         backgroundColor: Colors.transparent,
         builder: (sheetContext) => _MobileNotificationSheet(
           isDark: isDark,
+          isAr: isAr,
           strings: strings,
           notifications: notifications,
+          coinAlerts: coinAlerts,
           ref: ref,
         ),
       );
@@ -125,9 +216,9 @@ class NotificationBell extends ConsumerWidget {
                     ),
                     // Notification Items
                     Flexible(
-                      child: notificationState.isLoading
+                      child: notificationState.isLoading && coinAlerts.isEmpty
                           ? const Center(child: CircularProgressIndicator())
-                          : notifications.isEmpty
+                          : notifications.isEmpty && coinAlerts.isEmpty
                           ? Center(
                               child: Padding(
                                 padding: const EdgeInsets.all(16),
@@ -141,32 +232,69 @@ class NotificationBell extends ConsumerWidget {
                                 ),
                               ),
                             )
-                          : ListView.builder(
+                          : ListView(
                               shrinkWrap: true,
                               padding: EdgeInsets.zero,
-                              itemCount: notifications.length,
-                              itemBuilder: (context, index) {
-                                final notification = notifications[index];
-                                return _NotificationItem(
-                                  icon: _iconForType(notification.type),
-                                  iconColor: _colorForType(notification.type),
-                                  title: notification.title,
-                                  subtitle: notification.body,
-                                  time: _formatTimeAgo(
-                                    notification.createdAt,
-                                    strings,
+                              children: [
+                                if (coinAlerts.isNotEmpty) ...[
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                                    child: Text(
+                                      isAr
+                                          ? 'تنبيهات عتبات العملات الذهبية (${coinAlerts.length})'
+                                          : 'Gold Coin Milestone Alerts (${coinAlerts.length})',
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFFD97706),
+                                      ),
+                                    ),
                                   ),
-                                  isUnread: !notification.isRead,
-                                  isDark: isDark,
-                                  onTap: () {
-                                    ref
-                                        .read(notificationProvider.notifier)
-                                        .markAsRead(notification.id);
-                                    Navigator.pop(context);
-                                    context.go(notification.resolvedRoute);
-                                  },
-                                );
-                              },
+                                  ...coinAlerts.map(
+                                    (alert) => _CoinMilestoneAlertTile(
+                                      alert: alert,
+                                      isDark: isDark,
+                                      isAr: isAr,
+                                      onOpenProfile: () {
+                                        _acknowledgeMilestoneAlert(alert.id);
+                                        Navigator.pop(context);
+                                        context.go('/admin/users/${alert.uid}');
+                                      },
+                                      onDismiss: () {
+                                        _acknowledgeMilestoneAlert(alert.id);
+                                        Navigator.pop(context);
+                                      },
+                                    ),
+                                  ),
+                                  Divider(
+                                    height: 1,
+                                    color: isDark
+                                        ? AppColors.borderDark
+                                        : AppColors.border,
+                                  ),
+                                ],
+                                ...notifications.map(
+                                  (notification) => _NotificationItem(
+                                    icon: _iconForType(notification.type),
+                                    iconColor: _colorForType(notification.type),
+                                    title: notification.title,
+                                    subtitle: notification.body,
+                                    time: _formatTimeAgo(
+                                      notification.createdAt,
+                                      strings,
+                                    ),
+                                    isUnread: !notification.isRead,
+                                    isDark: isDark,
+                                    onTap: () {
+                                      ref
+                                          .read(notificationProvider.notifier)
+                                          .markAsRead(notification.id);
+                                      Navigator.pop(context);
+                                      context.go(notification.resolvedRoute);
+                                    },
+                                  ),
+                                ),
+                              ],
                             ),
                     ),
                     Divider(
@@ -360,17 +488,130 @@ class _NotificationItem extends StatelessWidget {
   }
 }
 
+class _CoinMilestoneAlertTile extends StatelessWidget {
+  final CoinMilestoneAlert alert;
+  final bool isDark;
+  final bool isAr;
+  final VoidCallback onOpenProfile;
+  final VoidCallback onDismiss;
+
+  const _CoinMilestoneAlertTile({
+    required this.alert,
+    required this.isDark,
+    required this.isAr,
+    required this.onOpenProfile,
+    required this.onDismiss,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final reward = isAr ? alert.rewardLabelAr : alert.rewardLabelEn;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      color: const Color(0xFFD97706).withValues(alpha: isDark ? 0.14 : 0.08),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(7),
+            decoration: BoxDecoration(
+              color: const Color(0xFFD97706).withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Icon(
+              Icons.monetization_on_rounded,
+              size: 18,
+              color: Color(0xFFD97706),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isAr
+                      ? '${alert.userName} وصل إلى ${alert.coins} عملة'
+                      : '${alert.userName} reached ${alert.coins} coins',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? Colors.white : AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  isAr
+                      ? 'مؤهل لـ $reward (عتبة ${alert.threshold} عملة)'
+                      : 'Eligible for $reward (${alert.threshold} coin milestone)',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isDark
+                        ? AppColors.adminTextSecondary
+                        : AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    FilledButton.tonalIcon(
+                      onPressed: onOpenProfile,
+                      icon: const Icon(Icons.person_outline_rounded, size: 14),
+                      label: Text(
+                        isAr ? 'فتح ملف العميل' : 'Open Profile',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    TextButton(
+                      onPressed: onDismiss,
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        isAr ? 'تمت المراجعة' : 'Dismiss',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Bottom sheet notification panel for mobile devices.
 class _MobileNotificationSheet extends StatelessWidget {
   final bool isDark;
+  final bool isAr;
   final S strings;
   final List<AppNotification> notifications;
+  final List<CoinMilestoneAlert> coinAlerts;
   final WidgetRef ref;
 
   const _MobileNotificationSheet({
     required this.isDark,
+    required this.isAr,
     required this.strings,
     required this.notifications,
+    required this.coinAlerts,
     required this.ref,
   });
 
@@ -434,7 +675,7 @@ class _MobileNotificationSheet extends StatelessWidget {
           ),
           // Notification list
           Expanded(
-            child: notifications.isEmpty
+            child: notifications.isEmpty && coinAlerts.isEmpty
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(24),
@@ -448,28 +689,59 @@ class _MobileNotificationSheet extends StatelessWidget {
                       ),
                     ),
                   )
-                : ListView.builder(
+                : ListView(
                     padding: EdgeInsets.zero,
-                    itemCount: notifications.length,
-                    itemBuilder: (context, index) {
-                      final notification = notifications[index];
-                      return _NotificationItem(
-                        icon: _iconForType(notification.type),
-                        iconColor: _colorForType(notification.type),
-                        title: notification.title,
-                        subtitle: notification.body,
-                        time: _formatTimeAgo(notification.createdAt, strings),
-                        isUnread: !notification.isRead,
-                        isDark: isDark,
-                        onTap: () {
-                          ref
-                              .read(notificationProvider.notifier)
-                              .markAsRead(notification.id);
-                          Navigator.pop(context);
-                          context.go(notification.resolvedRoute);
-                        },
-                      );
-                    },
+                    children: [
+                      if (coinAlerts.isNotEmpty) ...[
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                          child: Text(
+                            isAr
+                                ? 'تنبيهات عتبات العملات الذهبية (${coinAlerts.length})'
+                                : 'Gold Coin Milestone Alerts (${coinAlerts.length})',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFFD97706),
+                            ),
+                          ),
+                        ),
+                        ...coinAlerts.map(
+                          (alert) => _CoinMilestoneAlertTile(
+                            alert: alert,
+                            isDark: isDark,
+                            isAr: isAr,
+                            onOpenProfile: () {
+                              _acknowledgeMilestoneAlert(alert.id);
+                              Navigator.pop(context);
+                              context.go('/admin/users/${alert.uid}');
+                            },
+                            onDismiss: () {
+                              _acknowledgeMilestoneAlert(alert.id);
+                              Navigator.pop(context);
+                            },
+                          ),
+                        ),
+                      ],
+                      ...notifications.map(
+                        (notification) => _NotificationItem(
+                          icon: _iconForType(notification.type),
+                          iconColor: _colorForType(notification.type),
+                          title: notification.title,
+                          subtitle: notification.body,
+                          time: _formatTimeAgo(notification.createdAt, strings),
+                          isUnread: !notification.isRead,
+                          isDark: isDark,
+                          onTap: () {
+                            ref
+                                .read(notificationProvider.notifier)
+                                .markAsRead(notification.id);
+                            Navigator.pop(context);
+                            context.go(notification.resolvedRoute);
+                          },
+                        ),
+                      ),
+                    ],
                   ),
           ),
         ],

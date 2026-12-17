@@ -15,6 +15,7 @@ import '../../../core/utils/responsive.dart';
 import '../../../core/utils/revenue_split.dart';
 import '../../../core/utils/version_compare.dart';
 import '../services/admin_chat_service.dart';
+import '../widgets/home_cards_visibility_card.dart';
 import '../widgets/seasonal_splash_settings_card.dart';
 
 class AdminSettingsScreen extends ConsumerStatefulWidget {
@@ -517,6 +518,11 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                   ),
                 ),
                 _buildRotationIntervalSetting(textColor),
+
+                const SizedBox(height: 32),
+
+                // ── Home Screen Cards Visibility (Instant Toggle) ──
+                HomeCardsVisibilityCard(textColor: textColor),
 
                 const SizedBox(height: 32),
 

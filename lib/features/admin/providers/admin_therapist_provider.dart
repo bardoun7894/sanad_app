@@ -556,7 +556,138 @@ class AdminTherapistNotifier extends StateNotifier<AdminTherapistState> {
       rethrow;
     }
   }
+
+  /// Updates the admin-configured weekly session capacity for a therapist.
+  Future<void> updateWeeklyCapacity(
+    String therapistId,
+    int weeklyCapacity,
+    String adminId,
+  ) async {
+    final clamped = weeklyCapacity.clamp(1, 80);
+    await _firestore.collection('therapists').doc(therapistId).set({
+      'max_weekly_sessions': clamped,
+      'updated_at': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+
+    try {
+      await _activityLogService.logActivity(
+        type: ActivityType.userUpdated,
+        userId: adminId,
+        userName: 'Admin',
+        description:
+            'updated weekly capacity for therapist $therapistId to $clamped sessions/week',
+        metadata: {
+          'therapist_id': therapistId,
+          'max_weekly_sessions': clamped,
+          'actor_uid': adminId,
+        },
+      );
+    } catch (_) {}
+  }
 }
+
+enum TherapistWorkloadStatus { available, busy, full }
+
+class TherapistWorkload {
+  final int activeSessionsThisWeek;
+  final int weeklyCapacity;
+  final double utilization;
+  final TherapistWorkloadStatus status;
+
+  const TherapistWorkload({
+    required this.activeSessionsThisWeek,
+    required this.weeklyCapacity,
+    required this.utilization,
+    required this.status,
+  });
+
+  int get utilizationPercent => (utilization * 100).round().clamp(0, 100);
+
+  String label(bool isAr) {
+    switch (status) {
+      case TherapistWorkloadStatus.available:
+        return isAr ? 'متاح' : 'Available';
+      case TherapistWorkloadStatus.busy:
+        return isAr ? 'مزدحم' : 'Busy';
+      case TherapistWorkloadStatus.full:
+        return isAr ? 'ممتلئ' : 'Full';
+    }
+  }
+}
+
+/// Pure helper computing therapist workload status from upcoming weekly
+/// bookings vs weekly capacity (default 20 sessions/week).
+TherapistWorkload computeTherapistWorkload(
+  int activeSessionsThisWeek, {
+  int weeklyCapacity = 20,
+}) {
+  final safeCap = weeklyCapacity < 1 ? 1 : weeklyCapacity;
+  final safeActive = activeSessionsThisWeek < 0 ? 0 : activeSessionsThisWeek;
+  final ratio = safeActive / safeCap;
+  final status = ratio >= 0.95
+      ? TherapistWorkloadStatus.full
+      : ratio >= 0.65
+      ? TherapistWorkloadStatus.busy
+      : TherapistWorkloadStatus.available;
+  return TherapistWorkload(
+    activeSessionsThisWeek: safeActive,
+    weeklyCapacity: safeCap,
+    utilization: ratio,
+    status: status,
+  );
+}
+
+/// Loads 7-day rolling active/pending session counts per therapist alongside
+/// each therapist's configured `max_weekly_sessions` (default 20).
+final therapistWorkloadsProvider =
+    FutureProvider<Map<String, TherapistWorkload>>((ref) async {
+      final firestore = FirebaseFirestore.instance;
+      final now = DateTime.now();
+      final startOfDay = DateTime(now.year, now.month, now.day);
+      final weekEnd = startOfDay.add(const Duration(days: 7));
+
+      final results = await Future.wait([
+        firestore.collection('therapists').get(),
+        firestore
+            .collection('bookings')
+            .where(
+              'scheduled_time',
+              isGreaterThanOrEqualTo: Timestamp.fromDate(startOfDay),
+            )
+            .where('scheduled_time', isLessThan: Timestamp.fromDate(weekEnd))
+            .get(),
+      ]);
+
+      final therapistsSnap = results[0];
+      final bookingsSnap = results[1];
+
+      final countsByTherapist = <String, int>{};
+      for (final doc in bookingsSnap.docs) {
+        final data = doc.data();
+        final status = (data['status'] as String? ?? '').toLowerCase();
+        if (status == 'cancelled' ||
+            status == 'canceled' ||
+            status == 'rejected' ||
+            status == 'no_show') {
+          continue;
+        }
+        final tid = (data['therapist_id'] as String? ?? '').trim();
+        if (tid.isEmpty) continue;
+        countsByTherapist[tid] = (countsByTherapist[tid] ?? 0) + 1;
+      }
+
+      final workloads = <String, TherapistWorkload>{};
+      for (final doc in therapistsSnap.docs) {
+        final data = doc.data();
+        final rawCap = data['max_weekly_sessions'] ?? data['weekly_capacity'];
+        final cap = (rawCap is num && rawCap.toInt() > 0) ? rawCap.toInt() : 20;
+        workloads[doc.id] = computeTherapistWorkload(
+          countsByTherapist[doc.id] ?? 0,
+          weeklyCapacity: cap,
+        );
+      }
+      return workloads;
+    });
 
 final adminTherapistProvider =
     StateNotifierProvider<AdminTherapistNotifier, AdminTherapistState>((ref) {

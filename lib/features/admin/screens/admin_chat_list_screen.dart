@@ -75,7 +75,11 @@ class _AdminChatListScreenState extends ConsumerState<AdminChatListScreen> {
   List<ChatThread> _applyFilters(List<ChatThread> threads, ChatFilter filter) {
     return threads.where((t) {
       if (_activeTab == 'unread' && t.unreadCount <= 0) return false;
-      if (_activeTab == 'priority' && t.unreadCount <= 3) return false;
+      if (_activeTab == 'priority' &&
+          !t.isUrgentOrRisk &&
+          t.unreadCount <= 3) {
+        return false;
+      }
       if (filter.showUnreadOnly && t.unreadCount <= 0) return false;
 
       if (filter.priority != 'all') {
@@ -100,8 +104,10 @@ class _AdminChatListScreenState extends ConsumerState<AdminChatListScreen> {
   }
 
   String _priorityOf(ChatThread t) {
-    if (t.unreadCount > 5) return 'critical';
-    if (t.unreadCount > 3) return 'high';
+    if (t.riskFlag || t.priority == 'urgent' || t.unreadCount > 5) {
+      return 'critical';
+    }
+    if (t.priority == 'high' || t.unreadCount > 3) return 'high';
     if (t.unreadCount > 0) return 'medium';
     return 'low';
   }
@@ -142,7 +148,7 @@ class _AdminChatListScreenState extends ConsumerState<AdminChatListScreen> {
                 .where((t) => t.unreadCount > 0)
                 .length;
             final priorityThreads = allThreads
-                .where((t) => t.unreadCount > 3)
+                .where((t) => t.isUrgentOrRisk || t.unreadCount > 3)
                 .length;
 
             // Resolve active thread for desktop split-pane

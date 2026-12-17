@@ -157,7 +157,6 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
     }
 
     final primaryText = isDark ? Colors.white : const Color(0xFF0F2933);
-    final secondaryText = isDark ? Colors.white70 : const Color(0xFF4F6B75);
     final description = ChallengeDescription.parse(
       challenge.localizedDescription(context),
     );
@@ -254,12 +253,13 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
 
                 const SizedBox(height: 14),
 
-                // Primary Action Row
+                // Primary Action Row (Plainthing Dayree / freud v2 Espresso Pill CTA)
                 Row(
                   children: [
                     Expanded(
                       child: _buildPrimaryButton(
                         context: context,
+                        isDark: isDark,
                         isArabic: isArabic,
                         isGuest: user == null || user.isGuest,
                         isStarted: isActive,
@@ -267,7 +267,9 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
                         journalGateSatisfied: journalGateSatisfied,
                         hasVisitedJournal: hasVisitedJournal,
                         isBusy: gamification.isBusy || challengeState.isLoading,
-                        accentColor: tokens.tealPrimary,
+                        accentColor: isDark
+                            ? const Color(0xFFF59E0B)
+                            : const Color(0xFF1E1914),
                         challengeId: challenge.id,
                         todayDateId: todayLog?.dateId,
                         lockLabel: isArabic ? lockAr : lockEn,
@@ -290,21 +292,29 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
                               .skipChallenge();
                         },
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: secondaryText,
+                          foregroundColor: isDark
+                              ? const Color(0xFFD6C7AE)
+                              : const Color(0xFF5D4930),
+                          backgroundColor: isDark
+                              ? Colors.white.withValues(alpha: 0.05)
+                              : Colors.white.withValues(alpha: 0.72),
                           side: BorderSide(
                             color: isDark
                                 ? Colors.white24
-                                : const Color(0xFFC9E1E7),
+                                : const Color(0xFFDEC495),
                           ),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
+                            horizontal: 16,
+                            vertical: 13,
                           ),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(16),
                           ),
                         ),
-                        child: Text(s.skipChallenge),
+                        child: Text(
+                          s.skipChallenge,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
                       ),
                     ],
                   ],
@@ -319,6 +329,7 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
 
   Widget _buildPrimaryButton({
     required BuildContext context,
+    required bool isDark,
     required bool isArabic,
     required bool isGuest,
     required bool isStarted,
@@ -335,7 +346,15 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
     required int totalMonthDays,
   }) {
     if (!isStarted) {
-      return FilledButton.icon(
+      final fg = isDark ? const Color(0xFF1A140C) : const Color(0xFFFFFDF9);
+      final badgeBg = isDark
+          ? const Color(0xFF1E1914)
+          : const Color(0xFFE59A24);
+      final badgeIcon = isDark
+          ? const Color(0xFFFCD34D)
+          : const Color(0xFF1E1914);
+
+      return FilledButton(
         onPressed: isBusy
             ? null
             : () async {
@@ -350,25 +369,50 @@ class _DailyChallengeCardState extends ConsumerState<DailyChallengeCard> {
               },
         style: FilledButton.styleFrom(
           backgroundColor: accentColor,
-          foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          foregroundColor: fg,
+          elevation: 0,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(16),
           ),
         ),
-        icon: isBusy
-            ? const SizedBox(
-                width: 16,
-                height: 16,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (isBusy)
+              SizedBox(
+                width: 18,
+                height: 18,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: Colors.white,
+                  color: fg,
                 ),
               )
-            : const Icon(Icons.play_arrow_rounded, size: 20),
-        label: Text(
-          isArabic ? 'بدء التحدي' : 'Start Challenge',
-          style: const TextStyle(fontWeight: FontWeight.w700),
+            else
+              Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  color: badgeBg,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.play_arrow_rounded,
+                  size: 17,
+                  color: badgeIcon,
+                ),
+              ),
+            const SizedBox(width: 9),
+            Text(
+              isArabic ? 'بدء التحدي' : 'Start Challenge',
+              style: TextStyle(
+                color: fg,
+                fontWeight: FontWeight.w800,
+                fontSize: 14,
+              ),
+            ),
+          ],
         ),
       );
     }

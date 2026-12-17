@@ -530,9 +530,10 @@ class FCMService {
     final bookingId =
         data['bookingId'] as String? ?? data['booking_id'] as String?;
     final postId = data['postId'] as String? ?? data['post_id'] as String?;
-    final actionRoute =
-        (data['action_route'] ?? data['actionRoute'] ?? data['route'])
-            as String?;
+    final actionRoute = normalizeNotificationRoute(
+      (data['action_route'] ?? data['actionRoute'] ?? data['route'])
+          ?.toString(),
+    );
     final linkUrl =
         (data['link_url'] ?? data['linkUrl']) as String?;
 

@@ -95,6 +95,7 @@ class BreadcrumbNav extends ConsumerWidget {
       'bookings': s.sidebarAppointments,
       'appointments': s.sidebarAppointments,
       'chat': s.sidebarSupportChat,
+      'notifications': isAr ? 'الإشعارات' : 'Notifications',
       'community': s.community,
       'moods': isAr ? 'المشاعر' : 'Moods',
       'analytics': s.analytics,

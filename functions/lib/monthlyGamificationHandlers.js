@@ -14,6 +14,11 @@ const {
   getBadgeMetadata,
 } = require('./monthlyGamification');
 const { shouldDeliverPush } = require('./hookedRetention');
+const {
+  detectNewlyCrossedCoinMilestones,
+  coinMilestoneAlertDocId,
+  buildCoinMilestoneAlertDoc,
+} = require('./coinMilestoneAlerts');
 
 function requireAuthUid(context) {
   if (!context.auth || !context.auth.uid) {
@@ -180,11 +185,31 @@ function createMonthlyGamificationHandlers(db) {
       const completedDaysThisMonth =
         prevMonth === yearMonth ? (summary.current_month_completed || 0) + 1 : 1;
       const coinsAwarded = 1;
-      const nextGoldCoins = (Number(summary.gold_coins) || 0) + coinsAwarded;
+      const prevGoldCoins = Number(summary.gold_coins) || 0;
+      const nextGoldCoins = prevGoldCoins + coinsAwarded;
       const nextMonthCoins =
         prevMonth === yearMonth
           ? (Number(summary.current_month_coins) || 0) + coinsAwarded
           : coinsAwarded;
+
+      const existingNotified = Array.isArray(summary.notified_coin_thresholds)
+        ? summary.notified_coin_thresholds
+        : [];
+      const crossedMilestones = detectNewlyCrossedCoinMilestones({
+        previousCoins: prevGoldCoins,
+        nextCoins: nextGoldCoins,
+        notifiedThresholds: existingNotified,
+      });
+      let userNameForAlert = uid;
+      if (crossedMilestones.length > 0) {
+        const userSnap = await tx.get(userRef);
+        const uData = userSnap.exists ? userSnap.data() : {};
+        userNameForAlert =
+          uData.display_name || uData.name || uData.full_name || uData.email || uid;
+      }
+      const nextNotifiedThresholds = Array.from(
+        new Set([...existingNotified, ...crossedMilestones.map((m) => m.threshold)])
+      );
 
       const completedTs = admin.firestore.Timestamp.fromMillis(now.getTime());
       tx.update(logRef, {
@@ -208,10 +233,26 @@ function createMonthlyGamificationHandlers(db) {
           total_completed_all_time: admin.firestore.FieldValue.increment(1),
           gold_coins: nextGoldCoins,
           current_month_coins: nextMonthCoins,
+          notified_coin_thresholds: nextNotifiedThresholds,
           updated_at: admin.firestore.FieldValue.serverTimestamp(),
         },
         { merge: true }
       );
+
+      for (const milestone of crossedMilestones) {
+        const alertId = coinMilestoneAlertDocId(uid, milestone.threshold);
+        tx.set(
+          db.collection('admin_coin_milestone_alerts').doc(alertId),
+          buildCoinMilestoneAlertDoc({
+            uid,
+            userName: userNameForAlert,
+            coins: nextGoldCoins,
+            milestone,
+            nowTs: completedTs,
+          }),
+          { merge: true }
+        );
+      }
 
       tx.set(
         walletTxRef,

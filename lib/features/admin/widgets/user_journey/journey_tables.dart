@@ -73,13 +73,16 @@ class JourneySectionsEngagementCard extends StatelessWidget {
                 label: Text(isAr ? 'منذ البداية' : 'All-Time'),
               ),
             ],
+            dataRowMinHeight: 52,
+            dataRowMaxHeight: 68,
             rows: data.sections.map((s) {
               final ratio = (s.uniqueUsers / maxUsers).clamp(0.0, 1.0);
+              final isJournal = s.key == 'journal';
               return DataRow(
                 cells: [
                   DataCell(
                     SizedBox(
-                      width: 240,
+                      width: 260,
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -93,6 +96,20 @@ class JourneySectionsEngagementCard extends StatelessWidget {
                               color: AdminBento.textPrimary(isDark),
                             ),
                           ),
+                          if (isJournal) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              isAr
+                                  ? 'محتوى التدوين مشفّر محلياً — تُحسب الزيارات والتفاعلات فقط'
+                                  : 'Encrypted on-device — privacy-safe visits & check-ins only',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: AdminBento.textSecondary(isDark),
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 4),
                           ClipRRect(
                             borderRadius: BorderRadius.circular(4),

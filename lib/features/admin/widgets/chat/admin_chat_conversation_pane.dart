@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,7 +6,9 @@ import '../../../../core/l10n/language_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/link_text_parser.dart';
 import '../../services/admin_chat_service.dart';
+import '../../services/duplicate_message_guard.dart';
 import '../admin_bento_ui.dart';
+import '../admin_templates_sheet.dart';
 import 'admin_chat_message_bubble.dart';
 
 /// Reusable 2026 Bento conversation workspace used both inside the desktop
@@ -34,6 +37,9 @@ class _AdminChatConversationPaneState
   final _chatService = AdminChatService();
   late Future<String> _nameFuture;
   bool _sending = false;
+  bool _updatingTriage = false;
+  late String _priority;
+  late bool _riskFlag;
 
   @override
   void initState() {
@@ -47,12 +53,101 @@ class _AdminChatConversationPaneState
     if (oldWidget.thread.userId != widget.thread.userId) {
       _messageController.clear();
       _initThread();
+    } else if (oldWidget.thread.priority != widget.thread.priority ||
+        oldWidget.thread.riskFlag != widget.thread.riskFlag) {
+      _priority = widget.thread.priority;
+      _riskFlag = widget.thread.riskFlag;
     }
   }
 
   void _initThread() {
     _nameFuture = _chatService.resolveDisplayNameForThread(widget.thread);
+    _priority = widget.thread.priority;
+    _riskFlag = widget.thread.riskFlag;
     _chatService.markAsRead(widget.thread.userId);
+  }
+
+  Future<void> _setPriority(String nextPriority, bool isAr) async {
+    if (_updatingTriage || nextPriority == _priority) return;
+    final prev = _priority;
+    setState(() {
+      _priority = nextPriority;
+      _updatingTriage = true;
+    });
+    try {
+      await _chatService.updateThreadTriage(
+        userId: widget.thread.userId,
+        priority: nextPriority,
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _priority = prev);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isAr ? 'تعذر تحديث الأولوية: $e' : 'Failed to update priority: $e',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _updatingTriage = false);
+    }
+  }
+
+  Future<void> _toggleRiskFlag(bool isAr) async {
+    if (_updatingTriage) return;
+    final prev = _riskFlag;
+    final next = !prev;
+    setState(() {
+      _riskFlag = next;
+      _updatingTriage = true;
+    });
+    try {
+      await _chatService.updateThreadTriage(
+        userId: widget.thread.userId,
+        riskFlag: next,
+        priority: next && _priority == 'normal' ? 'urgent' : null,
+      );
+      if (mounted && next && _priority == 'normal') {
+        setState(() => _priority = 'urgent');
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _riskFlag = prev);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isAr ? 'تعذر تحديث علم الخطر: $e' : 'Failed to update risk flag: $e',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _updatingTriage = false);
+    }
+  }
+
+  String _priorityLabel(String priority, bool isAr) {
+    switch (priority) {
+      case 'urgent':
+        return isAr ? 'عاجل' : 'Urgent';
+      case 'high':
+        return isAr ? 'مرتفع' : 'High';
+      default:
+        return isAr ? 'عادي' : 'Normal';
+    }
+  }
+
+  Color _priorityColor(String priority) {
+    switch (priority) {
+      case 'urgent':
+        return AppColors.statusDanger;
+      case 'high':
+        return AppColors.statusWarning;
+      default:
+        return AppColors.textSecondary;
+    }
   }
 
   @override
@@ -76,6 +171,24 @@ class _AdminChatConversationPaneState
           widget.thread.userId,
         );
         if (realName != null) nameToUse = realName;
+      }
+
+      final dupCheck = await DuplicateMessageGuard.checkForUser(
+        firestore: FirebaseFirestore.instance,
+        userId: widget.thread.userId,
+        messageText: text,
+      );
+      if (dupCheck.isDuplicate) {
+        if (!mounted) return;
+        final confirmed = await DuplicateMessageGuard.confirmDuplicateSend(
+          context,
+          result: dupCheck,
+          recipientLabel: nameToUse,
+        );
+        if (!confirmed) {
+          _messageController.text = text;
+          return;
+        }
       }
 
       await _chatService.sendAdminMessage(
@@ -118,6 +231,17 @@ class _AdminChatConversationPaneState
     final link = await showAdminInsertLinkDialog(context, isAr: isAr);
     if (link == null || !mounted) return;
     _insertTextAtCursor(' ${formatMaskedLink(link.label, link.url)} ');
+  }
+
+  Future<void> _openReplyTemplates(bool isAr) async {
+    final tpl = await showAdminTemplatesDialog(
+      context,
+      category: AdminTemplateCategory.supportReply,
+      isAr: isAr,
+      initialBody: _messageController.text,
+    );
+    if (tpl == null || !mounted) return;
+    _insertTextAtCursor(tpl.body);
   }
 
   bool _isSameDay(DateTime a, DateTime b) =>
@@ -230,6 +354,110 @@ class _AdminChatConversationPaneState
                 },
               ),
               const SizedBox(width: 8),
+              PopupMenuButton<String>(
+                tooltip: isAr ? 'أولوية المحادثة' : 'Conversation priority',
+                enabled: !_updatingTriage,
+                onSelected: (value) => _setPriority(value, isAr),
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'normal',
+                    child: Text(isAr ? 'أولوية: عادي' : 'Priority: Normal'),
+                  ),
+                  PopupMenuItem(
+                    value: 'high',
+                    child: Text(isAr ? 'أولوية: مرتفع' : 'Priority: High'),
+                  ),
+                  PopupMenuItem(
+                    value: 'urgent',
+                    child: Text(isAr ? 'أولوية: عاجل' : 'Priority: Urgent'),
+                  ),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _priorityColor(_priority).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: _priorityColor(_priority).withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.flag_outlined,
+                        size: 15,
+                        color: _priorityColor(_priority),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        _priorityLabel(_priority, isAr),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: _priorityColor(_priority),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Tooltip(
+                message: isAr
+                    ? (_riskFlag ? 'إزالة علم الخطر' : 'تفعيل علم الخطر')
+                    : (_riskFlag ? 'Clear risk flag' : 'Flag clinical risk'),
+                child: InkWell(
+                  onTap: _updatingTriage ? null : () => _toggleRiskFlag(isAr),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _riskFlag
+                          ? AppColors.statusDanger
+                          : AppColors.statusDanger.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: AppColors.statusDanger.withValues(
+                          alpha: _riskFlag ? 1 : 0.35,
+                        ),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _riskFlag
+                              ? Icons.warning_amber_rounded
+                              : Icons.shield_outlined,
+                          size: 15,
+                          color: _riskFlag
+                              ? Colors.white
+                              : AppColors.statusDanger,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          isAr ? 'علم خطر' : 'Risk',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: _riskFlag
+                                ? Colors.white
+                                : AppColors.statusDanger,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
               AdminBentoButton(
                 icon: Icons.person_outline_rounded,
                 label: isAr ? 'ملف المريض' : 'Profile',
@@ -246,6 +474,48 @@ class _AdminChatConversationPaneState
             ],
           ),
         ),
+
+        if (_riskFlag || _priority == 'urgent')
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppColors.statusDanger.withValues(
+                alpha: isDark ? 0.22 : 0.10,
+              ),
+              border: Border(
+                bottom: BorderSide(
+                  color: AppColors.statusDanger.withValues(alpha: 0.30),
+                ),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.warning_amber_rounded,
+                  size: 17,
+                  color: AppColors.statusDanger,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _riskFlag
+                        ? (isAr
+                            ? 'تنبيه خطر مفعّل لهذه المحادثة — يرجى المتابعة الفورية.'
+                            : 'Clinical risk flag active on this thread — prioritize immediate follow-up.')
+                        : (isAr
+                            ? 'أولوية عاجلة — يرجى الرد في أقرب وقت.'
+                            : 'Urgent priority thread — please respond promptly.'),
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.statusDanger,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
 
         // ── Message Stream ──────────────────────────────────────────────
         Expanded(
@@ -396,6 +666,15 @@ class _AdminChatConversationPaneState
                         iconSize: 20,
                         color: AdminBento.textSecondary(isDark),
                         onPressed: () => _insertLink(isAr),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.bookmarks_outlined),
+                        tooltip: isAr
+                            ? 'مكتبة قوالب ردود الدعم'
+                            : 'Saved reply templates',
+                        iconSize: 20,
+                        color: AdminBento.textSecondary(isDark),
+                        onPressed: () => _openReplyTemplates(isAr),
                       ),
                       Expanded(
                         child: TextField(

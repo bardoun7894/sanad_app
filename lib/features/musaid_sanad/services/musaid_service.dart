@@ -75,17 +75,33 @@ class MusaidService {
       await _queueNextDayFollowUp(userId, suggestion.category);
     }
 
+    final variantIdx = await _nextVariantIndex(userId, suggestion.id);
+
     return MusaidGuidanceResult(
       category: suggestion.category,
       source: MusaidResolutionSource.suggestion,
       suggestionId: suggestion.id,
-      summaryAr: suggestion.summaryAr,
-      summaryEn: suggestion.summaryEn,
+      summaryAr: suggestion.summaryAtIndex(variantIdx, isArabic: true),
+      summaryEn: suggestion.summaryAtIndex(variantIdx, isArabic: false),
       primaryStep: adjusted.primary,
       alternatives: adjusted.alternatives,
       suggestSpecialistForRepeat: repeatSpecialist,
       awardedFirstUseCoin: awardedCoin,
     );
+  }
+
+  /// Advances and returns a per-user, per-suggestion rotation index so repeat
+  /// taps automatically cycle through response variants without feeling robotic.
+  Future<int> _nextVariantIndex(String? userId, String suggestionId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key = 'musaid_var_${userId ?? 'anon'}_$suggestionId';
+      final current = prefs.getInt(key) ?? 0;
+      await prefs.setInt(key, current + 1);
+      return current;
+    } catch (_) {
+      return DateTime.now().second;
+    }
   }
 
   /// Resolve free-text user input following the strict zero-waste cascade:
@@ -271,12 +287,14 @@ class MusaidService {
       await _queueNextDayFollowUp(userId, category);
     }
 
+    final variantIdx = await _nextVariantIndex(userId, template.id);
+
     return MusaidGuidanceResult(
       category: category,
       source: source,
       suggestionId: template.id,
-      summaryAr: template.summaryAr,
-      summaryEn: template.summaryEn,
+      summaryAr: template.summaryAtIndex(variantIdx, isArabic: true),
+      summaryEn: template.summaryAtIndex(variantIdx, isArabic: false),
       primaryStep: adjusted.primary,
       alternatives: adjusted.alternatives,
       suggestSpecialistForRepeat: repeatSpecialist,

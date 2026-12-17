@@ -1,12 +1,15 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/providers/system_settings_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../musaid_sanad/models/musaid_models.dart';
 import '../../musaid_sanad/providers/musaid_provider.dart';
+import '../../musaid_sanad/widgets/musaid_home_card.dart';
 
 /// Admin Card Editor with live Arabic + English mobile preview so Mohaned
-/// can edit copy, switch dialects (Sudanese / MSA / English), choose the 3
+/// can edit copy, switch dialects (Sudanese / MSA / English), choose up to 4
 /// Home quick chips, and update schedule/toggles without an app release.
 class MusaidCardEditorScreen extends ConsumerStatefulWidget {
   final MusaidConfig initialConfig;
@@ -42,6 +45,7 @@ class _MusaidCardEditorScreenState
   late String _conversionCopyVariant;
   bool _previewArabic = true;
   bool _saving = false;
+  bool _togglingEnabled = false;
 
   @override
   void initState() {
@@ -97,6 +101,50 @@ class _MusaidCardEditorScreenState
       seasonalTag: _seasonalTag,
       conversionCopyVariant: _conversionCopyVariant,
     );
+  }
+
+  Future<void> _toggleEnabledImmediately(bool value) async {
+    final prev = _enabled;
+    setState(() {
+      _enabled = value;
+      _togglingEnabled = true;
+    });
+    try {
+      await Future.wait([
+        ref
+            .read(systemSettingsProvider.notifier)
+            .updateSetting('show_musaid_home_card', value),
+        FirebaseFirestore.instance
+            .collection('musaid_config')
+            .doc('default')
+            .set({
+              'enabled': value,
+              'updated_at': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true)),
+      ]);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            value
+                ? 'تم تفعيل بطاقة مساعد سند فوراً في التطبيق'
+                : 'تم إخفاء بطاقة مساعد سند فوراً من التطبيق دون حذف الإعدادات',
+          ),
+          backgroundColor: AppColors.statusSuccess,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _enabled = prev);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تعذر التحديث الفوري: $e'),
+          backgroundColor: AppColors.statusDanger,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _togglingEnabled = false);
+    }
   }
 
   Future<void> _save() async {
@@ -230,7 +278,7 @@ class _MusaidCardEditorScreenState
 
           const SizedBox(height: 18),
           const Text(
-            'الاقتراحات الثلاثة الظاهرة في الرئيسية · 3 Home Quick Chips',
+            'الاقتراحات الأربعة الظاهرة في الرئيسية · 4 Home Quick Chips',
             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
           ),
           const SizedBox(height: 8),
@@ -245,7 +293,7 @@ class _MusaidCardEditorScreenState
                 onSelected: (value) {
                   setState(() {
                     if (value) {
-                      if (_homeSuggestionIds.length < 3) {
+                      if (_homeSuggestionIds.length < 4) {
                         _homeSuggestionIds.add(s.id);
                       } else {
                         _homeSuggestionIds
@@ -322,8 +370,11 @@ class _MusaidCardEditorScreenState
           const SizedBox(height: 16),
           SwitchListTile(
             title: const Text('تفعيل بطاقة مساعد سند · Enable Card'),
+            subtitle: const Text(
+              'تأثير فوري على التطبيق دون الحاجة للضغط على نشر · Applies instantly',
+            ),
             value: _enabled,
-            onChanged: (v) => setState(() => _enabled = v),
+            onChanged: _togglingEnabled ? null : _toggleEnabledImmediately,
           ),
           SwitchListTile(
             title: const Text('بطاقة ما بعد تسجيل المزاج · Post-Mood Follow-Up'),
@@ -373,7 +424,7 @@ class _MusaidCardEditorScreenState
     final draft = _buildDraft();
     final chips = draft.suggestions
         .where((s) => draft.homeSuggestionIds.contains(s.id))
-        .take(3)
+        .take(4)
         .toList();
 
     return Padding(
@@ -405,117 +456,14 @@ class _MusaidCardEditorScreenState
             textDirection: _previewArabic
                 ? TextDirection.rtl
                 : TextDirection.ltr,
-            child: Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: isDark
-                      ? const [Color(0xFF13262E), Color(0xFF16202A)]
-                      : const [Color(0xFFECF9F8), Color(0xFFF3F8FF)],
-                ),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: const Color(0xFFBEE5E3)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    draft.title(_previewArabic),
-                    style: const TextStyle(
-                      color: Color(0xFF0F766E),
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13.5,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    draft.question(_previewArabic),
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 17,
-                      color: isDark ? Colors.white : const Color(0xFF0F172A),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF0F1B22) : Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFD3E7E6)),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            draft.placeholder(_previewArabic),
-                            style: const TextStyle(
-                              color: Color(0xFF64748B),
-                              fontSize: 13,
-                            ),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            _previewArabic ? 'ابدأ' : 'Start',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: chips
-                        .map(
-                          (c) => Chip(
-                            label: Text(
-                              c.title(_previewArabic),
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.lock_outline_rounded,
-                        size: 13,
-                        color: Color(0xFF64748B),
-                      ),
-                      const SizedBox(width: 5),
-                      Expanded(
-                        child: Text(
-                          draft.privacyLine(_previewArabic),
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: Color(0xFF64748B),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+            child: MusaidSanadCardSurface(
+              isDark: isDark,
+              isArabic: _previewArabic,
+              title: draft.title(_previewArabic),
+              question: draft.question(_previewArabic),
+              placeholder: draft.placeholder(_previewArabic),
+              privacyLine: draft.privacyLine(_previewArabic),
+              suggestions: chips,
             ),
           ),
         ],

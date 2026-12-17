@@ -195,7 +195,7 @@ class _GlobalSearchBarState extends ConsumerState<GlobalSearchBar> {
               title: data['name'] ?? 'Unknown Therapist',
               subtitle: data['title'] ?? 'Therapist',
               type: SearchResultType.clinician,
-              route: '/admin/therapists/detail',
+              route: '/admin/therapists/${doc.id}',
               extra: therapistProfile,
             ),
           );

@@ -1,8 +1,11 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/providers/system_settings_provider.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../routes/app_routes.dart';
 import '../../musaid_sanad/models/musaid_models.dart';
 import '../../musaid_sanad/providers/musaid_provider.dart';
 import 'musaid_card_editor_screen.dart';
@@ -71,6 +74,110 @@ class _MusaidSanadAdminScreenState
     }
   }
 
+  Future<List<({String route, String label, bool isExercise})>>
+  _loadDirectContentTargets() async {
+    final results = <({String route, String label, bool isExercise})>[
+      (
+        route: AppRoutes.exercises,
+        label: 'قسم التمارين (عام)',
+        isExercise: true,
+      ),
+      (
+        route: AppRoutes.journal,
+        label: 'مذكرتي (التدوين)',
+        isExercise: false,
+      ),
+      (
+        route: AppRoutes.therapists,
+        label: 'حجز أخصائي',
+        isExercise: false,
+      ),
+      (
+        route: AppRoutes.community,
+        label: 'المجتمع (مشاركة مجهولة)',
+        isExercise: false,
+      ),
+      (
+        route: AppRoutes.userSupportChat,
+        label: 'دعم سند',
+        isExercise: false,
+      ),
+      (
+        route: AppRoutes.blog,
+        label: 'المدونة والمقالات (عام)',
+        isExercise: false,
+      ),
+      (
+        route: AppRoutes.psychologicalTests,
+        label: 'الاختبارات النفسية (عام)',
+        isExercise: false,
+      ),
+    ];
+
+    try {
+      final [contentSnap, testsSnap] = await Future.wait([
+        FirebaseFirestore.instance.collection('content').limit(120).get(),
+        FirebaseFirestore.instance
+            .collection('psychological_tests')
+            .limit(60)
+            .get(),
+      ]);
+
+      for (final doc in contentSnap.docs) {
+        final d = doc.data();
+        final type = (d['type'] as String? ?? 'article').toLowerCase();
+        final title = (d['title'] as String? ?? '').trim();
+        if (title.isEmpty) continue;
+        final prefix = switch (type) {
+          'exercise' => 'تمرين محدد',
+          'article' => 'مقال محدد',
+          'podcast' => 'بودكاست محدد',
+          'video' => 'فيديو محدد',
+          _ => 'محتوى محدد',
+        };
+        results.add((
+          route: AppRoutes.contentItemPath(doc.id),
+          label: '$prefix: $title',
+          isExercise: type == 'exercise',
+        ));
+      }
+
+      for (final doc in testsSnap.docs) {
+        final d = doc.data();
+        final title = (d['title'] as String? ?? '').trim();
+        if (title.isEmpty) continue;
+        results.add((
+          route: AppRoutes.psychTestItemPath(doc.id),
+          label: 'اختبار محدد: $title',
+          isExercise: false,
+        ));
+      }
+    } catch (e) {
+      debugPrint('Failed loading direct content targets: $e');
+    }
+
+    return results;
+  }
+
+  Future<void> _moveSuggestion(
+    MusaidConfig config,
+    int index,
+    int delta,
+  ) async {
+    final sorted = List<MusaidSuggestion>.from(config.suggestions)
+      ..sort((a, b) => a.order.compareTo(b.order));
+    final target = index + delta;
+    if (target < 0 || target >= sorted.length) return;
+    final item = sorted.removeAt(index);
+    sorted.insert(target, item);
+    final reindexed = [
+      for (var i = 0; i < sorted.length; i++) sorted[i].copyWith(order: i),
+    ];
+    await ref
+        .read(musaidServiceProvider)
+        .saveConfig(config.copyWith(suggestions: reindexed));
+  }
+
   Future<void> _openSuggestionDialog(
     MusaidConfig config, {
     MusaidSuggestion? existing,
@@ -83,8 +190,38 @@ class _MusaidSanadAdminScreenState
     final summaryEnCtrl = TextEditingController(
       text: existing?.summaryEn ?? '',
     );
+    final variantsArCtrl = TextEditingController(
+      text: (existing?.responseVariantsAr ?? const []).join('\n'),
+    );
+    final variantsEnCtrl = TextEditingController(
+      text: (existing?.responseVariantsEn ?? const []).join('\n'),
+    );
+    final stepTitleArCtrl = TextEditingController(
+      text: existing?.primaryStep.titleAr ?? 'تمرين تنفس 3 دقائق',
+    );
+    final stepTitleEnCtrl = TextEditingController(
+      text: existing?.primaryStep.titleEn ?? '3-Minute Breathing Exercise',
+    );
+    final stepSubArCtrl = TextEditingController(
+      text: existing?.primaryStep.subtitleAr ?? '',
+    );
+    final stepSubEnCtrl = TextEditingController(
+      text: existing?.primaryStep.subtitleEn ?? '',
+    );
     var category = existing?.category ?? MusaidCategory.anxiety;
     var schedule = existing?.scheduleWindow ?? 'all_day';
+    var selectedStepRoute = existing?.primaryStep.route ?? AppRoutes.exercises;
+    var stepIsExercise = existing?.primaryStep.isExercise ?? true;
+
+    final targets = await _loadDirectContentTargets();
+    if (!mounted) return;
+    if (!targets.any((t) => t.route == selectedStepRoute)) {
+      targets.insert(0, (
+        route: selectedStepRoute,
+        label: 'رابط حالي: $selectedStepRoute',
+        isExercise: stepIsExercise,
+      ));
+    }
 
     final saved = await showDialog<bool>(
       context: context,
@@ -92,19 +229,20 @@ class _MusaidSanadAdminScreenState
         builder: (ctx, setLocal) => AlertDialog(
           title: Text(
             existing == null
-                ? 'إضافة اقتراح جديد · Add Suggestion'
-                : 'تعديل الاقتراح · Edit Suggestion',
+                ? 'إضافة اقتراح جديد'
+                : 'تعديل الاقتراح وصيغ الرد والخطوة المباشرة',
           ),
           content: SizedBox(
-            width: 480,
+            width: 560,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   TextField(
                     controller: titleArCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'عنوان الاقتراح (عربي)',
+                      labelText: 'عنوان الاقتراح (عربي) — مثال: أشعر بالوحدة',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -112,63 +250,179 @@ class _MusaidSanadAdminScreenState
                   TextField(
                     controller: titleEnCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Suggestion Title (English)',
+                      labelText: 'عنوان الاقتراح (English)',
                       border: OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 10),
-                  DropdownButtonFormField<MusaidCategory>(
-                    initialValue: category,
-                    decoration: const InputDecoration(
-                      labelText: 'الفئة · Category',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: MusaidCategory.values
-                        .where((c) => c != MusaidCategory.danger)
-                        .map(
-                          (c) => DropdownMenuItem(
-                            value: c,
-                            child: Text(c.key),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<MusaidCategory>(
+                          initialValue: category,
+                          decoration: const InputDecoration(
+                            labelText: 'الفئة',
+                            border: OutlineInputBorder(),
                           ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setLocal(() => category = v);
-                    },
+                          items: MusaidCategory.values
+                              .where((c) => c != MusaidCategory.danger)
+                              .map(
+                                (c) => DropdownMenuItem(
+                                  value: c,
+                                  child: Text(c.key),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) setLocal(() => category = v);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: schedule,
+                          decoration: const InputDecoration(
+                            labelText: 'وقت الظهور',
+                            border: OutlineInputBorder(),
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'all_day',
+                              child: Text('طوال اليوم'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'morning',
+                              child: Text('الصباح'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'evening',
+                              child: Text('المساء'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'night',
+                              child: Text('الليل'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'exams',
+                              child: Text('الامتحانات'),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setLocal(() => schedule = v);
+                          },
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    initialValue: schedule,
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: summaryArCtrl,
+                    maxLines: 2,
                     decoration: const InputDecoration(
-                      labelText: 'وقت الظهور · Schedule',
+                      labelText: 'رسالة الرد الأساسية للمستخدم (عربي)',
                       border: OutlineInputBorder(),
                     ),
-                    items: const [
-                      DropdownMenuItem(value: 'all_day', child: Text('طوال اليوم')),
-                      DropdownMenuItem(value: 'morning', child: Text('الصباح')),
-                      DropdownMenuItem(value: 'evening', child: Text('المساء')),
-                      DropdownMenuItem(value: 'night', child: Text('الليل')),
-                      DropdownMenuItem(value: 'exams', child: Text('الامتحانات')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setLocal(() => schedule = v);
-                    },
                   ),
                   const SizedBox(height: 10),
                   TextField(
-                    controller: summaryArCtrl,
-                    maxLines: 3,
+                    controller: variantsArCtrl,
+                    maxLines: 4,
                     decoration: const InputDecoration(
-                      labelText: 'ملخص التوجيه (عربي)',
+                      labelText:
+                          'صيغ رد إضافية للتبديل التلقائي (عربي — صيغة في كل سطر)',
+                      helperText:
+                          'يتم التبديل بينها تلقائياً عند كل استخدام حتى لا يتكرر نفس الرد',
                       border: OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: summaryEnCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'رسالة الرد الأساسية (English)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: variantsEnCtrl,
                     maxLines: 3,
                     decoration: const InputDecoration(
-                      labelText: 'Guidance Summary (English)',
+                      labelText:
+                          'صيغ رد إضافية (English — one variant per line)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Divider(),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'الخطوة التالية المباشرة (تمرين محدد أو محتوى بالرابط المباشر)',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedStepRoute,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'اختر تمريناً أو مقالاً أو اختباراً محدداً بالاسم',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: targets
+                        .map(
+                          (t) => DropdownMenuItem(
+                            value: t.route,
+                            child: Text(
+                              t.label,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v == null) return;
+                      final chosen = targets.firstWhere((t) => t.route == v);
+                      setLocal(() {
+                        selectedStepRoute = chosen.route;
+                        stepIsExercise = chosen.isExercise;
+                        if (chosen.label.contains(': ')) {
+                          stepTitleArCtrl.text =
+                              chosen.label.split(': ').skip(1).join(': ');
+                        }
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: stepTitleArCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'اسم الزر / الخطوة (عربي)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: stepTitleEnCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Step Title (English)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: stepSubArCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'وصف الخطوة المقترحة (عربي)',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -183,7 +437,7 @@ class _MusaidSanadAdminScreenState
             ),
             ElevatedButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('حفظ'),
+              child: const Text('حفظ التعديلات'),
             ),
           ],
         ),
@@ -191,6 +445,35 @@ class _MusaidSanadAdminScreenState
     );
 
     if (saved != true || titleArCtrl.text.trim().isEmpty) return;
+
+    final parsedVariantsAr = variantsArCtrl.text
+        .split('\n')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final parsedVariantsEn = variantsEnCtrl.text
+        .split('\n')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+
+    final primaryStep = MusaidStepAction(
+      id: existing?.primaryStep.id ??
+          'step_${DateTime.now().millisecondsSinceEpoch}',
+      titleAr: stepTitleArCtrl.text.trim().isNotEmpty
+          ? stepTitleArCtrl.text.trim()
+          : 'ابدأ الخطوة المقترحة',
+      titleEn: stepTitleEnCtrl.text.trim().isNotEmpty
+          ? stepTitleEnCtrl.text.trim()
+          : (stepTitleArCtrl.text.trim().isNotEmpty
+                ? stepTitleArCtrl.text.trim()
+                : 'Start suggested step'),
+      subtitleAr: stepSubArCtrl.text.trim(),
+      subtitleEn: stepSubEnCtrl.text.trim(),
+      route: selectedStepRoute,
+      iconName: stepIsExercise ? 'self_improvement' : 'spa',
+      isExercise: stepIsExercise,
+    );
 
     final list = List<MusaidSuggestion>.from(config.suggestions);
     if (existing == null) {
@@ -206,11 +489,13 @@ class _MusaidSanadAdminScreenState
           scheduleWindow: schedule,
           summaryAr: summaryArCtrl.text.trim().isNotEmpty
               ? summaryArCtrl.text.trim()
-              : 'سمعتك. خلينا نبدأ بخطوة بسيطة وهادية هسي.',
+              : 'سمعتك. خلينا نبدأ بخطوة بسيطة وهادية الآن.',
           summaryEn: summaryEnCtrl.text.trim().isNotEmpty
               ? summaryEnCtrl.text.trim()
               : 'I hear you. Let us start with one calm step right now.',
-          primaryStep: MusaidStepLibrary.breathing3Min(),
+          responseVariantsAr: parsedVariantsAr,
+          responseVariantsEn: parsedVariantsEn,
+          primaryStep: primaryStep,
           alternativeSteps: [
             MusaidStepLibrary.writeInJournal(),
             MusaidStepLibrary.bookSpecialist(),
@@ -228,6 +513,9 @@ class _MusaidSanadAdminScreenState
           scheduleWindow: schedule,
           summaryAr: summaryArCtrl.text.trim(),
           summaryEn: summaryEnCtrl.text.trim(),
+          responseVariantsAr: parsedVariantsAr,
+          responseVariantsEn: parsedVariantsEn,
+          primaryStep: primaryStep,
         );
       }
     }
@@ -301,6 +589,68 @@ class _MusaidSanadAdminScreenState
                 ),
               ),
             ],
+          ),
+
+          const SizedBox(height: 16),
+
+          // Instant Home Visibility Toggle for Musaid Sanad (Section 4)
+          Builder(
+            builder: (context) {
+              final sysSettings =
+                  ref.watch(systemSettingsProvider).valueOrNull ??
+                  const SystemSettings();
+              final isVisible = sysSettings.showMusaidHomeCard && config.enabled;
+              return Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: isVisible
+                        ? const Color(0xFF0EA5A4).withValues(alpha: 0.45)
+                        : (isDark
+                              ? const Color(0xFF334155)
+                              : const Color(0xFFE2E8F0)),
+                  ),
+                ),
+                child: SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  secondary: Icon(
+                    isVisible
+                        ? Icons.visibility_rounded
+                        : Icons.visibility_off_rounded,
+                    color: isVisible ? const Color(0xFF0EA5A4) : Colors.grey,
+                  ),
+                  title: const Text(
+                    'إظهار بطاقة مساعد سند في الصفحة الرئيسية',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  ),
+                  subtitle: Text(
+                    isVisible
+                        ? 'ظاهرة الآن — مفتاح تشغيل/إيقاف فوري الأثر دون حذف الاقتراحات'
+                        : 'مخفية حالياً من الرئيسية — يمكنك إظهارها فوراً في أي وقت',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                    ),
+                  ),
+                  value: isVisible,
+                  onChanged: (v) async {
+                    await Future.wait([
+                      ref
+                          .read(systemSettingsProvider.notifier)
+                          .updateSetting('show_musaid_home_card', v),
+                      ref
+                          .read(musaidServiceProvider)
+                          .saveConfig(config.copyWith(enabled: v)),
+                    ]);
+                  },
+                ),
+              );
+            },
           ),
 
           const SizedBox(height: 20),
@@ -426,73 +776,125 @@ class _MusaidSanadAdminScreenState
               scrollDirection: Axis.horizontal,
               child: DataTable(
                 columns: const [
+                  DataColumn(label: Text('الترتيب')),
                   DataColumn(label: Text('الاقتراح')),
-                  DataColumn(label: Text('الفئة')),
-                  DataColumn(label: Text('الوقت')),
+                  DataColumn(label: Text('صيغ الرد')),
+                  DataColumn(label: Text('الخطوة المباشرة')),
                   DataColumn(label: Text('النقرات')),
                   DataColumn(label: Text('فادتني %')),
                   DataColumn(label: Text('نشط')),
                   DataColumn(label: Text('إجراءات')),
                 ],
-                rows: config.suggestions.map((s) {
-                  final stat = suggestionStats[s.id];
-                  final clicks = stat?.clicks ?? 0;
-                  final rate = stat?.helpfulRate;
-                  final helpfulDisplay = rate != null
-                      ? '${rate.round()}% (${stat!.helpfulYes}/${stat.totalFeedback})'
-                      : '${s.helpfulPercent}%';
-                  return DataRow(
-                    cells: [
-                      DataCell(Text('${s.titleAr}\n${s.titleEn}')),
-                      DataCell(Text(s.category.key)),
-                      DataCell(Text(s.scheduleWindow)),
-                      DataCell(Text('$clicks')),
-                      DataCell(Text(helpfulDisplay)),
-                      DataCell(
-                        Switch(
-                          value: s.isActive,
-                          onChanged: (v) async {
-                            final updated = config.suggestions
-                                .map((e) => e.id == s.id ? e.copyWith(isActive: v) : e)
-                                .toList();
-                            await ref
-                                .read(musaidServiceProvider)
-                                .saveConfig(config.copyWith(suggestions: updated));
-                          },
-                        ),
-                      ),
-                      DataCell(
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(Icons.edit_outlined, size: 19),
-                              onPressed: () =>
-                                  _openSuggestionDialog(config, existing: s),
-                            ),
-                            IconButton(
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                size: 19,
-                                color: AppColors.statusDanger,
+                rows: () {
+                  final sorted = List<MusaidSuggestion>.from(config.suggestions)
+                    ..sort((a, b) => a.order.compareTo(b.order));
+                  return List.generate(sorted.length, (idx) {
+                    final s = sorted[idx];
+                    final stat = suggestionStats[s.id];
+                    final clicks = stat?.clicks ?? 0;
+                    final rate = stat?.helpfulRate;
+                    final helpfulDisplay = rate != null
+                        ? '${rate.round()}% (${stat!.helpfulYes}/${stat.totalFeedback})'
+                        : '${s.helpfulPercent}%';
+                    final variantsCount = s.effectiveVariants(true).length;
+                    return DataRow(
+                      cells: [
+                        DataCell(
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'رفع للأعلى',
+                                icon: const Icon(
+                                  Icons.arrow_upward_rounded,
+                                  size: 16,
+                                ),
+                                onPressed: idx == 0
+                                    ? null
+                                    : () => _moveSuggestion(config, idx, -1),
                               ),
-                              onPressed: () async {
-                                final updated = config.suggestions
-                                    .where((e) => e.id != s.id)
-                                    .toList();
-                                await ref
-                                    .read(musaidServiceProvider)
-                                    .saveConfig(
-                                      config.copyWith(suggestions: updated),
-                                    );
-                              },
-                            ),
-                          ],
+                              IconButton(
+                                tooltip: 'إنزال للأسفل',
+                                icon: const Icon(
+                                  Icons.arrow_downward_rounded,
+                                  size: 16,
+                                ),
+                                onPressed: idx == sorted.length - 1
+                                    ? null
+                                    : () => _moveSuggestion(config, idx, 1),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
-                  );
-                }).toList(),
+                        DataCell(Text('${s.titleAr}\n${s.titleEn}')),
+                        DataCell(Text('$variantsCount صيغ')),
+                        DataCell(
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 180),
+                            child: Text(
+                              '${s.primaryStep.titleAr}\n(${s.primaryStep.route})',
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 2,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ),
+                        DataCell(Text('$clicks')),
+                        DataCell(Text(helpfulDisplay)),
+                        DataCell(
+                          Switch(
+                            value: s.isActive,
+                            onChanged: (v) async {
+                              final updated = config.suggestions
+                                  .map(
+                                    (e) => e.id == s.id
+                                        ? e.copyWith(isActive: v)
+                                        : e,
+                                  )
+                                  .toList();
+                              await ref
+                                  .read(musaidServiceProvider)
+                                  .saveConfig(
+                                    config.copyWith(suggestions: updated),
+                                  );
+                            },
+                          ),
+                        ),
+                        DataCell(
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'تعديل الاقتراح والصيغ',
+                                icon: const Icon(Icons.edit_outlined, size: 19),
+                                onPressed: () =>
+                                    _openSuggestionDialog(config, existing: s),
+                              ),
+                              IconButton(
+                                tooltip: 'حذف الاقتراح',
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 19,
+                                  color: AppColors.statusDanger,
+                                ),
+                                onPressed: () async {
+                                  final updated = config.suggestions
+                                      .where((e) => e.id != s.id)
+                                      .toList();
+                                  await ref
+                                      .read(musaidServiceProvider)
+                                      .saveConfig(
+                                        config.copyWith(suggestions: updated),
+                                      );
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  });
+                }(),
               ),
             ),
           ),

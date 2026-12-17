@@ -197,3 +197,40 @@ test('navigationFlow returns zeroed stats when journeyEvents is empty', () => {
   assert.deepEqual(r.navigationFlow.transitions, []);
 });
 
+test('excludes demo and anonymous guest users from totals and aggregates journal events', () => {
+  const { isDemoUserDoc, isGuestUserDoc } = require('../lib/usageInsights');
+
+  assert.equal(isDemoUserDoc({ is_demo: true }), true);
+  assert.equal(isDemoUserDoc({ is_demo: false }), false);
+  assert.equal(isGuestUserDoc({ auth_provider: 'anonymous' }), true);
+  assert.equal(isGuestUserDoc({ auth_provider: 'unknown', email: '', phone: '' }), true);
+  assert.equal(isGuestUserDoc({ auth_provider: 'unknown', phone_number: '+966500000000' }), false);
+  assert.equal(isGuestUserDoc({ auth_provider: 'google', email: 'real@sanad.app' }), false);
+
+  const mixedUsers = [
+    { id: 'real1', data: { name: 'Noura', role: 'user', auth_provider: 'google', email: 'noura@sanad.app', last_seen: daysAgo(1), created_at: daysAgo(5) } },
+    { id: 'guest1', data: { name: 'Guest', role: 'user', auth_provider: 'anonymous', last_seen: daysAgo(0.2), created_at: daysAgo(1) } },
+    { id: 'demo1', data: { name: 'Reviewer', role: 'user', is_demo: true, email: 'demo@sanad.app', last_seen: daysAgo(0.1), created_at: daysAgo(1) } },
+  ];
+  const mixedEvents = [
+    { section: 'journal', uid: 'real1', at: daysAgo(1) },
+    { section: 'journal', uid: 'guest1', at: daysAgo(1) },
+    { section: 'mood', uid: 'demo1', at: daysAgo(1) },
+  ];
+
+  const out = computeUsageInsights({
+    users: mixedUsers,
+    events: mixedEvents,
+    now,
+    windowDays: 30,
+  });
+
+  assert.equal(out.totals.users, 1);
+  assert.equal(out.totals.active30d, 1);
+  assert.equal(out.totals.newUsers, 1);
+  const journalSec = out.sections.find((s) => s.key === 'journal');
+  assert.equal(journalSec.uniqueUsers, 1);
+  assert.equal(journalSec.events, 1);
+});
+
+

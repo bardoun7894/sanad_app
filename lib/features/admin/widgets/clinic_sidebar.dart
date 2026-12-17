@@ -184,6 +184,12 @@ class ClinicSidebar extends ConsumerWidget {
                 badgeLabel: unreadBadgeLabel(unread),
               ),
               SidebarNavItem(
+                icon: Icons.notifications_active_rounded,
+                label: isAr ? 'الإشعارات' : 'Notifications',
+                route: '/admin/notifications',
+                compact: compact,
+              ),
+              SidebarNavItem(
                 icon: Icons.forum_rounded,
                 label: s.community,
                 route: '/admin/community',
