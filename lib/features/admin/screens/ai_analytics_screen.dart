@@ -917,6 +917,7 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
     Color textPrimary,
     Color textSecondary,
   ) {
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
     final border = isDark ? AppColors.adminBorder : AppColors.borderLight;
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
@@ -927,7 +928,9 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
         children: [
           _pill(
             icon: Icons.event_rounded,
-            label: 'From: ${_fmtDate(_fromDate)}',
+            label: isAr
+                ? 'من: ${_fmtDate(_fromDate)}'
+                : 'From: ${_fmtDate(_fromDate)}',
             active: _fromDate != null,
             border: border,
             textColor: textPrimary,
@@ -935,7 +938,9 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
           ),
           _pill(
             icon: Icons.event_available_rounded,
-            label: 'To: ${_fmtDate(_toDate)}',
+            label: isAr
+                ? 'إلى: ${_fmtDate(_toDate)}'
+                : 'To: ${_fmtDate(_toDate)}',
             active: _toDate != null,
             border: border,
             textColor: textPrimary,
@@ -945,7 +950,9 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
             icon: Icons.mood_rounded,
             value: _moodFilter,
             items: _availableMoods,
-            labelOf: (m) => m == 'All' ? 'Mood: All' : 'Mood: $m',
+            labelOf: (m) => m == 'All'
+                ? (isAr ? 'المزاج: الكل' : 'Mood: All')
+                : (isAr ? 'المزاج: $m' : 'Mood: $m'),
             active: _moodFilter != 'All',
             border: border,
             textColor: textPrimary,
@@ -956,9 +963,11 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
             value: _sort,
             items: AiUserSort.values,
             labelOf: (v) => switch (v) {
-              AiUserSort.risk => 'Sort: Risk',
-              AiUserSort.entries => 'Sort: Most entries',
-              AiUserSort.recent => 'Sort: Latest mood',
+              AiUserSort.risk => isAr ? 'الترتيب: الخطورة' : 'Sort: Risk',
+              AiUserSort.entries =>
+                isAr ? 'الترتيب: الأكثر تسجيلاً' : 'Sort: Most entries',
+              AiUserSort.recent =>
+                isAr ? 'الترتيب: أحدث مزاج' : 'Sort: Latest mood',
             },
             active: _sort != AiUserSort.risk,
             border: border,
@@ -969,7 +978,7 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
             TextButton.icon(
               onPressed: _clearRefinements,
               icon: const Icon(Icons.close_rounded, size: 16),
-              label: const Text('Clear'),
+              label: Text(isAr ? 'مسح' : 'Clear'),
               style: TextButton.styleFrom(foregroundColor: textSecondary),
             ),
         ],
@@ -1197,11 +1206,11 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
             horizontalMargin: 16,
             columns: [
               DataColumn(
-                label: Text('Name',
+                label: Text(isAr ? 'الاسم' : 'Name',
                     style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
-                label: Text('Email',
+                label: Text(isAr ? 'البريد الإلكتروني' : 'Email',
                     style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
@@ -1209,15 +1218,18 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
                     style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
-                label: Text('Trend',
+                label: Text(isAr ? 'الاتجاه' : 'Trend',
                     style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
-                label: Text('Risk',
+                label: Text(isAr ? 'الخطورة' : 'Risk',
                     style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
-                label: Text(_stringOrKey(s, 'lastMood') + ' date',
+                label: Text(
+                    isAr
+                        ? 'تاريخ آخر مزاج'
+                        : '${_stringOrKey(s, 'lastMood')} date',
                     style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
@@ -1225,7 +1237,7 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
                     style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
-                label: Text('Actions',
+                label: Text(isAr ? 'إجراءات' : 'Actions',
                     style: _headerStyle(isDark, isAr, textSecondary)),
               ),
             ],

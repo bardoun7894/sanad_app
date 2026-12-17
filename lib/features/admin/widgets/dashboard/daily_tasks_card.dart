@@ -665,18 +665,24 @@ class _DailyTasksCardState extends ConsumerState<DailyTasksCard> {
                 children: [
                   Row(
                     mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(
-                        Icons.verified_rounded,
-                        size: 18,
-                        color: AppColors.statusSuccess,
+                      const Padding(
+                        padding: EdgeInsets.only(top: 1),
+                        child: Icon(
+                          Icons.verified_rounded,
+                          size: 18,
+                          color: AppColors.statusSuccess,
+                        ),
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        isAr
-                            ? 'لا توجد مهام تشغيلية عاجلة لليوم — جميع المؤشرات سليمة.'
-                            : 'No urgent operational tasks for today — all queues clear.',
-                        style: TextStyle(fontSize: 13, color: textPrimary),
+                      Flexible(
+                        child: Text(
+                          isAr
+                              ? 'لا توجد مهام تشغيلية عاجلة لليوم — جميع المؤشرات سليمة.'
+                              : 'No urgent operational tasks for today — all queues clear.',
+                          style: TextStyle(fontSize: 13, color: textPrimary),
+                        ),
                       ),
                     ],
                   ),

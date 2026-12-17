@@ -215,7 +215,10 @@ class DashboardIncompleteProfilesCard extends ConsumerWidget {
                                         [
                                           if (u.platform != null) u.platform!,
                                           if (u.attemptedAt != null)
-                                            _relativeTime(u.attemptedAt!),
+                                            _relativeTime(
+                                              u.attemptedAt!,
+                                              isAr: isAr,
+                                            ),
                                         ].join(' · '),
                                         style: TextStyle(
                                           fontSize: 11,
@@ -265,12 +268,16 @@ class DashboardIncompleteProfilesCard extends ConsumerWidget {
     );
   }
 
-  static String _relativeTime(DateTime t) {
+  static String _relativeTime(DateTime t, {required bool isAr}) {
     final d = DateTime.now().difference(t);
-    if (d.inDays > 0) return '${d.inDays}d ago';
-    if (d.inHours > 0) return '${d.inHours}h ago';
-    if (d.inMinutes > 0) return '${d.inMinutes}m ago';
-    return 'just now';
+    if (d.inDays > 0) return isAr ? 'منذ ${d.inDays} يوم' : '${d.inDays}d ago';
+    if (d.inHours > 0) {
+      return isAr ? 'منذ ${d.inHours} ساعة' : '${d.inHours}h ago';
+    }
+    if (d.inMinutes > 0) {
+      return isAr ? 'منذ ${d.inMinutes} دقيقة' : '${d.inMinutes}m ago';
+    }
+    return isAr ? 'الآن' : 'just now';
   }
 }
 
@@ -282,7 +289,9 @@ class DashboardRecentActivityCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isMobile = MediaQuery.sizeOf(context).width < 768;
-    final s = S(ref.watch(languageProvider).language);
+    final lang = ref.watch(languageProvider).language;
+    final isAr = lang == AppLanguage.arabic;
+    final s = S(lang);
     final activitiesAsync = ref.watch(recentActivityProvider);
 
     return Container(
@@ -439,13 +448,16 @@ class DashboardRecentActivityCard extends ConsumerWidget {
                                         fontWeight: FontWeight.w700,
                                       ),
                                     ),
-                                    TextSpan(text: ' ${activity.description}'),
+                                    TextSpan(
+                                      text:
+                                          ' ${activity.localizedDescription(isAr)}',
+                                    ),
                                   ],
                                 ),
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                activity.timeAgo,
+                                activity.localizedTimeAgo(isAr),
                                 style: TextStyle(
                                   color: isDark
                                       ? AppColors.adminTextSecondary

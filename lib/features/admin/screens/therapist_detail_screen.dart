@@ -216,6 +216,7 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
   bool _isProcessing = false;
 
   void _handleApprove() async {
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
     setState(() => _isProcessing = true);
     try {
       final authState = ref.read(authProvider);
@@ -226,9 +227,13 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Error approving: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isAr ? 'تعذر اعتماد الأخصائي: $e' : 'Error approving: $e',
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _isProcessing = false);
@@ -243,6 +248,7 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
   /// pointers never match the portal's authUid query and the therapist
   /// sees nothing.
   void _handleLinkToAuth() async {
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
     setState(() => _isProcessing = true);
     try {
       final fn = FirebaseFunctions.instanceFor(region: 'us-central1')
@@ -254,8 +260,12 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
       if (!mounted) return;
       if (data['alreadyLinked'] == true) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Already linked to its auth account.'),
+          SnackBar(
+            content: Text(
+              isAr
+                  ? 'الحساب مرتبط بالفعل بحساب المصادقة.'
+                  : 'Already linked to its auth account.',
+            ),
             backgroundColor: AppColors.statusInfo,
             behavior: SnackBarBehavior.floating,
           ),
@@ -265,7 +275,9 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Linked. Rewrote $rewrote assigned_therapist_id pointers.',
+              isAr
+                  ? 'تم الربط بنجاح. تم تحديث $rewrote تعييناً للأخصائي.'
+                  : 'Linked. Rewrote $rewrote assigned_therapist_id pointers.',
             ),
             backgroundColor: AppColors.statusSuccess,
             behavior: SnackBarBehavior.floating,
@@ -277,7 +289,11 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Link failed: ${e.message ?? e.code}'),
+            content: Text(
+              isAr
+                  ? 'فشل الربط: ${e.message ?? e.code}'
+                  : 'Link failed: ${e.message ?? e.code}',
+            ),
             backgroundColor: AppColors.statusDanger,
             behavior: SnackBarBehavior.floating,
           ),
@@ -287,7 +303,7 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Link failed: $e'),
+            content: Text(isAr ? 'فشل الربط: $e' : 'Link failed: $e'),
             backgroundColor: AppColors.statusDanger,
             behavior: SnackBarBehavior.floating,
           ),
@@ -299,27 +315,34 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
   }
 
   void _showRejectDialog() {
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
     showDialog(
       context: context,
-      builder: (context) {
+      builder: (dialogContext) {
+        final isDark = Theme.of(dialogContext).brightness == Brightness.dark;
         return AlertDialog(
-          backgroundColor: Colors.white,
-          title: const Text('Reject Therapist'),
+          backgroundColor: isDark ? AppColors.adminSurface : Colors.white,
+          title: Text(isAr ? 'رفض الأخصائي' : 'Reject Therapist'),
           content: TextField(
             controller: _rejectionController,
-            decoration: const InputDecoration(
-              hintText: 'Enter reason for rejection...',
+            decoration: InputDecoration(
+              hintText: isAr
+                  ? 'اكتب سبب الرفض...'
+                  : 'Enter reason for rejection...',
             ),
             maxLines: 3,
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(isAr ? 'إلغاء' : 'Cancel'),
             ),
             TextButton(
               onPressed: () => _handleReject(),
-              child: const Text('Reject', style: TextStyle(color: Colors.red)),
+              child: Text(
+                isAr ? 'رفض' : 'Reject',
+                style: const TextStyle(color: Colors.red),
+              ),
             ),
           ],
         );
@@ -328,11 +351,16 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
   }
 
   void _handleReject() async {
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
     final reason = _rejectionController.text.trim();
     if (reason.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Please provide a reason')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAr ? 'يرجى إدخال سبب الرفض' : 'Please provide a reason',
+          ),
+        ),
+      );
       return;
     }
 
@@ -347,9 +375,11 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Error rejecting: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(isAr ? 'تعذر الرفض: $e' : 'Error rejecting: $e'),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _isProcessing = false);
@@ -357,8 +387,11 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
   }
 
   void _showBlockUnblockDialog() {
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
     final isCurrentlyActive = widget.therapist.isActive;
-    final action = isCurrentlyActive ? 'Block' : 'Unblock';
+    final action = isCurrentlyActive
+        ? (isAr ? 'حظر' : 'Block')
+        : (isAr ? 'إلغاء الحظر' : 'Unblock');
     showDialog<bool>(
       context: context,
       builder: (dialogContext) {
@@ -369,20 +402,30 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
         return AlertDialog(
           backgroundColor: dialogBg,
           title: Text(
-            '$action this therapist?',
+            isAr
+                ? (isCurrentlyActive
+                      ? 'حظر هذا الأخصائي؟'
+                      : 'إلغاء حظر هذا الأخصائي؟')
+                : '$action this therapist?',
             style: TextStyle(color: primaryText),
           ),
           content: Text(
             isCurrentlyActive
-                ? 'Blocking will prevent this therapist from accepting new bookings.'
-                : 'Unblocking will allow this therapist to accept bookings again.',
+                ? (isAr
+                      ? 'سيمنع الحظر هذا الأخصائي من قبول حجوزات جديدة.'
+                      : 'Blocking will prevent this therapist from accepting new bookings.')
+                : (isAr
+                      ? 'سيسمح إلغاء الحظر لهذا الأخصائي بقبول الحجوزات مجدداً.'
+                      : 'Unblocking will allow this therapist to accept bookings again.'),
             style: TextStyle(color: primaryText.withValues(alpha: 0.7)),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: Text('Cancel',
-                  style: TextStyle(color: primaryText.withValues(alpha: 0.6))),
+              child: Text(
+                isAr ? 'إلغاء' : 'Cancel',
+                style: TextStyle(color: primaryText.withValues(alpha: 0.6)),
+              ),
             ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, true),

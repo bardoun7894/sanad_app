@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/l10n/language_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/glass_card.dart';
 
@@ -18,27 +19,33 @@ class _FaqsManagementScreenState extends ConsumerState<FaqsManagementScreen> {
       FirebaseFirestore.instance.collection('faqs');
 
   Future<void> _showEditor({DocumentSnapshot<Map<String, dynamic>>? doc}) {
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
     return showDialog(
       context: context,
-      builder: (_) => _FaqEditorDialog(doc: doc, collection: _col),
+      builder: (_) => _FaqEditorDialog(doc: doc, collection: _col, isAr: isAr),
     );
   }
 
   Future<void> _confirmDelete(String id, String label) async {
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete FAQ'),
-        content: Text('Are you sure you want to delete "$label"?'),
+        title: Text(isAr ? 'حذف السؤال الشائع' : 'Delete FAQ'),
+        content: Text(
+          isAr
+              ? 'هل أنت متأكد من حذف "$label"؟'
+              : 'Are you sure you want to delete "$label"?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+            child: Text(isAr ? 'إلغاء' : 'Cancel'),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: TextButton.styleFrom(foregroundColor: AppColors.error),
-            child: const Text('Delete'),
+            child: Text(isAr ? 'حذف' : 'Delete'),
           ),
         ],
       ),
@@ -51,6 +58,7 @@ class _FaqsManagementScreenState extends ConsumerState<FaqsManagementScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
     final textColor =
         theme.textTheme.bodyLarge?.color ??
         (isDark ? Colors.white : AppColors.textPrimary);
@@ -60,14 +68,17 @@ class _FaqsManagementScreenState extends ConsumerState<FaqsManagementScreen> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        title: Text('FAQs', style: TextStyle(color: textColor)),
+        title: Text(
+          isAr ? 'الأسئلة الشائعة' : 'FAQs',
+          style: TextStyle(color: textColor),
+        ),
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showEditor(),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         icon: const Icon(Icons.add_rounded),
-        label: const Text('Add FAQ'),
+        label: Text(isAr ? 'إضافة سؤال' : 'Add FAQ'),
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         // No orderBy('order') in the query — Firestore drops docs missing the
@@ -84,7 +95,9 @@ class _FaqsManagementScreenState extends ConsumerState<FaqsManagementScreen> {
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Text(
-                  'Error: ${snapshot.error}',
+                  isAr
+                      ? 'حدث خطأ: ${snapshot.error}'
+                      : 'Error: ${snapshot.error}',
                   style: TextStyle(color: textColor),
                 ),
               ),
@@ -109,7 +122,9 @@ class _FaqsManagementScreenState extends ConsumerState<FaqsManagementScreen> {
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    'No FAQs yet — tap "Add FAQ" to create one.',
+                    isAr
+                        ? 'لا توجد أسئلة شائعة بعد — اضغط على "إضافة سؤال" لإنشاء أول سؤال.'
+                        : 'No FAQs yet — tap "Add FAQ" to create one.',
                     style: TextStyle(
                       color: textColor.withValues(alpha: 0.7),
                     ),
@@ -165,7 +180,7 @@ class _FaqsManagementScreenState extends ConsumerState<FaqsManagementScreen> {
                             color: AppColors.primary,
                           ),
                           onPressed: () => _showEditor(doc: doc),
-                          tooltip: 'Edit',
+                          tooltip: isAr ? 'تعديل' : 'Edit',
                         ),
                         IconButton(
                           icon: const Icon(
@@ -174,9 +189,11 @@ class _FaqsManagementScreenState extends ConsumerState<FaqsManagementScreen> {
                           ),
                           onPressed: () => _confirmDelete(
                             doc.id,
-                            qEn.isNotEmpty ? qEn : qAr,
+                            isAr
+                                ? (qAr.isNotEmpty ? qAr : qEn)
+                                : (qEn.isNotEmpty ? qEn : qAr),
                           ),
-                          tooltip: 'Delete',
+                          tooltip: isAr ? 'حذف' : 'Delete',
                         ),
                       ],
                     ),
@@ -238,8 +255,13 @@ class _FaqsManagementScreenState extends ConsumerState<FaqsManagementScreen> {
 class _FaqEditorDialog extends StatefulWidget {
   final DocumentSnapshot<Map<String, dynamic>>? doc;
   final CollectionReference<Map<String, dynamic>> collection;
+  final bool isAr;
 
-  const _FaqEditorDialog({required this.doc, required this.collection});
+  const _FaqEditorDialog({
+    required this.doc,
+    required this.collection,
+    required this.isAr,
+  });
 
   @override
   State<_FaqEditorDialog> createState() => _FaqEditorDialogState();
@@ -285,12 +307,17 @@ class _FaqEditorDialogState extends State<_FaqEditorDialog> {
   }
 
   Future<void> _save() async {
+    final isAr = widget.isAr;
     final qAr = _qArCtrl.text.trim();
     final qEn = _qEnCtrl.text.trim();
     if (qAr.isEmpty && qEn.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Question (AR or EN) is required'),
+        SnackBar(
+          content: Text(
+            isAr
+                ? 'يجب إدخال السؤال بالعربية أو الإنجليزية'
+                : 'Question (AR or EN) is required',
+          ),
           backgroundColor: AppColors.error,
         ),
       );
@@ -320,7 +347,7 @@ class _FaqEditorDialogState extends State<_FaqEditorDialog> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error: $e'),
+            content: Text(isAr ? 'خطأ: $e' : 'Error: $e'),
             backgroundColor: AppColors.error,
           ),
         );
@@ -333,12 +360,17 @@ class _FaqEditorDialogState extends State<_FaqEditorDialog> {
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.doc != null;
+    final isAr = widget.isAr;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
     return AlertDialog(
       backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
-      title: Text(isEdit ? 'Edit FAQ' : 'Add FAQ'),
+      title: Text(
+        isEdit
+            ? (isAr ? 'تعديل السؤال الشائع' : 'Edit FAQ')
+            : (isAr ? 'إضافة سؤال شائع' : 'Add FAQ'),
+      ),
       content: SizedBox(
         width: 600,
         child: SingleChildScrollView(
@@ -349,18 +381,20 @@ class _FaqEditorDialogState extends State<_FaqEditorDialog> {
               TextField(
                 controller: _orderCtrl,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Order (lower = first)',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: isAr
+                      ? 'الترتيب (الرقم الأصغر يظهر أولاً)'
+                      : 'Order (lower = first)',
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 16),
               TextField(
                 controller: _qArCtrl,
                 textDirection: TextDirection.rtl,
-                decoration: const InputDecoration(
-                  labelText: 'Question (Arabic)',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: isAr ? 'السؤال (بالعربية)' : 'Question (Arabic)',
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 12),
@@ -368,26 +402,26 @@ class _FaqEditorDialogState extends State<_FaqEditorDialog> {
                 controller: _aArCtrl,
                 textDirection: TextDirection.rtl,
                 maxLines: 5,
-                decoration: const InputDecoration(
-                  labelText: 'Answer (Arabic)',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: isAr ? 'الإجابة (بالعربية)' : 'Answer (Arabic)',
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 20),
               TextField(
                 controller: _qEnCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Question (English)',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: isAr ? 'السؤال (بالإنجليزية)' : 'Question (English)',
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: _aEnCtrl,
                 maxLines: 5,
-                decoration: const InputDecoration(
-                  labelText: 'Answer (English)',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: isAr ? 'الإجابة (بالإنجليزية)' : 'Answer (English)',
+                  border: const OutlineInputBorder(),
                 ),
               ),
             ],
@@ -397,7 +431,7 @@ class _FaqEditorDialogState extends State<_FaqEditorDialog> {
       actions: [
         TextButton(
           onPressed: _saving ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(isAr ? 'إلغاء' : 'Cancel'),
         ),
         ElevatedButton.icon(
           onPressed: _saving ? null : _save,
@@ -411,7 +445,11 @@ class _FaqEditorDialogState extends State<_FaqEditorDialog> {
                   ),
                 )
               : const Icon(Icons.save_rounded, size: 18),
-          label: Text(_saving ? 'Saving…' : 'Save'),
+          label: Text(
+            _saving
+                ? (isAr ? 'جارٍ الحفظ…' : 'Saving…')
+                : (isAr ? 'حفظ' : 'Save'),
+          ),
           style: ElevatedButton.styleFrom(
             backgroundColor: AppColors.primary,
             foregroundColor: Colors.white,

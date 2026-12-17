@@ -991,17 +991,20 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
   }
 
   void _handleCancelBooking(TherapistBooking booking) async {
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Cancel Appointment'),
+        title: Text(isAr ? 'إلغاء الموعد' : 'Cancel Appointment'),
         content: Text(
-          'Are you sure you want to cancel the appointment with ${booking.clientName}?',
+          isAr
+              ? 'هل أنت متأكد من إلغاء موعد ${booking.clientName}؟'
+              : 'Are you sure you want to cancel the appointment with ${booking.clientName}?',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('No'),
+            child: Text(isAr ? 'تراجع' : 'No'),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
@@ -1009,7 +1012,7 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
               backgroundColor: AppColors.statusDanger,
               foregroundColor: Colors.white,
             ),
-            child: const Text('Yes, Cancel'),
+            child: Text(isAr ? 'نعم، إلغاء' : 'Yes, Cancel'),
           ),
         ],
       ),
@@ -1018,11 +1021,11 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
     if (confirmed == true && mounted) {
       await ref
           .read(adminBookingProvider.notifier)
-          .cancelBooking(booking.id, 'Cancelled by admin');
+          .cancelBooking(booking.id, isAr ? 'ملغى بواسطة الإدارة' : 'Cancelled by admin');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Appointment cancelled'),
+          SnackBar(
+            content: Text(isAr ? 'تم إلغاء الموعد' : 'Appointment cancelled'),
             backgroundColor: AppColors.statusDanger,
             behavior: SnackBarBehavior.floating,
           ),
@@ -1242,7 +1245,7 @@ class _BookingRow extends StatelessWidget {
                             : AppColors.textSecondary,
                       ),
                       onPressed: onTap,
-                      tooltip: 'View Details',
+                      tooltip: isAr ? 'عرض التفاصيل' : 'View Details',
                     ),
                     if (onCancel != null)
                       IconButton(
@@ -1252,7 +1255,7 @@ class _BookingRow extends StatelessWidget {
                           color: AppColors.statusDanger,
                         ),
                         onPressed: onCancel,
-                        tooltip: 'Cancel',
+                        tooltip: isAr ? 'إلغاء' : 'Cancel',
                       ),
                   ],
                 ),

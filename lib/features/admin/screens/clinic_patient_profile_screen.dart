@@ -231,6 +231,8 @@ class _ClinicPatientProfileScreenState
           if (snapshot.hasError) {
             return Center(child: Text(aiPrivacyErrorMessage(snapshot.error!, ref.read(stringsProvider), patientContext: true)));
           }
+          final isAr =
+              ref.watch(languageProvider).language == AppLanguage.arabic;
           if (!snapshot.hasData || !snapshot.data!.exists) {
             return Center(
               child: Column(
@@ -239,7 +241,7 @@ class _ClinicPatientProfileScreenState
                   const CircularProgressIndicator(color: AppColors.primary),
                   const SizedBox(height: 16),
                   Text(
-                    'Loading user data...',
+                    isAr ? 'جاري تحميل بيانات المستخدم...' : 'Loading user data...',
                     style: TextStyle(
                       color: isDark ? Colors.white70 : Colors.black54,
                     ),
@@ -252,14 +254,17 @@ class _ClinicPatientProfileScreenState
           final s = ref.read(stringsProvider);
           final userData = snapshot.data!.data() as Map<String, dynamic>;
           final userName =
-              userData['name'] ?? userData['display_name'] ?? 'Unknown User';
-          final userEmail = userData['email'] ?? 'No email';
+              userData['name'] ??
+              userData['display_name'] ??
+              (isAr ? 'مستخدم غير معروف' : 'Unknown User');
+          final userEmail =
+              userData['email'] ?? (isAr ? 'لا يوجد بريد إلكتروني' : 'No email');
           final isPremium = isPremiumUserData(userData);
           final isBlocked = userData['is_blocked'] == true;
           final createdAt = userData['created_at'] as Timestamp?;
           final joinDate = createdAt != null
               ? DateFormat('MMM yyyy').format(createdAt.toDate())
-              : 'Unknown';
+              : (isAr ? 'غير معروف' : 'Unknown');
 
           return Column(
             children: [
@@ -311,12 +316,12 @@ class _ClinicPatientProfileScreenState
                     horizontal: 24,
                     vertical: 12,
                   ),
-                  tabs: const [
-                    Text('Appointments'),
-                    Text('Clinical Notes'),
-                    Text('Mood Tracker'),
-                    Text('Overview'),
-                    Text('AI Insights'),
+                  tabs: [
+                    Text(isAr ? 'المواعيد' : 'Appointments'),
+                    Text(isAr ? 'الملاحظات السريرية' : 'Clinical Notes'),
+                    Text(isAr ? 'متتبع المزاج' : 'Mood Tracker'),
+                    Text(isAr ? 'نظرة عامة' : 'Overview'),
+                    Text(isAr ? 'رؤى الذكاء الاصطناعي' : 'AI Insights'),
                   ],
                 ),
               ),
@@ -350,6 +355,7 @@ class _ClinicPatientProfileScreenState
     bool isBlocked,
     String joinDate,
   ) {
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
     final initials = userName.isNotEmpty
         ? userName
               .split(' ')
@@ -404,14 +410,14 @@ class _ClinicPatientProfileScreenState
                   const SizedBox(width: 12),
                   if (isPremium)
                     _StatusBadge(
-                      label: 'Premium',
+                      label: isAr ? 'مميز' : 'Premium',
                       color: AppColors.statusSuccess,
                     ),
                 ],
               ),
               const SizedBox(height: 6),
               Text(
-                'Joined $joinDate',
+                isAr ? 'انضم في $joinDate' : 'Joined $joinDate',
                 style: TextStyle(
                   fontSize: 13,
                   color: isDark
@@ -464,18 +470,18 @@ class _ClinicPatientProfileScreenState
                   );
                 },
                 icon: const Icon(Icons.message_outlined, size: 18),
-                label: const Text('Message'),
+                label: Text(isAr ? 'مراسلة' : 'Message'),
               ),
               OutlinedButton.icon(
                 onPressed: () =>
                     _showSendNotificationDialog(context, userName: userName),
                 icon: const Icon(Icons.notifications_active_outlined, size: 18),
-                label: const Text('Send Notification'),
+                label: Text(isAr ? 'إرسال إشعار' : 'Send Notification'),
               ),
               ElevatedButton.icon(
                 onPressed: () {},
                 icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('Add Note'),
+                label: Text(isAr ? 'إضافة ملاحظة' : 'Add Note'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   foregroundColor: Colors.white,

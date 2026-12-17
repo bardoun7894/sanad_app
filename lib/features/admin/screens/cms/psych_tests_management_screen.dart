@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/l10n/language_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/glass_card.dart';
 import '../../providers/psych_tests_admin_provider.dart';
@@ -11,6 +12,7 @@ class PsychTestsManagementScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(psychTestsAdminProvider);
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final textColor = theme.textTheme.bodyLarge?.color ??
@@ -21,14 +23,16 @@ class PsychTestsManagementScreen extends ConsumerWidget {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        title:
-            Text('Psychological Tests', style: TextStyle(color: textColor)),
+        title: Text(
+          isAr ? 'الاختبارات النفسية' : 'Psychological Tests',
+          style: TextStyle(color: textColor),
+        ),
         actions: [
           IconButton(
             icon: Icon(Icons.refresh_rounded, color: textColor),
             onPressed: () =>
                 ref.read(psychTestsAdminProvider.notifier).load(),
-            tooltip: 'Refresh',
+            tooltip: isAr ? 'تحديث' : 'Refresh',
           ),
         ],
       ),
@@ -37,7 +41,7 @@ class PsychTestsManagementScreen extends ConsumerWidget {
         onPressed: () => _showTestDialog(context, ref, isDark, textColor),
         child: const Icon(Icons.add_rounded, color: Colors.white),
       ),
-      body: _buildBody(context, ref, state, textColor, isDark),
+      body: _buildBody(context, ref, state, textColor, isDark, isAr),
     );
   }
 
@@ -47,6 +51,7 @@ class PsychTestsManagementScreen extends ConsumerWidget {
     PsychTestsAdminState state,
     Color textColor,
     bool isDark,
+    bool isAr,
   ) {
     if (state.isLoading && state.tests.isEmpty) {
       return const Center(
@@ -61,8 +66,10 @@ class PsychTestsManagementScreen extends ConsumerWidget {
             Icon(Icons.error_outline,
                 size: 64, color: AppColors.error.withValues(alpha: 0.5)),
             const SizedBox(height: 16),
-            Text('Error loading tests',
-                style: TextStyle(color: textColor, fontSize: 16)),
+            Text(
+              isAr ? 'تعذر تحميل الاختبارات' : 'Error loading tests',
+              style: TextStyle(color: textColor, fontSize: 16),
+            ),
             const SizedBox(height: 8),
             Text(state.error!,
                 style: TextStyle(
@@ -73,7 +80,7 @@ class PsychTestsManagementScreen extends ConsumerWidget {
                   backgroundColor: AppColors.primary),
               onPressed: () =>
                   ref.read(psychTestsAdminProvider.notifier).load(),
-              child: const Text('Retry'),
+              child: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
             ),
           ],
         ),
@@ -88,13 +95,17 @@ class PsychTestsManagementScreen extends ConsumerWidget {
             Icon(Icons.psychology_outlined,
                 size: 64, color: textColor.withValues(alpha: 0.3)),
             const SizedBox(height: 16),
-            Text('No psychological tests yet',
-                style: TextStyle(
-                    color: textColor.withValues(alpha: 0.5), fontSize: 16)),
+            Text(
+              isAr ? 'لا توجد اختبارات نفسية بعد' : 'No psychological tests yet',
+              style: TextStyle(
+                  color: textColor.withValues(alpha: 0.5), fontSize: 16),
+            ),
             const SizedBox(height: 8),
-            Text('Tap + to add a test',
-                style: TextStyle(
-                    color: textColor.withValues(alpha: 0.3), fontSize: 14)),
+            Text(
+              isAr ? 'اضغط + لإضافة اختبار جديد' : 'Tap + to add a test',
+              style: TextStyle(
+                  color: textColor.withValues(alpha: 0.3), fontSize: 14),
+            ),
           ],
         ),
       );
@@ -153,7 +164,9 @@ class PsychTestsManagementScreen extends ConsumerWidget {
                         spacing: 6,
                         children: [
                           _buildChip(
-                            '${test.questions.length} questions',
+                            isAr
+                                ? '${test.questions.length} أسئلة'
+                                : '${test.questions.length} questions',
                             AppColors.primary.withValues(alpha: 0.1),
                             AppColors.primary,
                           ),
@@ -163,7 +176,9 @@ class PsychTestsManagementScreen extends ConsumerWidget {
                             AppColors.statusInfo,
                           ),
                           _buildChip(
-                            test.isActive ? 'Active' : 'Inactive',
+                            test.isActive
+                                ? (isAr ? 'نشط' : 'Active')
+                                : (isAr ? 'غير نشط' : 'Inactive'),
                             test.isActive
                                 ? AppColors.success.withValues(alpha: 0.15)
                                 : AppColors.warning.withValues(alpha: 0.15),
@@ -186,13 +201,21 @@ class PsychTestsManagementScreen extends ConsumerWidget {
                       onPressed: () => _showTestDialog(
                           context, ref, isDark, textColor,
                           test: test),
+                      tooltip: isAr ? 'تعديل' : 'Edit',
                     ),
                     IconButton(
                       icon: Icon(Icons.delete_outline_rounded,
                           color: AppColors.error.withValues(alpha: 0.7),
                           size: 20),
-                      onPressed: () =>
-                          _confirmDelete(context, ref, isDark, textColor, test),
+                      onPressed: () => _confirmDelete(
+                        context,
+                        ref,
+                        isDark,
+                        textColor,
+                        test,
+                        isAr,
+                      ),
+                      tooltip: isAr ? 'حذف' : 'Delete',
                     ),
                   ],
                 ),
@@ -225,6 +248,7 @@ class PsychTestsManagementScreen extends ConsumerWidget {
     bool isDark,
     Color textColor,
     PsychologicalTest test,
+    bool isAr,
   ) async {
     final outerTheme = Theme.of(context);
     final dialogBg = isDark ? AppColors.adminSurface : Colors.white;
@@ -237,20 +261,27 @@ class PsychTestsManagementScreen extends ConsumerWidget {
         data: outerTheme,
         child: AlertDialog(
           backgroundColor: dialogBg,
-          title: Text('Delete Test', style: TextStyle(color: primaryText)),
+          title: Text(
+            isAr ? 'حذف الاختبار' : 'Delete Test',
+            style: TextStyle(color: primaryText),
+          ),
           content: Text(
-            'Delete "${test.title}"? This action cannot be undone.',
+            isAr
+                ? 'هل تريد حذف "${test.title}"؟ لا يمكن التراجع عن هذا الإجراء.'
+                : 'Delete "${test.title}"? This action cannot be undone.',
             style: TextStyle(color: secondaryText),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
+              child: Text(isAr ? 'إلغاء' : 'Cancel'),
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Delete',
-                  style: TextStyle(color: AppColors.error)),
+              child: Text(
+                isAr ? 'حذف' : 'Delete',
+                style: const TextStyle(color: AppColors.error),
+              ),
             ),
           ],
         ),

@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../services/admin_chat_service.dart';
@@ -61,19 +62,21 @@ class _BroadcastNotificationDialogState
       return;
     }
 
-    final dupCheck = await DuplicateMessageGuard.checkBroadcast(
-      firestore: FirebaseFirestore.instance,
-      title: title,
-      body: body,
-    );
-    if (!mounted) return;
-    if (dupCheck.isDuplicate) {
-      final proceed = await DuplicateMessageGuard.confirmDuplicateSend(
-        context,
-        result: dupCheck,
-        recipientLabel: 'جميع المستخدمين',
+    if (Firebase.apps.isNotEmpty) {
+      final dupCheck = await DuplicateMessageGuard.checkBroadcast(
+        firestore: FirebaseFirestore.instance,
+        title: title,
+        body: body,
       );
-      if (!proceed || !mounted) return;
+      if (!mounted) return;
+      if (dupCheck.isDuplicate) {
+        final proceed = await DuplicateMessageGuard.confirmDuplicateSend(
+          context,
+          result: dupCheck,
+          recipientLabel: 'جميع المستخدمين',
+        );
+        if (!proceed || !mounted) return;
+      }
     }
 
     setState(() {

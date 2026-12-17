@@ -337,6 +337,33 @@ class _TherapistsListScreenState extends ConsumerState<TherapistsListScreen>
 
   Widget _buildSearchAndFilters(bool isDark, TherapistsFilter filter) {
     final isMobile = AdminResponsive.isMobile(context);
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
+    final specialtyItems = [
+      DropdownMenuItem<String?>(
+        value: null,
+        child: Text(isAr ? 'جميع التخصصات' : 'All Specialties'),
+      ),
+      DropdownMenuItem<String?>(
+        value: 'anxiety',
+        child: Text(isAr ? 'القلق' : 'Anxiety'),
+      ),
+      DropdownMenuItem<String?>(
+        value: 'depression',
+        child: Text(isAr ? 'الاكتئاب' : 'Depression'),
+      ),
+      DropdownMenuItem<String?>(
+        value: 'trauma',
+        child: Text(isAr ? 'الصدمات النفسية' : 'Trauma'),
+      ),
+      DropdownMenuItem<String?>(
+        value: 'relationships',
+        child: Text(isAr ? 'العلاقات' : 'Relationships'),
+      ),
+      DropdownMenuItem<String?>(
+        value: 'stress',
+        child: Text(isAr ? 'إدارة الضغوط' : 'Stress Management'),
+      ),
+    ];
 
     if (isMobile) {
       return Column(
@@ -363,7 +390,9 @@ class _TherapistsListScreenState extends ConsumerState<TherapistsListScreen>
                 fontSize: 14,
               ),
               decoration: InputDecoration(
-                hintText: 'Search clinicians by name or specialty...',
+                hintText: isAr
+                    ? 'ابحث عن الأخصائيين بالاسم أو التخصص...'
+                    : 'Search clinicians by name or specialty...',
                 hintStyle: TextStyle(
                   color: isDark
                       ? AppColors.adminTextSecondary
@@ -406,29 +435,10 @@ class _TherapistsListScreenState extends ConsumerState<TherapistsListScreen>
             children: [
               Expanded(
                 child: _FilterDropdown(
-                  label: 'Specialty',
+                  label: isAr ? 'التخصص' : 'Specialty',
                   value: filter.specialtyFilter,
                   isDark: isDark,
-                  items: const [
-                    DropdownMenuItem(
-                      value: null,
-                      child: Text('All Specialties'),
-                    ),
-                    DropdownMenuItem(value: 'anxiety', child: Text('Anxiety')),
-                    DropdownMenuItem(
-                      value: 'depression',
-                      child: Text('Depression'),
-                    ),
-                    DropdownMenuItem(value: 'trauma', child: Text('Trauma')),
-                    DropdownMenuItem(
-                      value: 'relationships',
-                      child: Text('Relationships'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'stress',
-                      child: Text('Stress Management'),
-                    ),
-                  ],
+                  items: specialtyItems,
                   onChanged: (value) {
                     ref
                         .read(therapistsFilterProvider.notifier)
@@ -471,7 +481,9 @@ class _TherapistsListScreenState extends ConsumerState<TherapistsListScreen>
                 fontSize: 14,
               ),
               decoration: InputDecoration(
-                hintText: 'Search clinicians by name or specialty...',
+                hintText: isAr
+                    ? 'ابحث عن الأخصائيين بالاسم أو التخصص...'
+                    : 'Search clinicians by name or specialty...',
                 hintStyle: TextStyle(
                   color: isDark
                       ? AppColors.adminTextSecondary
@@ -514,20 +526,10 @@ class _TherapistsListScreenState extends ConsumerState<TherapistsListScreen>
 
         // Specialty Filter
         _FilterDropdown(
-          label: 'Specialty',
+          label: isAr ? 'التخصص' : 'Specialty',
           value: filter.specialtyFilter,
           isDark: isDark,
-          items: const [
-            DropdownMenuItem(value: null, child: Text('All Specialties')),
-            DropdownMenuItem(value: 'anxiety', child: Text('Anxiety')),
-            DropdownMenuItem(value: 'depression', child: Text('Depression')),
-            DropdownMenuItem(value: 'trauma', child: Text('Trauma')),
-            DropdownMenuItem(
-              value: 'relationships',
-              child: Text('Relationships'),
-            ),
-            DropdownMenuItem(value: 'stress', child: Text('Stress Management')),
-          ],
+          items: specialtyItems,
           onChanged: (value) {
             ref.read(therapistsFilterProvider.notifier).state = value == null
                 ? filter.copyWith(clearSpecialty: true)
