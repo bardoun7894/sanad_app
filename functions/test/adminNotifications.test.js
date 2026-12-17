@@ -18,9 +18,10 @@ const SAMPLE_USERS = [
     role: 'user',
     name: 'Ahmed',
     phone: '+249900001',
+    email: 'ahmed@example.com',
     is_premium: true,
     subscription_status: 'active',
-    profile_completed: true,
+    profile_completed: false, // stale flag must NOT mark user incomplete when name+phone+email exist
     last_active_at: new Date('2026-12-15T12:00:00Z'),
     fcm_token: 'tok-1',
   },
@@ -29,6 +30,7 @@ const SAMPLE_USERS = [
     role: 'user',
     name: '',
     phone: '',
+    email: 'No Email',
     is_premium: false,
     subscription_status: 'free',
     profile_completed: false,
@@ -37,8 +39,10 @@ const SAMPLE_USERS = [
   {
     uid: 'u-free-inactive',
     role: 'user',
+    display_name: 'User',
     name: 'Sara',
     phone: '+249900002',
+    email: 'sara@example.com',
     is_premium: false,
     subscription_status: 'free',
     profile_completed: true,
@@ -51,6 +55,7 @@ const SAMPLE_USERS = [
     role: 'therapist',
     name: 'Dr. Layla',
     phone: '+249900003',
+    email: 'layla@example.com',
     is_premium: false,
     profile_completed: true,
     last_active_at: new Date('2026-12-16T10:00:00Z'),
@@ -69,6 +74,7 @@ test('matchesAudienceSegment accurately segments users', () => {
   assert.equal(matchesAudienceSegment(SAMPLE_USERS[0], 'all', NOW, tokenUids), true);
   assert.equal(matchesAudienceSegment(SAMPLE_USERS[0], 'premium', NOW, tokenUids), true);
   assert.equal(matchesAudienceSegment(SAMPLE_USERS[0], 'free', NOW, tokenUids), false);
+  assert.equal(matchesAudienceSegment(SAMPLE_USERS[0], 'incomplete_profile', NOW, tokenUids), false);
   assert.equal(matchesAudienceSegment(SAMPLE_USERS[0], 'active_7d', NOW, tokenUids), true);
   assert.equal(matchesAudienceSegment(SAMPLE_USERS[0], 'push_enabled', NOW, tokenUids), true);
 
@@ -77,8 +83,20 @@ test('matchesAudienceSegment accurately segments users', () => {
   assert.equal(matchesAudienceSegment(SAMPLE_USERS[1], 'inactive_14d', NOW, tokenUids), true);
   assert.equal(matchesAudienceSegment(SAMPLE_USERS[1], 'push_enabled', NOW, tokenUids), false);
 
+  assert.equal(matchesAudienceSegment(SAMPLE_USERS[2], 'incomplete_profile', NOW, tokenUids), false);
   assert.equal(matchesAudienceSegment(SAMPLE_USERS[2], 'push_enabled', NOW, tokenUids), false);
   assert.equal(matchesAudienceSegment(SAMPLE_USERS[2], 'inactive_14d', NOW, tokenUids), true);
+
+  // Missing email only must be flagged as incomplete_profile
+  assert.equal(
+    matchesAudienceSegment(
+      { uid: 'u-no-email', role: 'user', name: 'Tariq', phone: '+24991111', email: 'No Email' },
+      'incomplete_profile',
+      NOW,
+      tokenUids
+    ),
+    true
+  );
 
   assert.equal(matchesAudienceSegment(SAMPLE_USERS[3], 'therapists', NOW, tokenUids), true);
   assert.equal(matchesAudienceSegment(SAMPLE_USERS[3], 'free', NOW, tokenUids), false);

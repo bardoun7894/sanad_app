@@ -88,10 +88,40 @@ function isUserPremium(data) {
   return status === 'active' || status === 'trialing';
 }
 
+function hasRealUserName(data) {
+  const candidates = [
+    data.display_name,
+    data.name,
+    data.full_name,
+    [data.first_name, data.last_name].filter(Boolean).join(' '),
+  ];
+  return candidates.some((raw) => {
+    if (typeof raw !== 'string') return false;
+    const t = raw.trim().toLowerCase();
+    return t.length > 0 && t !== 'user' && t !== 'مستخدم';
+  });
+}
+
 function isProfileComplete(data) {
   if (!data) return false;
-  if (data.has_complete_profile === true) return true;
-  return Boolean((data.first_name || data.display_name || data.name) && (data.phone || data.phone_number));
+  const hasName = hasRealUserName(data);
+  const phone = String(
+    data.phone || data.phone_number || data.whatsapp_number || ''
+  ).trim();
+  const email = String(data.email || '').trim();
+  const hasEmail =
+    email.length > 0 &&
+    email.toLowerCase() !== 'no email' &&
+    email.includes('@');
+  if (hasName && phone.length > 0 && hasEmail) return true;
+  if (data.has_complete_profile === true) {
+    const explicitMissingEmail = 'email' in data && !hasEmail;
+    const explicitMissingPhone =
+      ('phone' in data || 'phone_number' in data || 'whatsapp_number' in data) &&
+      !phone;
+    return hasName && !explicitMissingEmail && !explicitMissingPhone;
+  }
+  return false;
 }
 
 function isDemoUserDoc(data) {

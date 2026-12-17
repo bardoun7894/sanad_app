@@ -58,17 +58,39 @@ function isPremiumUser(user) {
   return status === 'active' || status === 'premium' || status === 'trialing';
 }
 
+function hasRealProfileName(user) {
+  const candidates = [
+    user.display_name,
+    user.name,
+    user.full_name,
+    [user.first_name, user.last_name].filter(Boolean).join(' '),
+  ];
+  return candidates.some((raw) => {
+    if (typeof raw !== 'string') return false;
+    const t = raw.trim().toLowerCase();
+    return t.length > 0 && t !== 'user' && t !== 'مستخدم';
+  });
+}
+
 /**
- * Returns true when a user profile is missing core onboarding fields.
+ * Returns true when a user profile is missing any of the 3 core profile fields
+ * (real name, phone/WhatsApp number, or valid email address).
+ * Matches AdminUser.hasBasicProfile in the Admin Users screen.
  */
 function isIncompleteProfileUser(user) {
   if (!user || typeof user !== 'object') return false;
   const role = String(user.role || 'user').toLowerCase();
   if (role === 'admin' || role === 'therapist') return false;
-  if (user.profile_completed === false) return true;
-  const name = String(user.name || user.display_name || user.full_name || '').trim();
-  const phone = String(user.phone || user.phone_number || user.whatsapp_number || '').trim();
-  return !name || name.toLowerCase() === 'user' || !phone;
+  const hasName = hasRealProfileName(user);
+  const phone = String(
+    user.phone || user.phone_number || user.whatsapp_number || ''
+  ).trim();
+  const email = String(user.email || '').trim();
+  const hasEmail =
+    email.length > 0 &&
+    email.toLowerCase() !== 'no email' &&
+    email.includes('@');
+  return !(hasName && phone.length > 0 && hasEmail);
 }
 
 /**
