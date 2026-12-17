@@ -86,6 +86,13 @@ Future<void> _acknowledgeMilestoneAlert(String alertId) async {
   } catch (_) {}
 }
 
+typedef AcknowledgeMilestoneAlertFn = Future<void> Function(String alertId);
+
+final acknowledgeCoinMilestoneAlertProvider =
+    Provider<AcknowledgeMilestoneAlertFn>(
+      (ref) => _acknowledgeMilestoneAlert,
+    );
+
 class NotificationBell extends ConsumerWidget {
   final VoidCallback? onTap;
 
@@ -260,7 +267,9 @@ class NotificationBell extends ConsumerWidget {
                                         context.go('/admin/users/${alert.uid}');
                                       },
                                       onDismiss: () {
-                                        _acknowledgeMilestoneAlert(alert.id);
+                                        ref.read(
+                                          acknowledgeCoinMilestoneAlertProvider,
+                                        )(alert.id);
                                         Navigator.pop(context);
                                       },
                                     ),
@@ -551,7 +560,10 @@ class _CoinMilestoneAlertTile extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 6),
-                Row(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     FilledButton.tonalIcon(
                       onPressed: onOpenProfile,
@@ -569,7 +581,6 @@ class _CoinMilestoneAlertTile extends StatelessWidget {
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                     ),
-                    const SizedBox(width: 6),
                     TextButton(
                       onPressed: onDismiss,
                       style: TextButton.styleFrom(
@@ -643,17 +654,20 @@ class _MobileNotificationSheet extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Row(
               children: [
-                Text(
-                  strings.notifications,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: isDark
-                        ? AppColors.adminTextPrimary
-                        : AppColors.textPrimary,
+                Expanded(
+                  child: Text(
+                    strings.notifications,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      color: isDark
+                          ? AppColors.adminTextPrimary
+                          : AppColors.textPrimary,
+                    ),
                   ),
                 ),
-                const Spacer(),
                 TextButton(
                   onPressed: notifications.isEmpty
                       ? null
@@ -711,12 +725,13 @@ class _MobileNotificationSheet extends StatelessWidget {
                             isDark: isDark,
                             isAr: isAr,
                             onOpenProfile: () {
-                              _acknowledgeMilestoneAlert(alert.id);
                               Navigator.pop(context);
                               context.go('/admin/users/${alert.uid}');
                             },
                             onDismiss: () {
-                              _acknowledgeMilestoneAlert(alert.id);
+                              ref.read(acknowledgeCoinMilestoneAlertProvider)(
+                                alert.id,
+                              );
                               Navigator.pop(context);
                             },
                           ),

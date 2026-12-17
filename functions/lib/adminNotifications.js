@@ -7,6 +7,11 @@
  * - Notification document construction for FCM fanout (`onNotificationCreated`)
  */
 
+const {
+  CAMPAIGN_SOURCE_ADMIN,
+  isValidCampaignId,
+} = require('./campaignTelemetry');
+
 const AUDIENCE_SEGMENTS = Object.freeze([
   'all',
   'premium',
@@ -370,10 +375,16 @@ function buildNotificationDoc({
   isTest = false,
   createdAt = null,
 }) {
+  const hasValidCampaignId =
+    !isTest && campaignId !== null && campaignId !== undefined && campaignId !== '';
+  if (hasValidCampaignId && !isValidCampaignId(campaignId)) {
+    throw new Error(`Invalid campaignId: ${campaignId}`);
+  }
+
   const dataPayload = {
     is_announcement: !isTest,
     ...(isTest ? { is_test: true } : {}),
-    ...(campaignId ? { campaign_id: campaignId } : {}),
+    ...(hasValidCampaignId ? { campaign_id: campaignId } : {}),
     ...(linkUrl ? { link_url: linkUrl } : {}),
     ...(linkUrl && linkLabel ? { link_label: linkLabel } : {}),
   };
@@ -386,6 +397,7 @@ function buildNotificationDoc({
     created_at: createdAt,
     is_read: false,
     data: dataPayload,
+    ...(hasValidCampaignId ? { campaign_source: CAMPAIGN_SOURCE_ADMIN } : {}),
     ...(actionRoute ? { action_route: actionRoute } : {}),
     push_fcm: true,
   };

@@ -443,11 +443,35 @@ service cloud.firestore {
       // Collection queries - authenticated users can list
       // Security: App queries by user_id, only returns user's notifications
       allow list: if isAuthenticated();
-      // Allow users to create notifications for OTHERS (needed for reactions/comments)
-      // Admin can also create (e.g. community warnings)
-      allow create: if isAuthenticated();
-      // Only owner or admin can update (e.g. mark as read)
-      allow update, delete: if isAuthenticated() && (
+      // Allow users to create notifications for OTHERS (needed for reactions/comments),
+      // while blocking client injection of server-owned campaign/push telemetry fields.
+      // Admin can create unconditionally (e.g. campaigns, community warnings).
+      allow create: if (
+        isAuthenticated() &&
+        !request.resource.data.keys().hasAny([
+          'campaign_id',
+          'campaign_source',
+          'opened_counted_at',
+          'delivery_counted_at',
+          'push_dispatched_at',
+          'push_status',
+          'push_success_count',
+          'push_failure_count'
+        ]) &&
+        (
+          !('data' in request.resource.data) ||
+          !(request.resource.data.data is map) ||
+          !('campaign_id' in request.resource.data.data)
+        )
+      ) || isAdmin();
+      // Owners may only toggle read state; admins may update any field.
+      allow update: if (
+        isAuthenticated() &&
+        resource.data.get('user_id', '') == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['is_read', 'read_at'])
+      ) || isAdmin();
+      // Only owner or admin can delete
+      allow delete: if isAuthenticated() && (
         resource.data.user_id == request.auth.uid || isAdmin()
       );
     }

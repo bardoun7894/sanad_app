@@ -9,6 +9,10 @@ const { isMandatoryProfileComplete } = require('./lib/profileCompletion');
 const { needsDefaultRoute, DEFAULT_NOTIFICATION_ROUTE } = require('./lib/notificationRoute');
 const { loadUsageInsights } = require('./lib/usageInsights');
 const { shouldDeliverPush } = require('./lib/hookedRetention');
+const {
+  recordCampaignDeliveryMetric,
+  recordCampaignOpenMetric,
+} = require('./lib/campaignTelemetry');
 
 // Initialize Admin SDK once
 admin.initializeApp();
@@ -1139,7 +1143,6 @@ exports.onNotificationCreated = functions.firestore
 
     try {
       const extraData = data.data && typeof data.data === 'object' ? data.data : {};
-      const campaignId = extraData.campaign_id || data.campaign_id || null;
       const result = await sendNotificationToUser(userId, {
         title: data.title || '',
         body: data.body || '',
@@ -1159,23 +1162,18 @@ exports.onNotificationCreated = functions.firestore
         push_failure_count: (result && result.failureCount) || 0,
       });
 
-      if (campaignId && typeof campaignId === 'string') {
-        const campaignUpdate = {
-          updated_at: admin.firestore.FieldValue.serverTimestamp(),
-        };
-        if (status === 'sent') {
-          campaignUpdate.fcm_sent_count = admin.firestore.FieldValue.increment(1);
-        } else if (status === 'failed') {
-          campaignUpdate.fcm_failed_count = admin.firestore.FieldValue.increment(1);
-        } else if (status === 'no_token' || status === 'opted_out') {
-          campaignUpdate.fcm_no_token_count = admin.firestore.FieldValue.increment(1);
-        }
-        await db
-          .collection('notification_campaigns')
-          .doc(campaignId)
-          .set(campaignUpdate, { merge: true })
-          .catch(() => {});
-      }
+      await recordCampaignDeliveryMetric({
+        db,
+        notifRef: snap.ref,
+        notifData: data,
+        pushStatus: status,
+        serverTimestamp: () => admin.firestore.FieldValue.serverTimestamp(),
+        increment: (n) => admin.firestore.FieldValue.increment(n),
+      }).catch((err) => {
+        console.warn(
+          `onNotificationCreated campaign telemetry skipped for ${context.params.notifId}: ${err}`,
+        );
+      });
     } catch (e) {
       console.warn(
         `onNotificationCreated dispatch failed for ${context.params.notifId}: ${e}`,
@@ -1187,32 +1185,24 @@ exports.onNotificationCreated = functions.firestore
 
 /**
  * 6a-2. onNotificationRead - Tracks per-campaign `opened_count` when a user
- * reads/opens a campaign notification (`is_read: false -> true`).
+ * reads/opens a server-issued campaign notification (`is_read: false -> true`),
+ * guarded transactionally by `opened_counted_at` to prevent counter inflation.
  */
 exports.onNotificationRead = functions.firestore
   .document('notifications/{notifId}')
   .onUpdate(async (change) => {
     const before = change.before.data() || {};
     const after = change.after.data() || {};
-    if (before.is_read === true || after.is_read !== true) {
-      return null;
-    }
-    const extra = after.data && typeof after.data === 'object' ? after.data : {};
-    const campaignId = extra.campaign_id || after.campaign_id || null;
-    if (!campaignId || typeof campaignId !== 'string') {
-      return null;
-    }
-    await db
-      .collection('notification_campaigns')
-      .doc(campaignId)
-      .set(
-        {
-          opened_count: admin.firestore.FieldValue.increment(1),
-          updated_at: admin.firestore.FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      )
-      .catch(() => {});
+    await recordCampaignOpenMetric({
+      db,
+      notifRef: change.after.ref,
+      beforeData: before,
+      afterData: after,
+      serverTimestamp: () => admin.firestore.FieldValue.serverTimestamp(),
+      increment: (n) => admin.firestore.FieldValue.increment(n),
+    }).catch((err) => {
+      console.warn(`onNotificationRead campaign telemetry failed: ${err}`);
+    });
     return null;
   });
 
