@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import '../../../core/utils/content_share_utils.dart';
 import '../../../core/widgets/expandable_text.dart';
 import '../../../routes/app_routes.dart';
 import '../models/content_models.dart';
+import '../services/content_engagement_service.dart';
 import '../widgets/related_content_section.dart';
 import '../widgets/support_cta_card.dart';
 import 'youtube_player_screen.dart';
@@ -29,6 +31,63 @@ class ContentDetailScreen extends ConsumerStatefulWidget {
 
 class _ContentDetailScreenState extends ConsumerState<ContentDetailScreen> {
   static const int _maxLines = 3;
+  final ScrollController _scrollController = ScrollController();
+  bool _completionRecorded = false;
+  Timer? _shortContentTimer;
+
+  bool get _redirectsToYouTube =>
+      widget.item.type == 'video' && widget.item.isYouTubeVideo;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_handleScroll);
+    if (!_redirectsToYouTube) {
+      unawaited(
+        ContentEngagementService.instance.recordView(
+          contentId: widget.item.id,
+          contentType: widget.item.type,
+        ),
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (_scrollController.hasClients &&
+            _scrollController.position.maxScrollExtent <= 0) {
+          _shortContentTimer = Timer(const Duration(seconds: 5), () {
+            if (mounted) _markCompleted();
+          });
+        }
+      });
+    }
+  }
+
+  void _handleScroll() {
+    if (_completionRecorded || !_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    if (pos.maxScrollExtent > 0 && pos.pixels >= pos.maxScrollExtent * 0.80) {
+      _markCompleted();
+    }
+  }
+
+  void _markCompleted() {
+    if (_completionRecorded) return;
+    _completionRecorded = true;
+    unawaited(
+      ContentEngagementService.instance.recordComplete(
+        contentId: widget.item.id,
+        contentType: widget.item.type,
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _shortContentTimer?.cancel();
+    _scrollController
+      ..removeListener(_handleScroll)
+      ..dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -52,6 +111,7 @@ class _ContentDetailScreenState extends ConsumerState<ContentDetailScreen> {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: CustomScrollView(
+        controller: _scrollController,
         slivers: [
           // 1. Sliver hero
           SliverAppBar(
@@ -386,6 +446,7 @@ class _ContentDetailScreenState extends ConsumerState<ContentDetailScreen> {
   }
 
   Future<void> _launchUrl(String url) async {
+    _markCompleted();
     final uri = Uri.parse(url);
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);

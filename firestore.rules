@@ -490,10 +490,29 @@ service cloud.firestore {
       );
     }
     
-    // Content (Read Only mostly, Admin CMS)
+    // Content (Public read, Admin CMS writes, authenticated +1 counter increments)
     match /content/{docId} {
+      function isValidSingleCounterIncrement(field) {
+        return request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly([field]) &&
+          field in request.resource.data &&
+          request.resource.data[field] is int &&
+          resource.data.get(field, 0) is int &&
+          request.resource.data[field] == resource.data.get(field, 0) + 1 &&
+          request.resource.data[field] >= 1;
+      }
+
+      function isValidContentCounterIncrement() {
+        return resource.data.get('is_published', false) == true && (
+          isValidSingleCounterIncrement('views_count') ||
+          isValidSingleCounterIncrement('completions_count')
+        );
+      }
+
       allow read: if true;
-      allow create, update, delete: if isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if (isAuthenticated() && isValidContentCounterIncrement()) ||
+        isAdmin();
     }
 
     // Cache-invalidation signal — admin bumps `meta/content_revision` on
@@ -850,6 +869,40 @@ service cloud.firestore {
       allow read, update, delete: if isAdmin();
     }
 
+    // Content Engagement Events (Spec 017) — per-user view/complete telemetry.
+    // Admin-only reads; authenticated users may append only their own bounded
+    // events; strictly immutable (no client updates or deletes).
+    match /content_engagement_events/{eventId} {
+      function isValidContentEngagementEvent(data) {
+        return data.keys().hasOnly([
+            'uid', 'content_id', 'content_type', 'event_type', 'created_at', 'platform'
+          ]) &&
+          data.keys().hasAll([
+            'uid', 'content_id', 'content_type', 'event_type', 'created_at'
+          ]) &&
+          data.uid is string &&
+          data.uid == request.auth.uid &&
+          data.content_id is string &&
+          data.content_id.size() > 0 &&
+          data.content_id.size() <= 128 &&
+          data.content_id.trim().size() > 0 &&
+          data.content_type is string &&
+          data.content_type in ['article', 'exercise', 'video'] &&
+          data.event_type is string &&
+          data.event_type in ['view', 'complete'] &&
+          data.created_at is timestamp &&
+          (!('platform' in data) || (
+            data.platform is string &&
+            data.platform in ['ios', 'android', 'web', 'other']
+          ));
+      }
+
+      allow read: if isAdmin();
+      allow create: if isAuthenticated() &&
+        isValidContentEngagementEvent(request.resource.data);
+      allow update, delete: if false;
+    }
+
     // ── Spec 013: Musaid Sanad («مساعد سند») Collections ──────────────────────
     // Public config (cards, suggestions, welcome copy, quotas) — admin-managed
     match /musaid_config/{docId} {
@@ -926,6 +979,12 @@ service cloud.firestore {
         request.resource.data.acknowledged is bool &&
         (!('acknowledged_at' in request.resource.data) ||
           request.resource.data.acknowledged_at is timestamp);
+    }
+
+    // Admin Analytics Cache (Spec 017) — strictly Admin SDK / Cloud Functions only.
+    // Zero client reads or writes; admin dashboards read via callable functions.
+    match /admin_cache/{docId} {
+      allow read, write: if false;
     }
 
     // Default Deny

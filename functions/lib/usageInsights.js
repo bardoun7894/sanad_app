@@ -486,11 +486,14 @@ async function loadUsageInsights(db, { now = Date.now(), windowDays = 30, topN =
 
   const loadJourneyEvents = async () => {
     try {
-      const snap = await db
+      let q = db
         .collection('user_journey_events')
         .where('entered_at', '>=', sinceDate)
-        .select('uid', 'section', 'duration_seconds', 'entered_at', 'platform')
-        .get();
+        .select('uid', 'section', 'duration_seconds', 'entered_at', 'platform');
+      if (typeof q.limit === 'function') {
+        q = q.limit(10000);
+      }
+      const snap = await q.get();
       return snap.docs.map((d) => ({
         uid: d.get('uid'),
         section: d.get('section'),
@@ -637,9 +640,83 @@ async function loadUsageInsights(db, { now = Date.now(), windowDays = 30, topN =
   });
 }
 
+const USAGE_INSIGHTS_CACHE_TTL_MS = 15 * 60 * 1000;
+
+/**
+ * Returns cached usage insights from `admin_cache/usage_insights_${windowDays}`
+ * within 15m TTL unless `forceRefresh === true`, otherwise recomputes via
+ * `loadUsageInsights` and updates the cache.
+ */
+async function getCachedUsageInsights(
+  db,
+  {
+    now = Date.now(),
+    windowDays = 30,
+    topN = 10,
+    forceRefresh = false,
+    ttlMs = USAGE_INSIGHTS_CACHE_TTL_MS,
+    loader = loadUsageInsights,
+  } = {}
+) {
+  const cacheDocId = `usage_insights_${windowDays}`;
+  const cacheRef = db.collection('admin_cache').doc(cacheDocId);
+
+  if (!forceRefresh) {
+    try {
+      const snap = await cacheRef.get();
+      if (snap && snap.exists) {
+        const data = snap.data() || {};
+        const generatedAtMs =
+          typeof data.generatedAtMs === 'number'
+            ? data.generatedAtMs
+            : toMillis(data.generatedAt);
+        const topNMatches = data.topN == null || data.topN === topN;
+        if (
+          generatedAtMs != null &&
+          now - generatedAtMs < ttlMs &&
+          topNMatches &&
+          data.payload &&
+          typeof data.payload === 'object'
+        ) {
+          return {
+            ...data.payload,
+            generatedAt: data.generatedAt || new Date(generatedAtMs).toISOString(),
+            cached: true,
+          };
+        }
+      }
+    } catch (err) {
+      console.warn('[usageInsights] cache read failed:', err.message);
+    }
+  }
+
+  const result = await loader(db, { now, windowDays, topN });
+  const generatedAt = new Date(now).toISOString();
+
+  try {
+    await cacheRef.set({
+      payload: result,
+      windowDays,
+      topN,
+      generatedAt,
+      generatedAtMs: now,
+    });
+  } catch (err) {
+    console.warn('[usageInsights] cache write failed:', err.message);
+  }
+
+  return {
+    ...result,
+    generatedAt,
+    cached: false,
+  };
+}
+
 module.exports = {
   computeUsageInsights,
   loadUsageInsights,
+  getCachedUsageInsights,
+  USAGE_INSIGHTS_CACHE_TTL_MS,
   toMillis,
   isDemoUserDoc,
   isGuestUserDoc,
