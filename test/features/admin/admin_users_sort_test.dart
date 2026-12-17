@@ -1,3 +1,4 @@
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sanad_app/features/admin/providers/admin_users_provider.dart';
 import 'package:sanad_app/features/admin/screens/users_list_screen.dart';
@@ -195,6 +196,26 @@ void main() {
         'incomplete-phone',
         'incomplete-email',
       ]);
+    });
+
+    test(
+        'fromFirestore skips legacy placeholder display_name when name/full_name is real',
+        () async {
+      final fakeFirestore = FakeFirebaseFirestore();
+      await fakeFirestore.collection('users').doc('legacy-u1').set({
+        'display_name': 'User',
+        'name': 'Sharaf Abubaker',
+        'phone': '+249912345678',
+        'email': 'sharaf@example.com',
+        'has_complete_profile': false,
+      });
+      final snap =
+          await fakeFirestore.collection('users').doc('legacy-u1').get();
+      final user = AdminUser.fromFirestore(snap);
+
+      expect(user.fullName, 'Sharaf Abubaker');
+      expect(user.hasBasicProfile, isTrue);
+      expect(isIncompleteProfile(user), isFalse);
     });
   });
 }

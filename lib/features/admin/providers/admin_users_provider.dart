@@ -17,6 +17,20 @@ String? _firstNonEmpty(List<dynamic> candidates) {
   return null;
 }
 
+bool _isPlaceholderName(String value) {
+  final normalized = value.trim().toLowerCase();
+  return normalized.isEmpty || normalized == 'user' || normalized == 'مستخدم';
+}
+
+String? _firstRealName(List<dynamic> candidates) {
+  for (final raw in candidates) {
+    if (raw is String && !_isPlaceholderName(raw)) {
+      return raw.trim();
+    }
+  }
+  return _firstNonEmpty(candidates);
+}
+
 // Simple model for User list (expand as needed)
 class AdminUser {
   final String id;
@@ -102,7 +116,7 @@ class AdminUser {
     return AdminUser(
       id: doc.id,
       email: _firstNonEmpty([data['email']]) ?? 'No Email',
-      displayName: _firstNonEmpty([
+      displayName: _firstRealName([
         data['display_name'],
         data['name'],
         data['full_name'],
