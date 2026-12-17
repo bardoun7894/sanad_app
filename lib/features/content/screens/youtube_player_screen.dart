@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -7,6 +8,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/content_share_utils.dart';
 import '../models/content_models.dart';
+import '../services/content_engagement_service.dart';
 
 class YouTubePlayerScreen extends StatefulWidget {
   final ContentItem content;
@@ -23,11 +25,48 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen> {
   late final WebViewController _controller;
   bool _isLoading = true;
   bool _hasError = false;
+  bool _completionRecorded = false;
+  Timer? _fallbackWatchTimer;
 
   @override
   void initState() {
     super.initState();
+    unawaited(
+      ContentEngagementService.instance.recordView(
+        contentId: widget.content.id,
+        contentType: 'video',
+      ),
+    );
     _initController();
+    _startFallbackCompletionTimer();
+  }
+
+  void _startFallbackCompletionTimer() {
+    final mins = widget.content.durationMinutes;
+    if (mins != null && mins > 0) {
+      final seconds = (mins * 60 * 0.80).round().clamp(15, 3600);
+      _fallbackWatchTimer = Timer(Duration(seconds: seconds), () {
+        if (mounted && !_hasError) _markVideoCompleted();
+      });
+    }
+  }
+
+  void _markVideoCompleted() {
+    if (_completionRecorded) return;
+    _completionRecorded = true;
+    _fallbackWatchTimer?.cancel();
+    unawaited(
+      ContentEngagementService.instance.recordComplete(
+        contentId: widget.content.id,
+        contentType: 'video',
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _fallbackWatchTimer?.cancel();
+    super.dispose();
   }
 
   void _initController() {
@@ -52,12 +91,41 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen> {
 <body>
   <div class="video-container">
     <iframe
-      src="https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&playsinline=1&rel=0&modestbranding=1&origin=$_embedOrigin&widget_referrer=$_embedOrigin"
+      id="sanad-yt-player"
+      src="https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&playsinline=1&rel=0&modestbranding=1&enablejsapi=1&origin=$_embedOrigin&widget_referrer=$_embedOrigin"
       referrerpolicy="strict-origin-when-cross-origin"
       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
       allowfullscreen>
     </iframe>
   </div>
+  <script>
+    (function () {
+      var reported = false;
+      function notifyComplete() {
+        if (reported) return;
+        reported = true;
+        if (window.SanadVideoChannel && window.SanadVideoChannel.postMessage) {
+          window.SanadVideoChannel.postMessage('complete');
+        }
+      }
+      window.addEventListener('message', function (event) {
+        if (!event || !event.data) return;
+        try {
+          var data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+          if (!data || !data.info) return;
+          if (data.info.playerState === 0) {
+            notifyComplete();
+            return;
+          }
+          var dur = Number(data.info.duration || 0);
+          var cur = Number(data.info.currentTime || 0);
+          if (dur > 0 && (cur / dur) >= 0.80) {
+            notifyComplete();
+          }
+        } catch (_) {}
+      });
+    })();
+  </script>
 </body>
 </html>
 ''';
@@ -81,6 +149,14 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen> {
 
     _controller = controller
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..addJavaScriptChannel(
+        'SanadVideoChannel',
+        onMessageReceived: (JavaScriptMessage msg) {
+          if (msg.message == 'complete') {
+            _markVideoCompleted();
+          }
+        },
+      )
       ..setBackgroundColor(Colors.black)
       ..setNavigationDelegate(
         NavigationDelegate(

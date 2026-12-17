@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/l10n/language_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/link_text_parser.dart';
 import '../../services/admin_chat_service.dart';
+import '../../services/duplicate_message_guard.dart';
 import '../admin_bento_ui.dart';
 
 /// Bilingual 2026 Bento dialog to search any patient and start a support chat.
@@ -270,6 +272,46 @@ class _AdminBroadcastChatDialogState
         _result = isAr ? 'الرجاء كتابة رسالة' : 'Please enter a message';
       });
       return;
+    }
+
+    // Check recent broadcast history + latest support_chats threads to catch duplicate broadcasts.
+    final db = FirebaseFirestore.instance;
+    var dupCheck = await DuplicateMessageGuard.checkBroadcast(
+      firestore: db,
+      title: '',
+      body: message,
+    );
+    if (!dupCheck.isDuplicate) {
+      try {
+        final recentThreads = await db
+            .collection('support_chats')
+            .orderBy('last_message_time', descending: true)
+            .limit(3)
+            .get()
+            .timeout(const Duration(seconds: 5));
+        for (final doc in recentThreads.docs) {
+          final res = await DuplicateMessageGuard.checkForUser(
+            firestore: db,
+            userId: doc.id,
+            messageText: message,
+          );
+          if (res.isDuplicate) {
+            dupCheck = res;
+            break;
+          }
+        }
+      } catch (_) {
+        // Non-fatal.
+      }
+    }
+    if (!mounted) return;
+    if (dupCheck.isDuplicate) {
+      final proceed = await DuplicateMessageGuard.confirmDuplicateSend(
+        context,
+        result: dupCheck,
+        recipientLabel: isAr ? 'جميع المستخدمين' : 'All Users',
+      );
+      if (!proceed || !mounted) return;
     }
 
     setState(() {

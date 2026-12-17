@@ -310,6 +310,7 @@ class Post {
   final int commentsCount;
   final bool isBookmarked;
   final int reportCount;
+  final bool isPublished;
 
   const Post({
     required this.id,
@@ -325,6 +326,7 @@ class Post {
     this.commentsCount = 0,
     this.isBookmarked = false,
     this.reportCount = 0,
+    this.isPublished = true,
   });
 
   bool get isOfficial => postSource == PostSource.sanadOfficial;
@@ -390,6 +392,7 @@ class Post {
       userReactions: const {},
       comments: const [],
       isBookmarked: false,
+      isPublished: data['is_published'] != false,
     );
   }
 
@@ -419,6 +422,7 @@ class Post {
       ),
       reportCount: data['report_count'] ?? 0,
       commentsCount: data['comments_count'] ?? 0,
+      isPublished: data['is_published'] != false,
     );
   }
 
@@ -436,6 +440,7 @@ class Post {
     int? commentsCount,
     bool? isBookmarked,
     int? reportCount,
+    bool? isPublished,
   }) {
     return Post(
       id: id ?? this.id,
@@ -451,6 +456,7 @@ class Post {
       commentsCount: commentsCount ?? this.commentsCount,
       isBookmarked: isBookmarked ?? this.isBookmarked,
       reportCount: reportCount ?? this.reportCount,
+      isPublished: isPublished ?? this.isPublished,
     );
   }
 }

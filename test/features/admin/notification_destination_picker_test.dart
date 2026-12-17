@@ -128,7 +128,7 @@ void main() {
       await tester.tap(inAppChip);
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Send to All'));
+      await tester.tap(find.text('إرسال للجميع'));
       await tester.pump();
 
       verify(

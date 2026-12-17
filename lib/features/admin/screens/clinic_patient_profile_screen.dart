@@ -14,6 +14,7 @@ import '../providers/admin_provider.dart';
 import '../providers/admin_users_provider.dart';
 import '../models/clinical_note.dart';
 import '../services/admin_chat_service.dart';
+import '../services/duplicate_message_guard.dart';
 import '../../therapists/providers/therapist_assignment_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../widgets/notification_destination_picker.dart';
@@ -230,6 +231,8 @@ class _ClinicPatientProfileScreenState
           if (snapshot.hasError) {
             return Center(child: Text(aiPrivacyErrorMessage(snapshot.error!, ref.read(stringsProvider), patientContext: true)));
           }
+          final isAr =
+              ref.watch(languageProvider).language == AppLanguage.arabic;
           if (!snapshot.hasData || !snapshot.data!.exists) {
             return Center(
               child: Column(
@@ -238,7 +241,7 @@ class _ClinicPatientProfileScreenState
                   const CircularProgressIndicator(color: AppColors.primary),
                   const SizedBox(height: 16),
                   Text(
-                    'Loading user data...',
+                    isAr ? 'جاري تحميل بيانات المستخدم...' : 'Loading user data...',
                     style: TextStyle(
                       color: isDark ? Colors.white70 : Colors.black54,
                     ),
@@ -251,14 +254,17 @@ class _ClinicPatientProfileScreenState
           final s = ref.read(stringsProvider);
           final userData = snapshot.data!.data() as Map<String, dynamic>;
           final userName =
-              userData['name'] ?? userData['display_name'] ?? 'Unknown User';
-          final userEmail = userData['email'] ?? 'No email';
+              userData['name'] ??
+              userData['display_name'] ??
+              (isAr ? 'مستخدم غير معروف' : 'Unknown User');
+          final userEmail =
+              userData['email'] ?? (isAr ? 'لا يوجد بريد إلكتروني' : 'No email');
           final isPremium = isPremiumUserData(userData);
           final isBlocked = userData['is_blocked'] == true;
           final createdAt = userData['created_at'] as Timestamp?;
           final joinDate = createdAt != null
               ? DateFormat('MMM yyyy').format(createdAt.toDate())
-              : 'Unknown';
+              : (isAr ? 'غير معروف' : 'Unknown');
 
           return Column(
             children: [
@@ -310,12 +316,12 @@ class _ClinicPatientProfileScreenState
                     horizontal: 24,
                     vertical: 12,
                   ),
-                  tabs: const [
-                    Text('Appointments'),
-                    Text('Clinical Notes'),
-                    Text('Mood Tracker'),
-                    Text('Overview'),
-                    Text('AI Insights'),
+                  tabs: [
+                    Text(isAr ? 'المواعيد' : 'Appointments'),
+                    Text(isAr ? 'الملاحظات السريرية' : 'Clinical Notes'),
+                    Text(isAr ? 'متتبع المزاج' : 'Mood Tracker'),
+                    Text(isAr ? 'نظرة عامة' : 'Overview'),
+                    Text(isAr ? 'رؤى الذكاء الاصطناعي' : 'AI Insights'),
                   ],
                 ),
               ),
@@ -349,6 +355,7 @@ class _ClinicPatientProfileScreenState
     bool isBlocked,
     String joinDate,
   ) {
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
     final initials = userName.isNotEmpty
         ? userName
               .split(' ')
@@ -403,14 +410,14 @@ class _ClinicPatientProfileScreenState
                   const SizedBox(width: 12),
                   if (isPremium)
                     _StatusBadge(
-                      label: 'Premium',
+                      label: isAr ? 'مميز' : 'Premium',
                       color: AppColors.statusSuccess,
                     ),
                 ],
               ),
               const SizedBox(height: 6),
               Text(
-                'Joined $joinDate',
+                isAr ? 'انضم في $joinDate' : 'Joined $joinDate',
                 style: TextStyle(
                   fontSize: 13,
                   color: isDark
@@ -463,18 +470,18 @@ class _ClinicPatientProfileScreenState
                   );
                 },
                 icon: const Icon(Icons.message_outlined, size: 18),
-                label: const Text('Message'),
+                label: Text(isAr ? 'مراسلة' : 'Message'),
               ),
               OutlinedButton.icon(
                 onPressed: () =>
                     _showSendNotificationDialog(context, userName: userName),
                 icon: const Icon(Icons.notifications_active_outlined, size: 18),
-                label: const Text('Send Notification'),
+                label: Text(isAr ? 'إرسال إشعار' : 'Send Notification'),
               ),
               ElevatedButton.icon(
                 onPressed: () {},
                 icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('Add Note'),
+                label: Text(isAr ? 'إضافة ملاحظة' : 'Add Note'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   foregroundColor: Colors.white,
@@ -1501,8 +1508,8 @@ class _ClinicPatientProfileScreenState
         builder: (dialogCtx, setLocal) => AlertDialog(
           title: Text(
             userName.isNotEmpty
-                ? 'Send notification to $userName'
-                : 'Send notification',
+                ? 'إرسال إشعار إلى $userName'
+                : 'إرسال إشعار للمستخدم',
           ),
           content: SizedBox(
             width: 460,
@@ -1517,11 +1524,11 @@ class _ClinicPatientProfileScreenState
                       autofocus: true,
                       maxLength: 80,
                       decoration: const InputDecoration(
-                        labelText: 'Title',
+                        labelText: 'العنوان',
                         hintText: 'مثال: تذكير بموعدك',
                       ),
                       validator: (v) => (v == null || v.trim().isEmpty)
-                          ? 'Title is required'
+                          ? 'العنوان مطلوب'
                           : null,
                     ),
                     const SizedBox(height: 8),
@@ -1530,11 +1537,11 @@ class _ClinicPatientProfileScreenState
                       maxLines: 4,
                       maxLength: 300,
                       decoration: const InputDecoration(
-                        labelText: 'Message',
+                        labelText: 'نص الإشعار',
                         hintText: 'نص الإشعار…',
                       ),
                       validator: (v) => (v == null || v.trim().isEmpty)
-                          ? 'Message is required'
+                          ? 'نص الإشعار مطلوب'
                           : null,
                     ),
                     const SizedBox(height: 12),
@@ -1575,7 +1582,7 @@ class _ClinicPatientProfileScreenState
           actions: [
             TextButton(
               onPressed: sending ? null : () => Navigator.of(dialogCtx).pop(),
-              child: const Text('Cancel'),
+              child: const Text('إلغاء'),
             ),
             ElevatedButton(
               onPressed: sending
@@ -1596,6 +1603,30 @@ class _ClinicPatientProfileScreenState
                         sending = true;
                         targetError = null;
                       });
+                      final combinedText =
+                          '${titleCtrl.text.trim()} ${bodyCtrl.text.trim()}';
+                      final dupCheck = await DuplicateMessageGuard.checkForUser(
+                        firestore: FirebaseFirestore.instance,
+                        userId: widget.userId,
+                        messageText: combinedText,
+                      );
+                      if (!dialogCtx.mounted) return;
+                      if (dupCheck.isDuplicate) {
+                        final proceed =
+                            await DuplicateMessageGuard.confirmDuplicateSend(
+                              dialogCtx,
+                              result: dupCheck,
+                              recipientLabel: userName.isNotEmpty
+                                  ? userName
+                                  : widget.userId,
+                            );
+                        if (!proceed) {
+                          if (dialogCtx.mounted) {
+                            setLocal(() => sending = false);
+                          }
+                          return;
+                        }
+                      }
                       try {
                         await AdminChatService().sendNotificationToUser(
                           userId: widget.userId,
@@ -1609,7 +1640,7 @@ class _ClinicPatientProfileScreenState
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text('Notification sent'),
+                              content: Text('تم إرسال الإشعار بنجاح'),
                             ),
                           );
                         }
@@ -1617,7 +1648,7 @@ class _ClinicPatientProfileScreenState
                         setLocal(() => sending = false);
                         if (dialogCtx.mounted) {
                           ScaffoldMessenger.of(dialogCtx).showSnackBar(
-                            SnackBar(content: Text('Failed to send: $e')),
+                            SnackBar(content: Text('فشل الإرسال: $e')),
                           );
                         }
                       }

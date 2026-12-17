@@ -13,6 +13,7 @@ class AdminBookingState {
   final bool isLoadingMore;
   final String? error;
   final List<TherapistBooking> bookings;
+  final int? totalCount;
   final bool hasMore;
   final DocumentSnapshot? lastDocument;
 
@@ -21,6 +22,7 @@ class AdminBookingState {
     this.isLoadingMore = false,
     this.error,
     this.bookings = const [],
+    this.totalCount,
     this.hasMore = true,
     this.lastDocument,
   });
@@ -30,6 +32,7 @@ class AdminBookingState {
     bool? isLoadingMore,
     String? error,
     List<TherapistBooking>? bookings,
+    int? totalCount,
     bool? hasMore,
     DocumentSnapshot? lastDocument,
     bool clearLastDocument = false,
@@ -39,19 +42,37 @@ class AdminBookingState {
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
       error: error,
       bookings: bookings ?? this.bookings,
+      totalCount: totalCount ?? this.totalCount,
       hasMore: hasMore ?? this.hasMore,
       lastDocument:
           clearLastDocument ? null : (lastDocument ?? this.lastDocument),
     );
   }
 
+  /// Tab 0 ("الكل" / All): returns every loaded booking with ZERO silent drops.
+  List<TherapistBooking> get allBookings => bookings;
+
+  /// Tab 1 ("القادمة" / Upcoming): pending, awaiting payment, or non-past confirmed.
   List<TherapistBooking> get upcomingBookings => bookings
-      .where((b) => b.isUpcoming || b.status == BookingStatus.pending)
+      .where(
+        (b) =>
+            b.status == BookingStatus.pending ||
+            b.status == BookingStatus.awaitingPayment ||
+            (b.status == BookingStatus.confirmed && !b.isPast),
+      )
       .toList();
 
-  List<TherapistBooking> get completedBookings =>
-      bookings.where((b) => b.status == BookingStatus.completed).toList();
+  /// Tab 2 ("المكتملة والسابقة" / Completed & Past): completed, noShow, or past confirmed.
+  List<TherapistBooking> get completedBookings => bookings
+      .where(
+        (b) =>
+            b.status == BookingStatus.completed ||
+            b.status == BookingStatus.noShow ||
+            (b.status == BookingStatus.confirmed && b.isPast),
+      )
+      .toList();
 
+  /// Tab 3 ("الملغاة" / Cancelled): cancelled or rejected.
   List<TherapistBooking> get cancelledBookings => bookings
       .where(
         (b) =>
@@ -62,15 +83,36 @@ class AdminBookingState {
 }
 
 class AdminBookingNotifier extends StateNotifier<AdminBookingState> {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
-  final ActivityLogService _activityLogService = ActivityLogService();
+  final FirebaseFirestore? _firestoreOverride;
+  final ActivityLogService? _activityLogServiceOverride;
+  final bool _isSeeded;
 
-  AdminBookingNotifier() : super(const AdminBookingState()) {
+  FirebaseFirestore get _firestore =>
+      _firestoreOverride ?? FirebaseFirestore.instance;
+  ActivityLogService get _activityLogService =>
+      _activityLogServiceOverride ?? ActivityLogService();
+
+  AdminBookingNotifier({
+    FirebaseFirestore? firestore,
+    ActivityLogService? activityLogService,
+  })  : _firestoreOverride = firestore,
+        _activityLogServiceOverride = activityLogService,
+        _isSeeded = false,
+        super(const AdminBookingState()) {
     _fetchBookings();
   }
 
-  /// Fetch first page of bookings using cursor-based pagination (M6.1).
+  /// Seeded notifier for widget tests without hitting live Firestore.
+  AdminBookingNotifier.seeded(AdminBookingState initialState)
+      : _firestoreOverride = null,
+        _activityLogServiceOverride = null,
+        _isSeeded = true,
+        super(initialState);
+
+  /// Fetch first page of bookings using cursor-based pagination (M6.1)
+  /// plus true server-side total via `.count().get()` with 12s timeout.
   Future<void> _fetchBookings() async {
+    if (_isSeeded) return;
     state = state.copyWith(
       isLoading: true,
       error: null,
@@ -78,21 +120,34 @@ class AdminBookingNotifier extends StateNotifier<AdminBookingState> {
       clearLastDocument: true,
     );
     try {
-      final snapshot = await _firestore
+      final pageFuture = _firestore
           .collection('bookings')
           .orderBy('scheduled_time', descending: true)
           .limit(kAdminBookingsPageSize)
-          .get();
+          .get()
+          .timeout(const Duration(seconds: 12));
+
+      final countFuture = _firestore
+          .collection('bookings')
+          .count()
+          .get()
+          .timeout(const Duration(seconds: 12))
+          .then<int?>((agg) => agg.count)
+          .catchError((_) => null);
+
+      final snapshot = await pageFuture;
+      final totalCount = await countFuture;
 
       final bookings = _parseBookings(snapshot.docs);
-      final lastDoc =
-          snapshot.docs.isNotEmpty ? snapshot.docs.last : null;
+      final lastDoc = snapshot.docs.isNotEmpty ? snapshot.docs.last : null;
 
       state = state.copyWith(
         isLoading: false,
         bookings: bookings,
+        totalCount: totalCount ?? bookings.length,
         hasMore: snapshot.docs.length >= kAdminBookingsPageSize,
         lastDocument: lastDoc,
+        error: null,
       );
     } catch (e) {
       state = state.copyWith(isLoading: false, error: e.toString());
@@ -101,7 +156,10 @@ class AdminBookingNotifier extends StateNotifier<AdminBookingState> {
 
   /// Load next page using startAfterDocument cursor (M6.1).
   Future<void> loadMore() async {
-    if (state.isLoadingMore || !state.hasMore || state.lastDocument == null) {
+    if (_isSeeded ||
+        state.isLoadingMore ||
+        !state.hasMore ||
+        state.lastDocument == null) {
       return;
     }
 
@@ -112,11 +170,11 @@ class AdminBookingNotifier extends StateNotifier<AdminBookingState> {
           .orderBy('scheduled_time', descending: true)
           .startAfterDocument(state.lastDocument!)
           .limit(kAdminBookingsPageSize)
-          .get();
+          .get()
+          .timeout(const Duration(seconds: 12));
 
       final newBookings = _parseBookings(snapshot.docs);
-      final lastDoc =
-          snapshot.docs.isNotEmpty ? snapshot.docs.last : null;
+      final lastDoc = snapshot.docs.isNotEmpty ? snapshot.docs.last : null;
 
       state = state.copyWith(
         isLoadingMore: false,
@@ -130,7 +188,8 @@ class AdminBookingNotifier extends StateNotifier<AdminBookingState> {
   }
 
   List<TherapistBooking> _parseBookings(
-      List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) {
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+  ) {
     return docs
         .map((doc) {
           try {
@@ -162,7 +221,6 @@ class AdminBookingNotifier extends StateNotifier<AdminBookingState> {
         'updated_at': FieldValue.serverTimestamp(),
       });
 
-      // Log activity (was previously silent)
       try {
         await _activityLogService.logActivity(
           type: ActivityType.bookingCreated,
@@ -180,7 +238,6 @@ class AdminBookingNotifier extends StateNotifier<AdminBookingState> {
         debugPrint('Failed to log booking cancellation activity: $e');
       }
 
-      // Update local state
       state = state.copyWith(
         bookings: state.bookings.map((b) {
           if (b.id == bookingId) {
@@ -197,5 +254,5 @@ class AdminBookingNotifier extends StateNotifier<AdminBookingState> {
 
 final adminBookingProvider =
     StateNotifierProvider<AdminBookingNotifier, AdminBookingState>((ref) {
-      return AdminBookingNotifier();
-    });
+  return AdminBookingNotifier();
+});

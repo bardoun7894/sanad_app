@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/l10n/app_strings.dart';
+import '../../../core/l10n/language_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../providers/admin_booking_provider.dart';
 import '../../therapist_portal/models/therapist_booking.dart';
 import '../../therapists/models/therapist.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 import '../../../core/utils/responsive.dart';
 import '../widgets/admin_bento_ui.dart';
 import '../widgets/booking_detail_sheet.dart';
@@ -81,6 +82,15 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
     final state = ref.watch(adminBookingProvider);
     final filter = ref.watch(bookingsFilterProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
+    final allBookingsSorted = [...state.allBookings]
+      ..sort((a, b) => b.scheduledTime.compareTo(a.scheduledTime));
+    final upcomingSorted = [...state.upcomingBookings]
+      ..sort((a, b) => b.scheduledTime.compareTo(a.scheduledTime));
+    final completedSorted = [...state.completedBookings]
+      ..sort((a, b) => b.scheduledTime.compareTo(a.scheduledTime));
+    final cancelledSorted = [...state.cancelledBookings]
+      ..sort((a, b) => b.scheduledTime.compareTo(a.scheduledTime));
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -90,51 +100,73 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Header
-            _buildHeader(isDark, state),
+            _buildHeader(isDark, isAr, state),
             const SizedBox(height: 24),
 
             // Search and Filters
-            _buildSearchAndFilters(isDark, filter),
+            _buildSearchAndFilters(isDark, isAr, filter),
             const SizedBox(height: 20),
 
             // Tabs with counts
-            _buildTabs(isDark, state),
+            _buildTabs(isDark, isAr, state),
             const SizedBox(height: 16),
 
             // Content
             Expanded(
-              child: state.isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : state.error != null
-                  ? _buildErrorState(state.error!, isDark)
+              child: state.isLoading && state.bookings.isEmpty
+                  ? _buildLoadingState(isDark, isAr)
+                  : state.error != null && state.bookings.isEmpty
+                  ? _buildErrorState(state.error!, isDark, isAr)
                   : TabBarView(
                       controller: _tabController,
                       children: [
                         _buildBookingsView(
-                          _filterBookings(
-                            [
-                              ...state.upcomingBookings,
-                              ...state.completedBookings,
-                              ...state.cancelledBookings,
-                            ]..sort(
-                              (a, b) =>
-                                  b.scheduledTime.compareTo(a.scheduledTime),
-                            ),
+                          sourceBookings: allBookingsSorted,
+                          filteredBookings: _filterBookings(
+                            allBookingsSorted,
                             filter,
                           ),
-                          isDark,
+                          filter: filter,
+                          isAllTab: true,
+                          state: state,
+                          isDark: isDark,
+                          isAr: isAr,
                         ),
                         _buildBookingsView(
-                          _filterBookings(state.upcomingBookings, filter),
-                          isDark,
+                          sourceBookings: upcomingSorted,
+                          filteredBookings: _filterBookings(
+                            upcomingSorted,
+                            filter,
+                          ),
+                          filter: filter,
+                          isAllTab: false,
+                          state: state,
+                          isDark: isDark,
+                          isAr: isAr,
                         ),
                         _buildBookingsView(
-                          _filterBookings(state.completedBookings, filter),
-                          isDark,
+                          sourceBookings: completedSorted,
+                          filteredBookings: _filterBookings(
+                            completedSorted,
+                            filter,
+                          ),
+                          filter: filter,
+                          isAllTab: false,
+                          state: state,
+                          isDark: isDark,
+                          isAr: isAr,
                         ),
                         _buildBookingsView(
-                          _filterBookings(state.cancelledBookings, filter),
-                          isDark,
+                          sourceBookings: cancelledSorted,
+                          filteredBookings: _filterBookings(
+                            cancelledSorted,
+                            filter,
+                          ),
+                          filter: filter,
+                          isAllTab: false,
+                          state: state,
+                          isDark: isDark,
+                          isAr: isAr,
                         ),
                       ],
                     ),
@@ -175,23 +207,41 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
     }).toList();
   }
 
-  Widget _buildHeader(bool isDark, AdminBookingState state) {
+  bool _hasActiveFilters(BookingsFilter filter) =>
+      filter.searchQuery.trim().isNotEmpty ||
+      filter.startDate != null ||
+      filter.endDate != null ||
+      filter.sessionTypeFilter != null;
+
+  void _resetFilters() {
+    _searchController.clear();
+    ref.read(bookingsFilterProvider.notifier).state = BookingsFilter();
+  }
+
+  Widget _buildHeader(bool isDark, bool isAr, AdminBookingState state) {
     final isMobile = AdminResponsive.isMobile(context);
-    final totalBookings = state.bookings.length;
+    final loadedCount = state.allBookings.length;
+    final serverTotal = state.totalCount;
     final upcomingCount = state.upcomingBookings.length;
-    final todayCount = state.bookings.where((b) {
+    final todayCount = state.allBookings.where((b) {
       final today = DateTime.now();
       return b.scheduledTime.year == today.year &&
           b.scheduledTime.month == today.month &&
           b.scheduledTime.day == today.day;
     }).length;
 
+    final totalLabel = (serverTotal != null && serverTotal > loadedCount)
+        ? (isAr
+              ? '$serverTotal إجمالي ($loadedCount محمّل)'
+              : '$serverTotal total ($loadedCount loaded)')
+        : (isAr ? '$loadedCount إجمالي' : '$loadedCount total');
+
     final titleAndStats = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          AppStrings.adminAppointments,
+          isAr ? 'المواعيد والحجوزات' : AppStrings.adminAppointments,
           style: TextStyle(
             fontSize: isMobile ? 22 : 28,
             fontWeight: FontWeight.bold,
@@ -205,17 +255,21 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
-              '$totalBookings total',
+              totalLabel,
               style: TextStyle(
                 fontSize: 14,
+                fontWeight: FontWeight.w600,
                 color: isDark
                     ? AppColors.adminTextSecondary
                     : AppColors.textSecondary,
               ),
             ),
-            _StatDot(label: '$todayCount today', color: AppColors.statusInfo),
             _StatDot(
-              label: '$upcomingCount upcoming',
+              label: isAr ? '$todayCount اليوم' : '$todayCount today',
+              color: AppColors.statusInfo,
+            ),
+            _StatDot(
+              label: isAr ? '$upcomingCount قادمة' : '$upcomingCount upcoming',
               color: AppColors.statusSuccess,
             ),
           ],
@@ -296,8 +350,33 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
     );
   }
 
-  Widget _buildSearchAndFilters(bool isDark, BookingsFilter filter) {
+  Widget _buildSearchAndFilters(
+    bool isDark,
+    bool isAr,
+    BookingsFilter filter,
+  ) {
     final isMobile = AdminResponsive.isMobile(context);
+    final searchHint =
+        isAr ? 'ابحث باسم العميل...' : 'Search by client name...';
+    final typeLabel = isAr ? 'النوع' : 'Type';
+    final typeItems = <DropdownMenuItem<String?>>[
+      DropdownMenuItem(
+        value: null,
+        child: Text(isAr ? 'كل الأنواع' : 'All Types'),
+      ),
+      DropdownMenuItem(
+        value: 'audio',
+        child: Text(isAr ? 'مكالمة صوتية' : 'Audio'),
+      ),
+      DropdownMenuItem(
+        value: 'chat',
+        child: Text(isAr ? 'محادثة' : 'Chat'),
+      ),
+      DropdownMenuItem(
+        value: 'in_person',
+        child: Text(isAr ? 'حضوري' : 'In Person'),
+      ),
+    ];
 
     if (isMobile) {
       return Column(
@@ -324,7 +403,7 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
                 fontSize: 14,
               ),
               decoration: InputDecoration(
-                hintText: 'Search by client name...',
+                hintText: searchHint,
                 hintStyle: TextStyle(
                   color: isDark
                       ? AppColors.adminTextSecondary
@@ -385,18 +464,10 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
             children: [
               Expanded(
                 child: _FilterDropdown(
-                  label: 'Type',
+                  label: typeLabel,
                   value: filter.sessionTypeFilter,
                   isDark: isDark,
-                  items: const [
-                    DropdownMenuItem(value: null, child: Text('All Types')),
-                    DropdownMenuItem(value: 'video', child: Text('Video')),
-                    DropdownMenuItem(value: 'chat', child: Text('Chat')),
-                    DropdownMenuItem(
-                      value: 'in_person',
-                      child: Text('In Person'),
-                    ),
-                  ],
+                  items: typeItems,
                   onChanged: (value) {
                     ref
                         .read(bookingsFilterProvider.notifier)
@@ -439,7 +510,7 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
                 fontSize: 14,
               ),
               decoration: InputDecoration(
-                hintText: 'Search by client name...',
+                hintText: searchHint,
                 hintStyle: TextStyle(
                   color: isDark
                       ? AppColors.adminTextSecondary
@@ -502,26 +573,29 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
 
         // Session Type Filter
         _FilterDropdown(
-          label: 'Type',
+          label: typeLabel,
           value: filter.sessionTypeFilter,
           isDark: isDark,
-          items: const [
-            DropdownMenuItem(value: null, child: Text('All Types')),
-            DropdownMenuItem(value: 'video', child: Text('Video')),
-            DropdownMenuItem(value: 'chat', child: Text('Chat')),
-            DropdownMenuItem(value: 'in_person', child: Text('In Person')),
-          ],
+          items: typeItems,
           onChanged: (value) {
             ref.read(bookingsFilterProvider.notifier).state = value == null
                 ? filter.copyWith(clearSessionType: true)
                 : filter.copyWith(sessionTypeFilter: value);
           },
         ),
+        if (_hasActiveFilters(filter)) ...[
+          const SizedBox(width: 10),
+          TextButton.icon(
+            onPressed: _resetFilters,
+            icon: const Icon(Icons.filter_alt_off_rounded, size: 16),
+            label: Text(isAr ? 'إعادة ضبط الفلاتر' : 'Reset Filters'),
+          ),
+        ],
       ],
     );
   }
 
-  Widget _buildTabs(bool isDark, AdminBookingState state) {
+  Widget _buildTabs(bool isDark, bool isAr, AdminBookingState state) {
     return Container(
       decoration: BoxDecoration(
         border: Border(
@@ -546,22 +620,22 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
         ),
         tabs: [
           _TabWithBadge(
-            label: 'All',
-            count: state.bookings.length,
+            label: isAr ? 'الكل' : 'All',
+            count: state.allBookings.length,
             color: AppColors.primary,
           ),
           _TabWithBadge(
-            label: 'Upcoming',
+            label: isAr ? 'القادمة' : 'Upcoming',
             count: state.upcomingBookings.length,
             color: AppColors.statusInfo,
           ),
           _TabWithBadge(
-            label: 'Completed',
+            label: isAr ? 'المكتملة والسابقة' : 'Completed & Past',
             count: state.completedBookings.length,
             color: AppColors.statusSuccess,
           ),
           _TabWithBadge(
-            label: 'Cancelled',
+            label: isAr ? 'الملغاة' : 'Cancelled',
             count: state.cancelledBookings.length,
             color: AppColors.statusDanger,
           ),
@@ -570,44 +644,20 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
     );
   }
 
-  Widget _buildErrorState(String error, bool isDark) {
+  Widget _buildLoadingState(bool isDark, bool isAr) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(
-            Icons.error_outline_rounded,
-            size: 48,
-            color: AppColors.statusDanger,
-          ),
+          const CircularProgressIndicator(color: AppColors.primary),
           const SizedBox(height: 16),
           Text(
-            'Error loading appointments',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-              color: isDark ? Colors.white : AppColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            error,
+            isAr ? 'جارٍ تحميل المواعيد...' : 'Loading appointments...',
             style: TextStyle(
               fontSize: 14,
               color: isDark
                   ? AppColors.adminTextSecondary
-                  : AppColors.textMuted,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 24),
-          ElevatedButton.icon(
-            onPressed: () => ref.read(adminBookingProvider.notifier).refresh(),
-            icon: const Icon(Icons.refresh_rounded),
-            label: const Text('Retry'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
+                  : AppColors.textSecondary,
             ),
           ),
         ],
@@ -615,53 +665,186 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
     );
   }
 
-  Widget _buildBookingsView(List<TherapistBooking> bookings, bool isDark) {
-    if (bookings.isEmpty) {
-      return _buildEmptyState(isDark);
-    }
-
-    if (_isTableView) {
-      return _buildTableView(bookings, isDark);
-    } else {
-      return _buildCardView(bookings, isDark);
-    }
-  }
-
-  Widget _buildEmptyState(bool isDark) {
+  Widget _buildErrorState(String error, bool isDark, bool isAr) {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.calendar_today_outlined,
-            size: 64,
-            color: isDark ? AppColors.adminTextSecondary : AppColors.textMuted,
-          ),
-          const SizedBox(height: 16),
-          Text(
-            AppStrings.adminNoAppointmentsFound,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-              color: isDark ? Colors.white : AppColors.textPrimary,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 460),
+        padding: const EdgeInsets.all(28),
+        decoration: AdminBento.cardDecoration(isDark),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.error_outline_rounded,
+              size: 44,
+              color: AppColors.statusDanger,
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            AppStrings.adminAdjustFilters,
-            style: TextStyle(
-              fontSize: 14,
-              color: isDark
-                  ? AppColors.adminTextSecondary
-                  : AppColors.textMuted,
+            const SizedBox(height: 14),
+            Text(
+              isAr
+                  ? 'تعذر تحميل المواعيد — تحقق من الاتصال أو أعد المحاولة'
+                  : 'Could not load appointments — check your connection and retry',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: isDark ? Colors.white : AppColors.textPrimary,
+              ),
+              textAlign: TextAlign.center,
             ),
-          ),
-        ],
+            const SizedBox(height: 18),
+            ElevatedButton.icon(
+              onPressed: () =>
+                  ref.read(adminBookingProvider.notifier).refresh(),
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildTableView(List<TherapistBooking> bookings, bool isDark) {
+  Widget _buildBookingsView({
+    required List<TherapistBooking> sourceBookings,
+    required List<TherapistBooking> filteredBookings,
+    required BookingsFilter filter,
+    required bool isAllTab,
+    required AdminBookingState state,
+    required bool isDark,
+    required bool isAr,
+  }) {
+    if (filteredBookings.isEmpty) {
+      final isFilteredEmpty =
+          sourceBookings.isNotEmpty && _hasActiveFilters(filter);
+      return _buildEmptyState(
+        isDark: isDark,
+        isAr: isAr,
+        isAllTab: isAllTab,
+        isFilteredEmpty: isFilteredEmpty,
+      );
+    }
+
+    return Column(
+      children: [
+        Expanded(
+          child: _isTableView
+              ? _buildTableView(filteredBookings, isDark, isAr)
+              : _buildCardView(filteredBookings, isDark, isAr),
+        ),
+        if (state.hasMore)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Center(
+              child: OutlinedButton.icon(
+                onPressed: state.isLoadingMore
+                    ? null
+                    : () => ref.read(adminBookingProvider.notifier).loadMore(),
+                icon: state.isLoadingMore
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.expand_more_rounded, size: 18),
+                label: Text(
+                  state.isLoadingMore
+                      ? (isAr ? 'جارٍ التحميل...' : 'Loading...')
+                      : (isAr ? 'تحميل المزيد' : 'Load More'),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildEmptyState({
+    required bool isDark,
+    required bool isAr,
+    required bool isAllTab,
+    required bool isFilteredEmpty,
+  }) {
+    final title = isFilteredEmpty
+        ? (isAr
+              ? 'لا توجد مواعيد مطابقة للفلاتر'
+              : 'No appointments match the active filters')
+        : isAllTab
+        ? (isAr ? 'لا توجد مواعيد مسجلة حالياً' : 'No appointments recorded yet')
+        : (isAr
+              ? 'لا توجد مواعيد في هذا القسم'
+              : 'No appointments in this category');
+
+    final subtitle = isFilteredEmpty
+        ? (isAr
+              ? 'جرّب تعديل معايير البحث أو إعادة ضبط الفلاتر لعرض جميع المواعيد.'
+              : 'Try adjusting your search or reset filters to view all appointments.')
+        : (isAr
+              ? 'ستظهر المواعيد الجديدة هنا فور إنشائها من التطبيق.'
+              : 'New appointments will appear here as soon as clients book.');
+
+    return Center(
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 440),
+        padding: const EdgeInsets.all(28),
+        decoration: AdminBento.cardDecoration(isDark),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              isFilteredEmpty
+                  ? Icons.filter_list_off_rounded
+                  : Icons.calendar_today_outlined,
+              size: 52,
+              color: isDark ? AppColors.adminTextSecondary : AppColors.textMuted,
+            ),
+            const SizedBox(height: 14),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: isDark ? Colors.white : AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13.5,
+                color: isDark
+                    ? AppColors.adminTextSecondary
+                    : AppColors.textMuted,
+              ),
+            ),
+            if (isFilteredEmpty) ...[
+              const SizedBox(height: 18),
+              ElevatedButton.icon(
+                onPressed: _resetFilters,
+                icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                label: Text(isAr ? 'إعادة ضبط الفلاتر' : 'Reset Filters'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTableView(
+    List<TherapistBooking> bookings,
+    bool isDark,
+    bool isAr,
+  ) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final tableMinWidth = constraints.maxWidth < 700
@@ -687,14 +870,35 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
                     ),
                     child: Row(
                       children: [
-                        _TableHeader('Client', flex: 2, isDark: isDark),
-                        _TableHeader('Type', flex: 1, isDark: isDark),
-                        _TableHeader('Date & Time', flex: 2, isDark: isDark),
-                        _TableHeader('Status', flex: 1, isDark: isDark),
                         _TableHeader(
-                          'Actions',
+                          isAr ? 'العميل' : 'Client',
+                          flex: 2,
+                          isDark: isDark,
+                          isAr: isAr,
+                        ),
+                        _TableHeader(
+                          isAr ? 'النوع' : 'Type',
                           flex: 1,
                           isDark: isDark,
+                          isAr: isAr,
+                        ),
+                        _TableHeader(
+                          isAr ? 'التاريخ والوقت' : 'Date & Time',
+                          flex: 2,
+                          isDark: isDark,
+                          isAr: isAr,
+                        ),
+                        _TableHeader(
+                          isAr ? 'الحالة' : 'Status',
+                          flex: 1,
+                          isDark: isDark,
+                          isAr: isAr,
+                        ),
+                        _TableHeader(
+                          isAr ? 'الإجراءات' : 'Actions',
+                          flex: 1,
+                          isDark: isDark,
+                          isAr: isAr,
                           centered: true,
                         ),
                       ],
@@ -724,6 +928,7 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
                         return _BookingRow(
                           booking: booking,
                           isDark: isDark,
+                          isAr: isAr,
                           onTap: () => _showBookingDetails(booking),
                           onCancel:
                               booking.status == BookingStatus.pending ||
@@ -743,7 +948,11 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
     );
   }
 
-  Widget _buildCardView(List<TherapistBooking> bookings, bool isDark) {
+  Widget _buildCardView(
+    List<TherapistBooking> bookings,
+    bool isDark,
+    bool isAr,
+  ) {
     return ListView.builder(
       padding: const EdgeInsets.only(top: 8),
       itemCount: bookings.length,
@@ -754,6 +963,7 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
           child: _BookingCard(
             booking: booking,
             isDark: isDark,
+            isAr: isAr,
             onTap: () => _showBookingDetails(booking),
             onCancel:
                 booking.status == BookingStatus.pending ||
@@ -781,17 +991,20 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
   }
 
   void _handleCancelBooking(TherapistBooking booking) async {
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Cancel Appointment'),
+        title: Text(isAr ? 'إلغاء الموعد' : 'Cancel Appointment'),
         content: Text(
-          'Are you sure you want to cancel the appointment with ${booking.clientName}?',
+          isAr
+              ? 'هل أنت متأكد من إلغاء موعد ${booking.clientName}؟'
+              : 'Are you sure you want to cancel the appointment with ${booking.clientName}?',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('No'),
+            child: Text(isAr ? 'تراجع' : 'No'),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
@@ -799,7 +1012,7 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
               backgroundColor: AppColors.statusDanger,
               foregroundColor: Colors.white,
             ),
-            child: const Text('Yes, Cancel'),
+            child: Text(isAr ? 'نعم، إلغاء' : 'Yes, Cancel'),
           ),
         ],
       ),
@@ -808,11 +1021,11 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
     if (confirmed == true && mounted) {
       await ref
           .read(adminBookingProvider.notifier)
-          .cancelBooking(booking.id, 'Cancelled by admin');
+          .cancelBooking(booking.id, isAr ? 'ملغى بواسطة الإدارة' : 'Cancelled by admin');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Appointment cancelled'),
+          SnackBar(
+            content: Text(isAr ? 'تم إلغاء الموعد' : 'Appointment cancelled'),
             backgroundColor: AppColors.statusDanger,
             behavior: SnackBarBehavior.floating,
           ),
@@ -827,12 +1040,14 @@ class _TableHeader extends StatelessWidget {
   final String label;
   final int flex;
   final bool isDark;
+  final bool isAr;
   final bool centered;
 
   const _TableHeader(
     this.label, {
     required this.flex,
     required this.isDark,
+    required this.isAr,
     this.centered = false,
   });
 
@@ -842,14 +1057,14 @@ class _TableHeader extends StatelessWidget {
       flex: flex,
       child: Text(
         label,
-        textAlign: centered ? TextAlign.center : TextAlign.left,
+        textAlign: centered ? TextAlign.center : TextAlign.start,
         style: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w600,
           color: isDark
               ? AppColors.adminTextSecondary
               : AppColors.textSecondary,
-          letterSpacing: 0.5,
+          letterSpacing: isAr ? 0 : 0.5,
         ),
       ),
     );
@@ -860,19 +1075,32 @@ class _TableHeader extends StatelessWidget {
 class _BookingRow extends StatelessWidget {
   final TherapistBooking booking;
   final bool isDark;
+  final bool isAr;
   final VoidCallback onTap;
   final VoidCallback? onCancel;
 
   const _BookingRow({
     required this.booking,
     required this.isDark,
+    required this.isAr,
     required this.onTap,
     this.onCancel,
   });
 
+  String _sessionTypeLabel() {
+    switch (booking.sessionType) {
+      case SessionType.chat:
+        return isAr ? 'محادثة' : 'CHAT';
+      case SessionType.audio:
+        return isAr ? 'مكالمة صوتية' : 'AUDIO';
+      case SessionType.inPerson:
+        return isAr ? 'حضوري' : 'IN PERSON';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final dateFormat = DateFormat('MMM dd, yyyy');
+    final dateFormat = DateFormat('yyyy-MM-dd');
     final timeFormat = DateFormat('HH:mm');
 
     return Material(
@@ -922,7 +1150,7 @@ class _BookingRow extends StatelessWidget {
               Expanded(
                 flex: 1,
                 child: Text(
-                  booking.sessionType.name.toUpperCase(),
+                  _sessionTypeLabel(),
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
@@ -945,15 +1173,18 @@ class _BookingRow extends StatelessWidget {
                     ),
                     const SizedBox(width: 6),
                     Flexible(
-                      child: Text(
-                        dateFormat.format(booking.scheduledTime),
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: isDark
-                              ? AppColors.adminTextPrimary
-                              : AppColors.textPrimary,
+                      child: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Text(
+                          dateFormat.format(booking.scheduledTime),
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: isDark
+                                ? AppColors.adminTextPrimary
+                                : AppColors.textPrimary,
+                          ),
                         ),
                       ),
                     ),
@@ -967,14 +1198,19 @@ class _BookingRow extends StatelessWidget {
                     ),
                     const SizedBox(width: 6),
                     Flexible(
-                      child: Text(
-                        timeFormat.format(booking.scheduledTime),
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? Colors.white : AppColors.textPrimary,
+                      child: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Text(
+                          timeFormat.format(booking.scheduledTime),
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: isDark
+                                ? Colors.white
+                                : AppColors.textPrimary,
+                          ),
                         ),
                       ),
                     ),
@@ -983,7 +1219,16 @@ class _BookingRow extends StatelessWidget {
               ),
 
               // Status
-              Expanded(flex: 1, child: _StatusBadge(status: booking.status)),
+              Expanded(
+                flex: 1,
+                child: _StatusBadge(
+                  status: booking.status,
+                  isPastConfirmed:
+                      booking.status == BookingStatus.confirmed &&
+                      booking.isPast,
+                  isAr: isAr,
+                ),
+              ),
 
               // Actions
               Expanded(
@@ -1000,7 +1245,7 @@ class _BookingRow extends StatelessWidget {
                             : AppColors.textSecondary,
                       ),
                       onPressed: onTap,
-                      tooltip: 'View Details',
+                      tooltip: isAr ? 'عرض التفاصيل' : 'View Details',
                     ),
                     if (onCancel != null)
                       IconButton(
@@ -1010,7 +1255,7 @@ class _BookingRow extends StatelessWidget {
                           color: AppColors.statusDanger,
                         ),
                         onPressed: onCancel,
-                        tooltip: 'Cancel',
+                        tooltip: isAr ? 'إلغاء' : 'Cancel',
                       ),
                   ],
                 ),
@@ -1049,19 +1294,32 @@ class _BookingRow extends StatelessWidget {
 class _BookingCard extends StatelessWidget {
   final TherapistBooking booking;
   final bool isDark;
+  final bool isAr;
   final VoidCallback onTap;
   final VoidCallback? onCancel;
 
   const _BookingCard({
     required this.booking,
     required this.isDark,
+    required this.isAr,
     required this.onTap,
     this.onCancel,
   });
 
+  String _sessionTypeLabel() {
+    switch (booking.sessionType) {
+      case SessionType.chat:
+        return isAr ? 'محادثة' : 'CHAT';
+      case SessionType.audio:
+        return isAr ? 'مكالمة صوتية' : 'AUDIO';
+      case SessionType.inPerson:
+        return isAr ? 'حضوري' : 'IN PERSON';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final dateFormat = DateFormat('EEEE, MMM dd, yyyy');
+    final dateFormat = DateFormat('yyyy-MM-dd');
     final timeFormat = DateFormat('HH:mm');
 
     return Container(
@@ -1099,35 +1357,43 @@ class _BookingCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 12),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              booking.clientName,
-                              overflow: TextOverflow.ellipsis,
-                              maxLines: 1,
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                                color: isDark
-                                    ? Colors.white
-                                    : AppColors.textPrimary,
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                booking.clientName,
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark
+                                      ? Colors.white
+                                      : AppColors.textPrimary,
+                                ),
                               ),
-                            ),
-                            Text(
-                              booking.sessionType.name.toUpperCase(),
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: _getSessionTypeColor(),
+                              Text(
+                                _sessionTypeLabel(),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: _getSessionTypeColor(),
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ],
                     ),
                   ),
-                  _StatusBadge(status: booking.status),
+                  _StatusBadge(
+                    status: booking.status,
+                    isPastConfirmed:
+                        booking.status == BookingStatus.confirmed &&
+                        booking.isPast,
+                    isAr: isAr,
+                  ),
                 ],
               ),
               const SizedBox(height: 16),
@@ -1279,8 +1545,36 @@ class _BookingCard extends StatelessWidget {
 // Status Badge Widget
 class _StatusBadge extends StatelessWidget {
   final BookingStatus status;
+  final bool isPastConfirmed;
+  final bool isAr;
 
-  const _StatusBadge({required this.status});
+  const _StatusBadge({
+    required this.status,
+    this.isPastConfirmed = false,
+    this.isAr = true,
+  });
+
+  String _label() {
+    switch (status) {
+      case BookingStatus.awaitingPayment:
+        return isAr ? 'بانتظار الدفع' : 'AWAITING PAYMENT';
+      case BookingStatus.confirmed:
+        if (isPastConfirmed) {
+          return isAr ? 'مؤكد (منقضٍ)' : 'CONFIRMED (PAST)';
+        }
+        return isAr ? 'مؤكد' : 'CONFIRMED';
+      case BookingStatus.pending:
+        return isAr ? 'قيد الانتظار' : 'PENDING';
+      case BookingStatus.completed:
+        return isAr ? 'مكتمل' : 'COMPLETED';
+      case BookingStatus.cancelled:
+        return isAr ? 'ملغي' : 'CANCELLED';
+      case BookingStatus.rejected:
+        return isAr ? 'مرفوض' : 'REJECTED';
+      case BookingStatus.noShow:
+        return isAr ? 'لم يحضر' : 'NO-SHOW';
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1290,7 +1584,7 @@ class _StatusBadge extends StatelessWidget {
         color = AppColors.statusWarning;
         break;
       case BookingStatus.confirmed:
-        color = AppColors.statusSuccess;
+        color = isPastConfirmed ? AppColors.statusInfo : AppColors.statusSuccess;
         break;
       case BookingStatus.pending:
         color = AppColors.statusWarning;
@@ -1313,9 +1607,11 @@ class _StatusBadge extends StatelessWidget {
         border: Border.all(color: color.withValues(alpha: 0.3)),
       ),
       child: Text(
-        status.name.toUpperCase(),
+        _label(),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          fontSize: 10,
+          fontSize: 11,
           fontWeight: FontWeight.w600,
           color: color,
         ),
@@ -1538,7 +1834,7 @@ class _FilterDropdown extends StatelessWidget {
           value: value,
           hint: Text(
             label,
-            style: TextStyle(
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
               fontSize: 13,
               color: isDark
                   ? AppColors.adminTextSecondary
@@ -1550,7 +1846,7 @@ class _FilterDropdown extends StatelessWidget {
             color: isDark ? AppColors.adminTextSecondary : AppColors.textMuted,
           ),
           dropdownColor: isDark ? AppColors.adminSurface : Colors.white,
-          style: TextStyle(
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
             fontSize: 13,
             color: isDark ? Colors.white : AppColors.textPrimary,
           ),
@@ -1581,6 +1877,7 @@ class _DateRangeButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasDateRange = startDate != null || endDate != null;
     final dateFormat = DateFormat('MMM dd');
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
 
     return Material(
       color: isDark
@@ -1613,8 +1910,8 @@ class _DateRangeButton extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 hasDateRange
-                    ? '${startDate != null ? dateFormat.format(startDate!) : 'Start'} - ${endDate != null ? dateFormat.format(endDate!) : 'End'}'
-                    : 'Date Range',
+                    ? '${startDate != null ? dateFormat.format(startDate!) : (isRtl ? 'البداية' : 'Start')} - ${endDate != null ? dateFormat.format(endDate!) : (isRtl ? 'النهاية' : 'End')}'
+                    : (isRtl ? 'نطاق التاريخ' : 'Date Range'),
                 style: TextStyle(
                   fontSize: 13,
                   color: hasDateRange

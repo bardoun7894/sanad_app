@@ -9,11 +9,18 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sanad_app/core/l10n/language_provider.dart';
 import 'package:sanad_app/features/admin/widgets/booking_detail_sheet.dart';
 import 'package:sanad_app/features/booking/providers/booking_unlock_provider.dart';
 import 'package:sanad_app/features/therapist_portal/models/therapist_booking.dart';
 import 'package:sanad_app/features/therapists/models/therapist.dart';
 import 'package:sanad_app/features/therapists/services/booking_service.dart';
+
+class _FixedLanguageNotifier extends LanguageNotifier {
+  _FixedLanguageNotifier(LanguageState initial) {
+    state = initial;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Stub booking
@@ -38,9 +45,13 @@ Widget _buildSheet({
   required bool unlocked,
   required BookingService bookingService,
   String bookingId = 'bk-admin-1',
+  LanguageState? language,
 }) {
   return ProviderScope(
     overrides: [
+      languageProvider.overrideWith(
+        (_) => _FixedLanguageNotifier(language ?? LanguageState.english()),
+      ),
       bookingServiceProvider.overrideWithValue(bookingService),
       bankTransferUnlockedProvider(bookingId).overrideWith(
         (ref) => Stream.value(unlocked),

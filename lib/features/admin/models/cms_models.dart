@@ -23,20 +23,39 @@ class DailyQuote {
     this.isActive = true,
   });
 
-  factory DailyQuote.fromFirestore(DocumentSnapshot doc) {
-    final data = doc.data() as Map<String, dynamic>;
+  static DateTime? parseQuoteDate(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is Timestamp) return raw.toDate();
+    if (raw is DateTime) return raw;
+    if (raw is int) return DateTime.fromMillisecondsSinceEpoch(raw);
+    if (raw is String) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) return null;
+      return DateTime.tryParse(trimmed);
+    }
+    return null;
+  }
+
+  factory DailyQuote.fromMap(String id, Map<String, dynamic> data) {
+    final resolvedDate = parseQuoteDate(data['publish_date']) ??
+        parseQuoteDate(data['scheduled_date']) ??
+        parseQuoteDate(data['created_at']);
     return DailyQuote(
-      id: doc.id,
-      text: data['text'] ?? '',
-      textEn: data['text_en'] ?? '',
-      author: data['author'] ?? '',
-      authorEn: data['author_en'] ?? '',
-      category: data['category'] ?? 'General',
-      publishDate: data['publish_date'] != null
-          ? (data['publish_date'] as Timestamp).toDate()
-          : null,
-      isActive: data['is_active'] ?? true,
+      id: id,
+      text: (data['text'] ?? '').toString(),
+      textEn: (data['text_en'] ?? '').toString(),
+      author: (data['author'] ?? '').toString(),
+      authorEn: (data['author_en'] ?? '').toString(),
+      category: (data['category'] ?? 'General').toString(),
+      publishDate: resolvedDate,
+      isActive: data['is_active'] != false,
     );
+  }
+
+  factory DailyQuote.fromFirestore(DocumentSnapshot doc) {
+    final raw = doc.data();
+    final data = raw is Map<String, dynamic> ? raw : const <String, dynamic>{};
+    return DailyQuote.fromMap(doc.id, data);
   }
 
   Map<String, dynamic> toMap() {

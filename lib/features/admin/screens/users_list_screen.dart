@@ -14,6 +14,7 @@ import '../providers/users_telemetry_provider.dart';
 import '../widgets/admin_bento_ui.dart';
 import '../../subscription/models/subscription_product.dart';
 import '../services/admin_chat_service.dart';
+import '../services/duplicate_message_guard.dart';
 import '../utils/users_csv.dart';
 import '../utils/csv_download_web.dart'
     if (dart.library.io) '../utils/csv_download_stub.dart';
@@ -234,6 +235,34 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
     );
 
     if (confirmed != true || !mounted) return;
+
+    final combinedText = '${titleCtrl.text.trim()} ${bodyCtrl.text.trim()}';
+    if (selectedUsers.isNotEmpty) {
+      final db = FirebaseFirestore.instance;
+      // Check first selected user (up to 3 sampled) to catch repeated bulk sends to the same cohort.
+      DuplicateMessageCheckResult dupCheck = DuplicateMessageCheckResult.none;
+      for (final sample in selectedUsers.take(3)) {
+        final res = await DuplicateMessageGuard.checkForUser(
+          firestore: db,
+          userId: sample.id,
+          messageText: combinedText,
+        );
+        if (res.isDuplicate) {
+          dupCheck = res;
+          break;
+        }
+      }
+      if (!mounted) return;
+      if (dupCheck.isDuplicate) {
+        final proceed = await DuplicateMessageGuard.confirmDuplicateSend(
+          context,
+          result: dupCheck,
+          recipientLabel: '${selectedUsers.length} مستخدم محدد',
+        );
+        if (!proceed || !mounted) return;
+      }
+    }
+
     setState(() => _runningBulkAction = true);
     try {
       final db = FirebaseFirestore.instance;

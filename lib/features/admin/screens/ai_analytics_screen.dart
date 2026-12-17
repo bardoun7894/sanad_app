@@ -168,22 +168,41 @@ String relativeTime(DateTime dt) {
 
 // ─── Mood/Trend display helpers ─────────────────────────────────────────────
 
-String _moodEmoji(String mood) {
+IconData _moodIcon(String mood) {
   switch (mood.toLowerCase()) {
     case 'happy':
-      return '😊';
+      return Icons.sentiment_very_satisfied_rounded;
     case 'calm':
-      return '😌';
+      return Icons.spa_rounded;
     case 'anxious':
-      return '😰';
+      return Icons.psychology_alt_rounded;
     case 'sad':
-      return '😢';
+      return Icons.sentiment_dissatisfied_rounded;
     case 'angry':
-      return '😠';
+      return Icons.sentiment_very_dissatisfied_rounded;
     case 'tired':
-      return '😴';
+      return Icons.bedtime_rounded;
     default:
-      return '😐';
+      return Icons.sentiment_neutral_rounded;
+  }
+}
+
+Color _moodColor(String mood) {
+  switch (mood.toLowerCase()) {
+    case 'happy':
+      return AppColors.success;
+    case 'calm':
+      return AppColors.primary;
+    case 'anxious':
+      return AppColors.riskHigh;
+    case 'sad':
+      return AppColors.statusInfo;
+    case 'angry':
+      return AppColors.riskCritical;
+    case 'tired':
+      return AppColors.warning;
+    default:
+      return AppColors.textMuted;
   }
 }
 
@@ -228,10 +247,18 @@ Color _riskColor(String level) {
 
 const _filterOptions = ['All', 'Low', 'Moderate', 'High', 'Critical'];
 
+const int kAiAnalyticsPageSize = 50;
+
+typedef AiAnalyticsFetcher = Future<Map<String, dynamic>> Function(
+  Map<String, dynamic> payload,
+);
+
 // ─── Screen ─────────────────────────────────────────────────────────────────
 
 class AiAnalyticsScreen extends ConsumerStatefulWidget {
-  const AiAnalyticsScreen({super.key});
+  final AiAnalyticsFetcher? fetcher;
+
+  const AiAnalyticsScreen({super.key, this.fetcher});
 
   @override
   ConsumerState<AiAnalyticsScreen> createState() => _AiAnalyticsScreenState();
@@ -244,6 +271,8 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
   List<Map<String, dynamic>> _allUsers = [];
   Map<String, dynamic>? _summary;
   String? _nextCursor;
+  String? _generatedAt;
+  bool _cached = false;
   String _activeFilter = 'All';
   bool _loadingMore = false;
   // Client asks, 2026-07-22: filter by date range and mood, and choose a sort.
@@ -260,7 +289,10 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
 
   // ─── Data Fetching ─────────────────────────────────────────────────────────
 
-  Future<void> _fetchUsers({bool loadMore = false}) async {
+  Future<void> _fetchUsers({
+    bool loadMore = false,
+    bool forceRefresh = false,
+  }) async {
     if (loadMore) {
       setState(() => _loadingMore = true);
     } else {
@@ -271,25 +303,37 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
     }
 
     try {
-      final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable(
-            'analyzeAllUsers',
-            options: HttpsCallableOptions(
-              timeout: const Duration(seconds: 35),
-            ),
-          );
-
-      final payload = <String, dynamic>{'pageSize': 200};
+      final payload = <String, dynamic>{
+        'pageSize': kAiAnalyticsPageSize,
+        if (forceRefresh) 'forceRefresh': true,
+      };
       if (loadMore && _nextCursor != null) {
         payload['cursor'] = _nextCursor;
       }
 
-      final result = await callable
-          .call(payload)
-          .timeout(const Duration(seconds: 40));
+      final Map<String, dynamic> data;
+      if (widget.fetcher != null) {
+        data = await widget.fetcher!(payload).timeout(
+          const Duration(seconds: 15),
+        );
+      } else {
+        final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
+            .httpsCallable(
+              'analyzeAllUsers',
+              options: HttpsCallableOptions(
+                timeout: const Duration(seconds: 15),
+              ),
+            );
+        final result = await callable
+            .call(payload)
+            .timeout(const Duration(seconds: 15));
+        final raw = result.data;
+        data = raw is Map
+            ? Map<String, dynamic>.from(raw)
+            : <String, dynamic>{};
+      }
+
       if (!mounted) return;
-      final raw = result.data;
-      final data = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
 
       final incoming = (data['users'] as List<dynamic>? ?? [])
           .map((e) => e is Map ? Map<String, dynamic>.from(e) : <String, dynamic>{})
@@ -317,6 +361,8 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
             ? _mergeSummaries(_summary!, pageSummary)
             : pageSummary;
         _nextCursor = data['nextCursor'] as String?;
+        _generatedAt = data['generatedAt']?.toString();
+        _cached = data['cached'] == true;
         _loading = false;
         _loadingMore = false;
       });
@@ -456,6 +502,7 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(stringsProvider);
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textPrimary =
         isDark ? AppColors.adminTextPrimary : AppColors.textPrimary;
@@ -468,15 +515,28 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: _loading
-          ? const Center(
-              child: CircularProgressIndicator(color: AppColors.primary),
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CircularProgressIndicator(color: AppColors.primary),
+                  const SizedBox(height: 16),
+                  Text(
+                    isAr
+                        ? 'جارٍ تحميل تحليلات الذكاء الاصطناعي...'
+                        : 'Loading AI analytics...',
+                    style: TextStyle(fontSize: 14, color: textSecondary),
+                  ),
+                ],
+              ),
             )
           : _error != null
-              ? _buildError(context, s, textPrimary)
+              ? _buildError(context, s, isDark, isAr, textPrimary, textSecondary)
               : _buildContent(
                   context,
                   s,
                   isDark,
+                  isAr,
                   textPrimary,
                   textSecondary,
                   cardBg,
@@ -485,29 +545,51 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
     );
   }
 
-  Widget _buildError(BuildContext context, dynamic s, Color textPrimary) {
+  Widget _buildError(
+    BuildContext context,
+    dynamic s,
+    bool isDark,
+    bool isAr,
+    Color textPrimary,
+    Color textSecondary,
+  ) {
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.cloud_off_rounded,
-              size: 48, color: AppColors.error.withValues(alpha: 0.7)),
-          const SizedBox(height: 16),
-          Text(
-            _error ?? 'Error',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: textPrimary),
-          ),
-          const SizedBox(height: 24),
-          FilledButton.icon(
-            onPressed: _fetchUsers,
-            icon: const Icon(Icons.refresh_rounded),
-            label: Text(s.retry ?? 'Retry'),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primary,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 460),
+        margin: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(28),
+        decoration: AdminBento.cardDecoration(isDark),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.cloud_off_rounded,
+              size: 48,
+              color: AppColors.error.withValues(alpha: 0.8),
             ),
-          ),
-        ],
+            const SizedBox(height: 16),
+            Text(
+              isAr
+                  ? 'تعذر تحميل تحليلات الذكاء الاصطناعي — تحقق من الاتصال أو أعد المحاولة'
+                  : 'Could not load AI analytics — check your connection and retry',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: () => _fetchUsers(forceRefresh: true),
+              icon: const Icon(Icons.refresh_rounded),
+              label: Text(isAr ? 'إعادة المحاولة' : (s.retry ?? 'Retry')),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primary,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -516,26 +598,34 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
     BuildContext context,
     dynamic s,
     bool isDark,
+    bool isAr,
     Color textPrimary,
     Color textSecondary,
     Color cardBg,
     Color borderColor,
   ) {
     return RefreshIndicator(
-      onRefresh: _fetchUsers,
+      onRefresh: () => _fetchUsers(forceRefresh: true),
       color: AppColors.primary,
       child: CustomScrollView(
         slivers: [
           // ── Header ──────────────────────────────────────────────────────────
           SliverToBoxAdapter(
-            child: _buildHeader(context, s, isDark, textPrimary),
+            child: _buildHeader(context, s, isDark, isAr, textPrimary),
           ),
 
           // ── Summary Cards ────────────────────────────────────────────────────
           if (_summary != null)
             SliverToBoxAdapter(
               child: _buildSummaryCards(
-                  context, s, isDark, textPrimary, textSecondary, cardBg, borderColor),
+                context,
+                s,
+                isDark,
+                textPrimary,
+                textSecondary,
+                cardBg,
+                borderColor,
+              ),
             ),
 
           // ── Filter Chips ──────────────────────────────────────────────────────
@@ -551,7 +641,15 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
           // ── Table ─────────────────────────────────────────────────────────────
           SliverToBoxAdapter(
             child: _buildTable(
-                context, s, isDark, textPrimary, textSecondary, cardBg, borderColor),
+              context,
+              s,
+              isDark,
+              isAr,
+              textPrimary,
+              textSecondary,
+              cardBg,
+              borderColor,
+            ),
           ),
 
           // ── Load more ─────────────────────────────────────────────────────────
@@ -569,7 +667,14 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
   // ── Header ──────────────────────────────────────────────────────────────────
 
   Widget _buildHeader(
-      BuildContext context, dynamic s, bool isDark, Color textPrimary) {
+    BuildContext context,
+    dynamic s,
+    bool isDark,
+    bool isAr,
+    Color textPrimary,
+  ) {
+    final freshnessDt =
+        _generatedAt != null ? DateTime.tryParse(_generatedAt!) : null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
       child: Row(
@@ -584,26 +689,54 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
                     fontSize: 24,
                     fontWeight: FontWeight.bold,
                     color: textPrimary,
-                    letterSpacing: -0.5,
+                    letterSpacing: isAr ? 0 : -0.5,
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  s.analyzeAll,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: isDark
-                        ? AppColors.adminTextSecondary
-                        : AppColors.textSecondary,
-                  ),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      s.analyzeAll,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: isDark
+                            ? AppColors.adminTextSecondary
+                            : AppColors.textSecondary,
+                      ),
+                    ),
+                    if (freshnessDt != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          isAr
+                              ? (_cached ? 'محفوظة مؤقتاً' : 'محدّثة الآن')
+                              : (_cached ? 'Cached' : 'Live'),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ],
             ),
           ),
           AdminHeaderIconButton(
-            onTap: _fetchUsers,
+            onTap: () => _fetchUsers(forceRefresh: true),
             icon: Icons.refresh_rounded,
-            tooltip: 'Refresh',
+            tooltip: isAr ? 'تحديث الآن' : 'Refresh',
           ),
         ],
       ),
@@ -784,6 +917,7 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
     Color textPrimary,
     Color textSecondary,
   ) {
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
     final border = isDark ? AppColors.adminBorder : AppColors.borderLight;
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
@@ -794,7 +928,9 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
         children: [
           _pill(
             icon: Icons.event_rounded,
-            label: 'From: ${_fmtDate(_fromDate)}',
+            label: isAr
+                ? 'من: ${_fmtDate(_fromDate)}'
+                : 'From: ${_fmtDate(_fromDate)}',
             active: _fromDate != null,
             border: border,
             textColor: textPrimary,
@@ -802,7 +938,9 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
           ),
           _pill(
             icon: Icons.event_available_rounded,
-            label: 'To: ${_fmtDate(_toDate)}',
+            label: isAr
+                ? 'إلى: ${_fmtDate(_toDate)}'
+                : 'To: ${_fmtDate(_toDate)}',
             active: _toDate != null,
             border: border,
             textColor: textPrimary,
@@ -812,7 +950,9 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
             icon: Icons.mood_rounded,
             value: _moodFilter,
             items: _availableMoods,
-            labelOf: (m) => m == 'All' ? 'Mood: All' : 'Mood: $m',
+            labelOf: (m) => m == 'All'
+                ? (isAr ? 'المزاج: الكل' : 'Mood: All')
+                : (isAr ? 'المزاج: $m' : 'Mood: $m'),
             active: _moodFilter != 'All',
             border: border,
             textColor: textPrimary,
@@ -823,9 +963,11 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
             value: _sort,
             items: AiUserSort.values,
             labelOf: (v) => switch (v) {
-              AiUserSort.risk => 'Sort: Risk',
-              AiUserSort.entries => 'Sort: Most entries',
-              AiUserSort.recent => 'Sort: Latest mood',
+              AiUserSort.risk => isAr ? 'الترتيب: الخطورة' : 'Sort: Risk',
+              AiUserSort.entries =>
+                isAr ? 'الترتيب: الأكثر تسجيلاً' : 'Sort: Most entries',
+              AiUserSort.recent =>
+                isAr ? 'الترتيب: أحدث مزاج' : 'Sort: Latest mood',
             },
             active: _sort != AiUserSort.risk,
             border: border,
@@ -836,7 +978,7 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
             TextButton.icon(
               onPressed: _clearRefinements,
               icon: const Icon(Icons.close_rounded, size: 16),
-              label: const Text('Clear'),
+              label: Text(isAr ? 'مسح' : 'Clear'),
               style: TextButton.styleFrom(foregroundColor: textSecondary),
             ),
         ],
@@ -917,7 +1059,7 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
             underline: const SizedBox.shrink(),
             isDense: true,
             borderRadius: BorderRadius.circular(12),
-            style: TextStyle(
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
               fontSize: 13,
               color: active ? AppColors.primary : textColor,
               fontWeight: active ? FontWeight.w600 : FontWeight.w400,
@@ -941,6 +1083,7 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
     BuildContext context,
     dynamic s,
     bool isDark,
+    bool isAr,
     Color textPrimary,
     Color textSecondary,
     Color cardBg,
@@ -948,13 +1091,93 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
   ) {
     final users = _filteredUsers;
 
+    if (_allUsers.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(24),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
+          decoration: AdminBento.cardDecoration(isDark),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.psychology_alt_outlined,
+                size: 48,
+                color: textSecondary,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                isAr
+                    ? 'لا توجد بيانات تحليلات ذكاء اصطناعي بعد'
+                    : 'No AI analytics data yet',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: textPrimary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                isAr
+                    ? 'ستظهر أنماط المستخدمين هنا فور تسجيل بيانات المزاج وتحليلها.'
+                    : 'User patterns will appear here once mood entries are analyzed.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: textSecondary),
+              ),
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: () => _fetchUsers(forceRefresh: true),
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: Text(isAr ? 'تحديث الآن' : 'Refresh Now'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     if (users.isEmpty) {
       return Padding(
-        padding: const EdgeInsets.all(48),
-        child: Center(
-          child: Text(
-            'No users match this filter.',
-            style: TextStyle(color: textSecondary),
+        padding: const EdgeInsets.all(24),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+          decoration: AdminBento.cardDecoration(isDark),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.filter_list_off_rounded,
+                size: 40,
+                color: textSecondary,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                isAr
+                    ? 'لا توجد نتائج مطابقة للفلاتر الحالية'
+                    : 'No users match this filter.',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: textPrimary,
+                ),
+              ),
+              const SizedBox(height: 14),
+              ElevatedButton.icon(
+                onPressed: () {
+                  setState(() => _activeFilter = 'All');
+                  _clearRefinements();
+                },
+                icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                label: Text(isAr ? 'إعادة ضبط الفلاتر' : 'Reset Filters'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ],
           ),
         ),
       );
@@ -983,39 +1206,51 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
             horizontalMargin: 16,
             columns: [
               DataColumn(
-                label: Text('Name',
-                    style: _headerStyle(isDark, textSecondary)),
+                label: Text(isAr ? 'الاسم' : 'Name',
+                    style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
-                label: Text('Email',
-                    style: _headerStyle(isDark, textSecondary)),
+                label: Text(isAr ? 'البريد الإلكتروني' : 'Email',
+                    style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
                 label: Text(_stringOrKey(s, 'lastMood'),
-                    style: _headerStyle(isDark, textSecondary)),
+                    style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
-                label: Text('Trend', style: _headerStyle(isDark, textSecondary)),
+                label: Text(isAr ? 'الاتجاه' : 'Trend',
+                    style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
-                label: Text('Risk', style: _headerStyle(isDark, textSecondary)),
+                label: Text(isAr ? 'الخطورة' : 'Risk',
+                    style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
-                label: Text(_stringOrKey(s, 'lastMood') + ' date',
-                    style: _headerStyle(isDark, textSecondary)),
+                label: Text(
+                    isAr
+                        ? 'تاريخ آخر مزاج'
+                        : '${_stringOrKey(s, 'lastMood')} date',
+                    style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
                 label: Text(_stringOrKey(s, 'totalEntries'),
-                    style: _headerStyle(isDark, textSecondary)),
+                    style: _headerStyle(isDark, isAr, textSecondary)),
               ),
               DataColumn(
-                label: Text('Actions',
-                    style: _headerStyle(isDark, textSecondary)),
+                label: Text(isAr ? 'إجراءات' : 'Actions',
+                    style: _headerStyle(isDark, isAr, textSecondary)),
               ),
             ],
             rows: users.map((user) {
               return _buildRow(
-                  context, user, s, isDark, textPrimary, textSecondary);
+                context,
+                user,
+                s,
+                isDark,
+                isAr,
+                textPrimary,
+                textSecondary,
+              );
             }).toList(),
           ),
             ),
@@ -1025,12 +1260,12 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
     );
   }
 
-  TextStyle _headerStyle(bool isDark, Color textSecondary) {
+  TextStyle _headerStyle(bool isDark, bool isAr, Color textSecondary) {
     return TextStyle(
       fontSize: 12,
       fontWeight: FontWeight.w700,
       color: textSecondary,
-      letterSpacing: 0.5,
+      letterSpacing: isAr ? 0 : 0.5,
     );
   }
 
@@ -1055,16 +1290,19 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
     Map<String, dynamic> user,
     dynamic s,
     bool isDark,
+    bool isAr,
     Color textPrimary,
     Color textSecondary,
   ) {
     final userId = user['userId'] as String? ?? '';
     final name = user['name'] as String? ?? '—';
     final email = user['email'] as String? ?? '—';
+    final hasPatterns = user['hasPatterns'] != false &&
+        (user['riskLevel'] != null || user['dominantMood'] != null);
     final mood = user['dominantMood'] as String? ?? '';
-    final trend = user['trend'] as String? ?? 'stable';
-    final risk = user['riskLevel'] as String? ?? 'low';
-    final totalEntries = user['totalMoodEntries'] as int? ?? 0;
+    final trend = user['trend'] as String? ?? '';
+    final risk = user['riskLevel'] as String? ?? '';
+    final totalEntries = (user['totalMoodEntries'] as num?)?.toInt() ?? 0;
 
     final lastMoodTs = user['lastMoodAt'];
     String lastMoodStr = '—';
@@ -1079,7 +1317,9 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
       }
     }
 
-    final riskColor = _riskColor(risk);
+    final riskColor = hasPatterns && risk.isNotEmpty
+        ? _riskColor(risk)
+        : AppColors.textMuted;
 
     return DataRow(
       cells: [
@@ -1113,10 +1353,12 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(_moodEmoji(mood), style: const TextStyle(fontSize: 18)),
+              Icon(_moodIcon(mood), size: 17, color: _moodColor(mood)),
               const SizedBox(width: 6),
               Text(
-                mood.isEmpty ? '—' : _capitalize(mood),
+                mood.isEmpty
+                    ? (isAr ? 'غير متاح' : '—')
+                    : _capitalize(mood),
                 style: TextStyle(fontSize: 12, color: textPrimary),
               ),
             ],
@@ -1125,11 +1367,13 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
 
         // Trend
         DataCell(
-          Icon(
-            _trendIcon(trend),
-            color: _trendColor(trend),
-            size: 20,
-          ),
+          hasPatterns && trend.isNotEmpty
+              ? Icon(
+                  _trendIcon(trend),
+                  color: _trendColor(trend),
+                  size: 20,
+                )
+              : Text('—', style: TextStyle(color: textSecondary, fontSize: 12)),
         ),
 
         // Risk Level chip
@@ -1144,7 +1388,9 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
                   color: riskColor.withValues(alpha: 0.4)),
             ),
             child: Text(
-              _capitalize(risk),
+              hasPatterns && risk.isNotEmpty
+                  ? _capitalize(risk)
+                  : (isAr ? 'بانتظار التحليل' : 'Pending'),
               style: TextStyle(
                 color: riskColor,
                 fontWeight: FontWeight.w600,
@@ -1184,7 +1430,10 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
                   label: const Text('Report'),
                   style: TextButton.styleFrom(
                     foregroundColor: AppColors.primary,
-                    textStyle: const TextStyle(fontSize: 12),
+                    textStyle: Theme.of(context)
+                        .textTheme
+                        .labelMedium
+                        ?.copyWith(fontSize: 12, fontWeight: FontWeight.w600),
                     padding: const EdgeInsets.symmetric(
                         horizontal: 8, vertical: 4),
                   ),
@@ -1204,7 +1453,10 @@ class _AiAnalyticsScreenState extends ConsumerState<AiAnalyticsScreen> {
                         isDark
                             ? AppColors.adminTextSecondary
                             : AppColors.textSecondary,
-                    textStyle: const TextStyle(fontSize: 12),
+                    textStyle: Theme.of(context)
+                        .textTheme
+                        .labelMedium
+                        ?.copyWith(fontSize: 12, fontWeight: FontWeight.w600),
                     padding: const EdgeInsets.symmetric(
                         horizontal: 8, vertical: 4),
                   ),

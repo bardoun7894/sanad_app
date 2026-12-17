@@ -96,7 +96,9 @@ class _UserJourneyScreenState extends ConsumerState<UserJourneyScreen> {
             insightsAsync.when(
               loading: () => _buildLoadingState(isDark, isAr),
               error: (err, _) => _buildErrorState(isDark, isAr, err),
-              data: (data) => Column(
+              data: (data) => data.isEmptyDataset
+                  ? _buildEmptyState(isDark, isAr)
+                  : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   JourneyKpiSection(
@@ -223,7 +225,7 @@ class _UserJourneyScreenState extends ConsumerState<UserJourneyScreen> {
                             fontSize: isMobile ? 21 : 26,
                             fontWeight: FontWeight.w800,
                             color: AdminBento.textPrimary(isDark),
-                            letterSpacing: -0.3,
+                            letterSpacing: isAr ? 0 : -0.3,
                           ),
                         ),
                       ),
@@ -240,6 +242,61 @@ class _UserJourneyScreenState extends ConsumerState<UserJourneyScreen> {
                       height: 1.45,
                     ),
                   ),
+                  if (insights != null && insights.generatedAt.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: AppColors.primary.withValues(alpha: 0.25),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.schedule_rounded,
+                                size: 14,
+                                color: AppColors.primary,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                formatJourneyCacheFreshness(
+                                  insights.generatedAt,
+                                  isAr: isAr,
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                              if (insights.cached) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  isAr ? '• محفوظة' : '• Cached',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AdminBento.textSecondary(isDark),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -299,10 +356,10 @@ class _UserJourneyScreenState extends ConsumerState<UserJourneyScreen> {
                 ),
                 OutlinedButton.icon(
                   onPressed: () {
-                    ref.invalidate(userJourneyProvider(_windowDays));
+                    requestUserJourneyForceRefresh(ref, _windowDays);
                   },
                   icon: const Icon(Icons.refresh_rounded, size: 17),
-                  label: Text(isAr ? 'تحديث' : 'Refresh'),
+                  label: Text(isAr ? 'تحديث الآن' : 'Refresh Now'),
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(0, 40),
                     shape: RoundedRectangleBorder(
@@ -365,6 +422,52 @@ class _UserJourneyScreenState extends ConsumerState<UserJourneyScreen> {
     );
   }
 
+  Widget _buildEmptyState(bool isDark, bool isAr) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 56, horizontal: 28),
+      decoration: AdminBento.cardDecoration(isDark),
+      child: Column(
+        children: [
+          Icon(
+            Icons.route_outlined,
+            size: 46,
+            color: AdminBento.textSecondary(isDark),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            isAr
+                ? 'لا توجد بيانات في هذه الفترة'
+                : 'No activity data in this period',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AdminBento.textPrimary(isDark),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            isAr
+                ? 'جرّب اختيار فترة زمنية أطول أو أعد تحديث البيانات الآن.'
+                : 'Try selecting a wider time window or force refresh now.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13.5,
+              color: AdminBento.textSecondary(isDark),
+            ),
+          ),
+          const SizedBox(height: 18),
+          OutlinedButton.icon(
+            onPressed: () => requestUserJourneyForceRefresh(ref, _windowDays),
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: Text(isAr ? 'تحديث الآن' : 'Refresh Now'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildErrorState(bool isDark, bool isAr, Object err) {
     return Container(
       width: double.infinity,
@@ -380,26 +483,18 @@ class _UserJourneyScreenState extends ConsumerState<UserJourneyScreen> {
           const SizedBox(height: 12),
           Text(
             isAr
-                ? 'تعذر تحميل إحصائيات رحلة المستخدم'
-                : 'Could not load User Journey analytics',
+                ? 'تعذر تحميل إحصائيات رحلة المستخدم — تحقق من الاتصال أو أعد المحاولة'
+                : 'Could not load User Journey analytics — check your connection and retry',
+            textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w700,
               color: AdminBento.textPrimary(isDark),
             ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            err.toString(),
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12.5,
-              color: AdminBento.textSecondary(isDark),
-            ),
-          ),
           const SizedBox(height: 16),
           ElevatedButton.icon(
-            onPressed: () => ref.invalidate(userJourneyProvider(_windowDays)),
+            onPressed: () => requestUserJourneyForceRefresh(ref, _windowDays),
             icon: const Icon(Icons.refresh_rounded, size: 18),
             label: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
           ),

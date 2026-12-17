@@ -52,9 +52,9 @@ void main() {
       expect(lines.length, 2);
       expect(
         lines[0],
-        'timestamp,type,actor_name,actor_uid,user_id,description',
+        'timestamp,scope,type,actor_name,actor_uid,target_or_user_id,description',
       );
-      expect(lines[1], contains('therapistApproved'));
+      expect(lines[1], contains('اعتماد أخصائي'));
       expect(lines[1], contains('"Dr. ""Ali"", PhD"'));
       expect(lines[1], contains('"Approved profile with note, verified"'));
       expect(lines[1], contains('admin-42'));

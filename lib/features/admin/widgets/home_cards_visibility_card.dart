@@ -7,6 +7,9 @@ import '../../../core/providers/system_settings_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/glass_card.dart';
+import '../models/activity_log.dart';
+import '../providers/activity_log_provider.dart';
+import 'immediate_impact_confirm_dialog.dart';
 
 /// Instant-effect Admin controls to show/hide Home Screen cards
 /// (Daily Quotes card and Musaid Sanad card) without deleting content or schedules.
@@ -26,11 +29,41 @@ class _HomeCardsVisibilityCardState
   bool _updatingMusaid = false;
 
   Future<void> _toggleDailyQuotes(bool value, bool isAr) async {
+    final confirmed = await confirmImmediateImpactToggle(
+      context,
+      titleAr: value
+          ? 'تأكيد إظهار بطاقة الاقتباسات اليومية'
+          : 'تأكيد إخفاء بطاقة الاقتباسات اليومية',
+      titleEn: value
+          ? 'Confirm Showing Daily Quotes Card'
+          : 'Confirm Hiding Daily Quotes Card',
+      impactAr: value
+          ? 'ستظهر بطاقة الاقتباسات اليومية فوراً في الشاشة الرئيسية لجميع المستخدمين.'
+          : 'سيتم إخفاء بطاقة الاقتباسات اليومية فوراً من الشاشة الرئيسية (دون حذف المحتوى).',
+      impactEn: value
+          ? 'The Daily Quote card will appear immediately on the Home screen for all users.'
+          : 'The Daily Quote card will be hidden immediately from the Home screen (content is preserved).',
+      enabling: value,
+      isAr: isAr,
+    );
+    if (!confirmed || !mounted) return;
+
     setState(() => _updatingQuotes = true);
     try {
       await ref
           .read(systemSettingsProvider.notifier)
           .updateSetting('show_daily_quote_card', value);
+      await ref.read(activityLogServiceProvider).logAdminAction(
+        type: ActivityType.settingsChanged,
+        targetId: 'show_daily_quote_card',
+        descriptionAr: value
+            ? 'فعّل ظهور بطاقة الاقتباسات اليومية في الرئيسية'
+            : 'أخفى بطاقة الاقتباسات اليومية من الرئيسية',
+        descriptionEn: value
+            ? 'Enabled Daily Quote card on Home screen'
+            : 'Hidden Daily Quote card on Home screen',
+        metadata: {'key': 'show_daily_quote_card', 'value': value},
+      );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -62,6 +95,26 @@ class _HomeCardsVisibilityCardState
   }
 
   Future<void> _toggleMusaidCard(bool value, bool isAr) async {
+    final confirmed = await confirmImmediateImpactToggle(
+      context,
+      titleAr: value
+          ? 'تأكيد تفعيل وإظهار مساعد سند'
+          : 'تأكيد إيقاف وإخفاء مساعد سند',
+      titleEn: value
+          ? 'Confirm Enabling Musaid Sanad'
+          : 'Confirm Disabling Musaid Sanad',
+      impactAr: value
+          ? 'سيتم تفعيل مساعد سند وإظهار بطاقته فوراً لجميع المستخدمين.'
+          : 'سيتم إيقاف مساعد سند وإخفاؤه فوراً من التطبيق لجميع المستخدمين.',
+      impactEn: value
+          ? 'Musaid Sanad AI will be enabled and shown immediately to all users.'
+          : 'Musaid Sanad AI will be disabled and hidden immediately for all users.',
+      enabling: value,
+      isAr: isAr,
+      highRisk: !value,
+    );
+    if (!confirmed || !mounted) return;
+
     setState(() => _updatingMusaid = true);
     try {
       await Future.wait([
@@ -76,6 +129,17 @@ class _HomeCardsVisibilityCardState
               'updated_at': FieldValue.serverTimestamp(),
             }, SetOptions(merge: true)),
       ]);
+      await ref.read(activityLogServiceProvider).logAdminAction(
+        type: ActivityType.settingsChanged,
+        targetId: 'show_musaid_home_card',
+        descriptionAr: value
+            ? 'فعّل وأظهر مساعد سند في الشاشة الرئيسية'
+            : 'أوقف وأخفى مساعد سند من الشاشة الرئيسية',
+        descriptionEn: value
+            ? 'Enabled Musaid Sanad card on Home screen'
+            : 'Disabled Musaid Sanad card on Home screen',
+        metadata: {'key': 'show_musaid_home_card', 'value': value},
+      );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

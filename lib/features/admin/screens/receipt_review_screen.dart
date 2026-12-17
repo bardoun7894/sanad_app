@@ -54,6 +54,7 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
   }
 
   void _showRejectDialog() {
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
     final controller = TextEditingController();
     showDialog(
       context: context,
@@ -65,30 +66,30 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
         return AlertDialog(
           backgroundColor: dialogBg,
           title: Text(
-            'Reject Verification',
+            isAr ? 'رفض إيصال الدفع' : 'Reject Verification',
             style: TextStyle(color: primaryText),
           ),
           content: TextField(
             controller: controller,
             style: TextStyle(color: primaryText),
             decoration: InputDecoration(
-              hintText: 'Reason for rejection...',
+              hintText: isAr ? 'سبب الرفض...' : 'Reason for rejection...',
               hintStyle: TextStyle(color: hintColor),
             ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
+              child: Text(isAr ? 'إلغاء' : 'Cancel'),
             ),
             TextButton(
               onPressed: () {
                 Navigator.pop(dialogContext);
                 _handleReject(controller.text);
               },
-              child: const Text(
-                'Reject',
-                style: TextStyle(color: AppColors.error),
+              child: Text(
+                isAr ? 'رفض' : 'Reject',
+                style: const TextStyle(color: AppColors.error),
               ),
             ),
           ],
@@ -101,6 +102,7 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = ref.watch(stringsProvider);
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
     final verification = widget.verification;
     final textColor = theme.textTheme.bodyLarge?.color ?? Colors.white;
 
@@ -109,7 +111,7 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        title: const Text('Review Receipt'),
+        title: Text(isAr ? 'مراجعة إيصال الدفع' : 'Review Receipt'),
         leading: BackButton(color: textColor),
       ),
       body: SingleChildScrollView(
@@ -117,7 +119,7 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildStatusHeader(verification, s),
+            _buildStatusHeader(verification, isAr),
             const SizedBox(height: 32),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -127,32 +129,44 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
                   child: Column(
                     children: [
                       _buildInfoSection(
-                        'User Information',
+                        isAr ? 'بيانات المستخدم' : 'User Information',
                         Icons.person_outline_rounded,
                         [
-                          _InfoRow('Name', verification.userName, textColor),
-                          _InfoRow('Email', verification.userEmail, textColor),
-                          _InfoRow('User ID', verification.odId, textColor),
+                          _InfoRow(
+                            isAr ? 'الاسم' : 'Name',
+                            verification.userName,
+                            textColor,
+                          ),
+                          _InfoRow(
+                            isAr ? 'البريد الإلكتروني' : 'Email',
+                            verification.userEmail,
+                            textColor,
+                          ),
+                          _InfoRow(
+                            isAr ? 'معرّف المستخدم' : 'User ID',
+                            verification.odId,
+                            textColor,
+                          ),
                         ],
                         textColor,
                       ),
                       const SizedBox(height: 24),
                       _buildInfoSection(
-                        'Payment Details',
+                        isAr ? 'تفاصيل الدفع' : 'Payment Details',
                         Icons.payments_outlined,
                         [
                           _InfoRow(
-                            'Amount',
+                            isAr ? 'المبلغ' : 'Amount',
                             '${verification.currency} ${verification.amount}',
                             textColor,
                           ),
                           _InfoRow(
-                            'Ref Code',
+                            isAr ? 'الرمز المرجعي' : 'Ref Code',
                             verification.referenceCode,
                             textColor,
                           ),
                           _InfoRow(
-                            'Date',
+                            isAr ? 'التاريخ' : 'Date',
                             verification.createdAt.toString(),
                             textColor,
                           ),
@@ -178,7 +192,9 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
                             SkeuomorphicButton(
                               onPressed: _isProcessing ? null : _handleApprove,
                               baseColor: AppColors.success,
-                              child: const Text('Approve Payment'),
+                              child: Text(
+                                isAr ? 'اعتماد الدفع' : 'Approve Payment',
+                              ),
                             ),
                             const SizedBox(height: 16),
                             SkeuomorphicButton(
@@ -186,7 +202,9 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
                                   ? null
                                   : _showRejectDialog,
                               baseColor: AppColors.error,
-                              child: const Text('Reject Payment'),
+                              child: Text(
+                                isAr ? 'رفض الدفع' : 'Reject Payment',
+                              ),
                             ),
                           ],
                         ),
@@ -201,8 +219,15 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
     );
   }
 
-  Widget _buildStatusHeader(PaymentVerification verification, dynamic s) {
+  Widget _buildStatusHeader(PaymentVerification verification, bool isAr) {
     final statusColor = _getStatusColor(verification.status);
+    final statusLabel = isAr
+        ? switch (verification.status) {
+            VerificationStatus.pending => 'قيد المراجعة',
+            VerificationStatus.approved => 'معتمد',
+            VerificationStatus.rejected => 'مرفوض',
+          }
+        : verification.status.name.toUpperCase();
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       decoration: BoxDecoration(
@@ -216,7 +241,7 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
           Icon(Icons.info_outline_rounded, color: statusColor, size: 20),
           const SizedBox(width: 12),
           Text(
-            'Status: ${verification.status.name.toUpperCase()}',
+            isAr ? 'الحالة: $statusLabel' : 'Status: $statusLabel',
             style: TextStyle(color: statusColor, fontWeight: FontWeight.bold),
           ),
         ],

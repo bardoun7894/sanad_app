@@ -4,9 +4,8 @@ import '../../../core/theme/app_colors.dart';
 import '../providers/content_conversion_analytics_provider.dart';
 
 /// Content Analytics & Per-Content Rating Score card embedded inside
-/// [AnalyticsScreen]. Ties articles/exercises to subscription & booking
-/// conversions within a 7-day attribution window and lets admins inspect or
-/// rate each content piece.
+/// [AnalyticsScreen]. Displays real views, completions, 7-day subscription &
+/// booking conversion attribution, and honest explicit ratings (never fake 3.0).
 class ContentConversionAnalyticsCard extends ConsumerStatefulWidget {
   const ContentConversionAnalyticsCard({super.key});
 
@@ -17,8 +16,29 @@ class ContentConversionAnalyticsCard extends ConsumerStatefulWidget {
 
 class _ContentConversionAnalyticsCardState
     extends ConsumerState<ContentConversionAnalyticsCard> {
-  String _typeFilter = 'all'; // all | article | exercise
-  String _sortBy = 'conversions'; // conversions | rating | views
+  String _typeFilter = 'all'; // all | article | exercise | video
+  String _sortBy = 'conversions'; // conversions | views | completions | rating
+
+  String _formatFreshness(DateTime? dt) {
+    if (dt == null) return '';
+    final diff = DateTime.now().difference(dt);
+    if (diff.inMinutes < 1) return 'آخر تحديث: الآن';
+    if (diff.inMinutes < 60) return 'آخر تحديث: قبل ${diff.inMinutes} دقيقة';
+    if (diff.inHours < 24) return 'آخر تحديث: قبل ${diff.inHours} ساعة';
+    return 'آخر تحديث: قبل ${diff.inDays} يوم';
+  }
+
+  String _typeLabel(String type) {
+    switch (type.toLowerCase()) {
+      case 'exercise':
+        return 'تمرين';
+      case 'video':
+      case 'podcast':
+        return 'فيديو';
+      default:
+        return 'مقال';
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -27,21 +47,31 @@ class _ContentConversionAnalyticsCardState
 
     final filtered = state.metrics.where((m) {
       if (_typeFilter == 'all') return true;
+      if (_typeFilter == 'video') {
+        return m.type == 'video' || m.type == 'podcast';
+      }
       return m.type == _typeFilter;
     }).toList();
 
     filtered.sort((a, b) {
       switch (_sortBy) {
         case 'rating':
-          return b.ratingScore.compareTo(a.ratingScore);
+          return (b.ratingScore ?? -1.0).compareTo(a.ratingScore ?? -1.0);
         case 'views':
           return b.views.compareTo(a.views);
+        case 'completions':
+          return b.completions.compareTo(a.completions);
         case 'conversions':
         default:
-          return (b.subscriptionConversions + b.bookingConversions)
+          final convDiff = (b.subscriptionConversions + b.bookingConversions)
               .compareTo(a.subscriptionConversions + a.bookingConversions);
+          if (convDiff != 0) return convDiff;
+          return b.views.compareTo(a.views);
       }
     });
+
+    final avgRating = state.averageRatingScore;
+    final freshness = _formatFreshness(state.generatedAt);
 
     return Container(
       padding: const EdgeInsets.all(24),
@@ -68,7 +98,7 @@ class _ContentConversionAnalyticsCardState
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'تحليلات المحتوى المرتبطة بالاشتراك والحجز وتقييم كل محتوى',
+                      'تحليلات المحتوى والتحويلات الحقيقية',
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.bold,
@@ -77,7 +107,7 @@ class _ContentConversionAnalyticsCardState
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'نسبة التحويل للاشتراكات والجلسات خلال ٧ أيام من التفاعل مع المحتوى + درجة تقييم كل مادة',
+                      'المشاهدات، الإكمال، وتحويلات الاشتراك والحجز خلال 7 أيام من التفاعل + التقييمات الحقيقية فقط',
                       style: TextStyle(
                         fontSize: 12,
                         color: isDark
@@ -88,12 +118,34 @@ class _ContentConversionAnalyticsCardState
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: 'تحديث تحليلات المحتوى',
-                onPressed: () => ref
-                    .read(contentConversionAnalyticsProvider.notifier)
-                    .refresh(),
-                icon: const Icon(Icons.refresh_rounded, size: 20),
+              if (freshness.isNotEmpty) ...[
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    state.cached ? '$freshness (محفوظة)' : freshness,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: isDark
+                          ? AppColors.adminTextSecondary
+                          : AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              OutlinedButton.icon(
+                onPressed: state.isLoading
+                    ? null
+                    : () => ref
+                        .read(contentConversionAnalyticsProvider.notifier)
+                        .refresh(forceRefresh: true),
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: const Text('تحديث الآن'),
               ),
             ],
           ),
@@ -112,31 +164,83 @@ class _ContentConversionAnalyticsCardState
                 isDark: isDark,
               ),
               _MiniKpi(
-                label: 'تحويلات الاشتراك',
+                label: 'المشاهدات',
+                value: '${state.totalViews}',
+                icon: Icons.visibility_outlined,
+                color: AppColors.statusInfo,
+                isDark: isDark,
+              ),
+              _MiniKpi(
+                label: 'الإكمال',
+                value: '${state.totalCompletions}',
+                icon: Icons.check_circle_outline_rounded,
+                color: Colors.teal,
+                isDark: isDark,
+              ),
+              _MiniKpi(
+                label: 'تحويلات الاشتراك (7 أيام)',
                 value: '${state.totalSubscriptions}',
                 icon: Icons.workspace_premium_rounded,
                 color: Colors.amber.shade700,
                 isDark: isDark,
               ),
               _MiniKpi(
-                label: 'تحويلات الحجز',
+                label: 'تحويلات الحجز (7 أيام)',
                 value: '${state.totalBookings}',
                 icon: Icons.calendar_month_rounded,
                 color: AppColors.statusSuccess,
                 isDark: isDark,
               ),
               _MiniKpi(
-                label: 'متوسط تقييم المحتوى',
-                value: state.averageRatingScore > 0
-                    ? '${state.averageRatingScore.toStringAsFixed(1)} / 5'
-                    : '—',
+                label: 'متوسط التقييم الحقيقي',
+                value: avgRating != null
+                    ? '${avgRating.toStringAsFixed(1)} (${state.ratedCount})'
+                    : 'غير متاح بعد',
                 icon: Icons.star_rounded,
-                color: Colors.orange,
+                color: avgRating != null ? Colors.orange : AppColors.textMuted,
                 isDark: isDark,
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
+
+          // Non-alarming partial-telemetry info banner when global views == 0
+          if (!state.isLoading &&
+              state.error == null &&
+              state.metrics.isNotEmpty &&
+              !state.hasLiveTelemetry) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.statusInfo.withValues(alpha: isDark ? 0.14 : 0.08),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: AppColors.statusInfo.withValues(alpha: 0.25),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.info_outline_rounded,
+                    size: 18,
+                    color: AppColors.statusInfo,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'تتبع المشاهدات والإكمال الحقيقي يبدأ مع إصدار التطبيق v1.2.2+، وتظهر التقييمات والمشاهدات الفعلية فور وصولها فقط.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: isDark ? Colors.white : AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
 
           // Filter & sort chips
           Wrap(
@@ -147,23 +251,32 @@ class _ContentConversionAnalyticsCardState
               _FilterChip(
                 label: 'الكل',
                 selected: _typeFilter == 'all',
+                isDark: isDark,
                 onTap: () => setState(() => _typeFilter = 'all'),
               ),
               _FilterChip(
                 label: 'المقالات',
                 selected: _typeFilter == 'article',
+                isDark: isDark,
                 onTap: () => setState(() => _typeFilter = 'article'),
               ),
               _FilterChip(
                 label: 'التمارين',
                 selected: _typeFilter == 'exercise',
+                isDark: isDark,
                 onTap: () => setState(() => _typeFilter = 'exercise'),
+              ),
+              _FilterChip(
+                label: 'الفيديو',
+                selected: _typeFilter == 'video',
+                isDark: isDark,
+                onTap: () => setState(() => _typeFilter = 'video'),
               ),
               const SizedBox(width: 12),
               DropdownButton<String>(
                 value: _sortBy,
                 underline: const SizedBox.shrink(),
-                style: TextStyle(
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   fontSize: 13,
                   color: isDark ? Colors.white : AppColors.textPrimary,
                 ),
@@ -173,12 +286,16 @@ class _ContentConversionAnalyticsCardState
                     child: Text('ترتيب: الأعلى تحويلاً'),
                   ),
                   DropdownMenuItem(
-                    value: 'rating',
-                    child: Text('ترتيب: الأعلى تقييماً'),
-                  ),
-                  DropdownMenuItem(
                     value: 'views',
                     child: Text('ترتيب: الأكثر مشاهدة'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'completions',
+                    child: Text('ترتيب: الأكثر إكمالاً'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'rating',
+                    child: Text('ترتيب: الأعلى تقييماً'),
                   ),
                 ],
                 onChanged: (v) {
@@ -190,29 +307,101 @@ class _ContentConversionAnalyticsCardState
           const SizedBox(height: 16),
 
           if (state.isLoading && state.metrics.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(24),
+            Padding(
+              padding: const EdgeInsets.all(28),
               child: Center(
-                child: CircularProgressIndicator(color: AppColors.primary),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const CircularProgressIndicator(color: AppColors.primary),
+                    const SizedBox(height: 12),
+                    Text(
+                      'جارٍ تحميل تحليلات المحتوى...',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: isDark
+                            ? AppColors.adminTextSecondary
+                            : AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             )
           else if (state.error != null && state.metrics.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: AppColors.statusDanger.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: AppColors.statusDanger.withValues(alpha: 0.25),
+                ),
+              ),
+              child: Column(
+                children: [
+                  const Icon(
+                    Icons.error_outline_rounded,
+                    color: AppColors.statusDanger,
+                    size: 32,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'تعذر تحميل تحليلات المحتوى — تحقق من الاتصال أو أعد المحاولة',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.white : AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: () => ref
+                        .read(contentConversionAnalyticsProvider.notifier)
+                        .refresh(forceRefresh: true),
+                    icon: const Icon(Icons.refresh_rounded, size: 16),
+                    label: const Text('إعادة المحاولة'),
+                  ),
+                ],
+              ),
+            )
+          else if (state.metrics.isEmpty)
             Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                'تعذر تحميل تحليلات المحتوى: ${state.error}',
-                style: const TextStyle(color: AppColors.statusDanger),
+              padding: const EdgeInsets.all(24),
+              child: Center(
+                child: Text(
+                  'لا يوجد محتوى مسجّل حالياً.',
+                  style: TextStyle(
+                    color: isDark
+                        ? AppColors.adminTextSecondary
+                        : AppColors.textSecondary,
+                  ),
+                ),
               ),
             )
           else if (filtered.isEmpty)
             Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                'لا يوجد محتوى مطابق للفلتر الحالي.',
-                style: TextStyle(
-                  color: isDark
-                      ? AppColors.adminTextSecondary
-                      : AppColors.textSecondary,
+              padding: const EdgeInsets.all(20),
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'لا توجد نتائج مطابقة للفلتر الحالي.',
+                      style: TextStyle(
+                        color: isDark
+                            ? AppColors.adminTextSecondary
+                            : AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: () => setState(() => _typeFilter = 'all'),
+                      icon: const Icon(Icons.filter_alt_off_rounded, size: 16),
+                      label: const Text('إعادة ضبط الفلتر'),
+                    ),
+                  ],
                 ),
               ),
             )
@@ -220,7 +409,7 @@ class _ContentConversionAnalyticsCardState
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: DataTable(
-                columnSpacing: 20,
+                columnSpacing: 18,
                 headingRowColor: WidgetStateProperty.all(
                   AppColors.primary.withValues(alpha: 0.08),
                 ),
@@ -228,9 +417,10 @@ class _ContentConversionAnalyticsCardState
                   DataColumn(label: Text('المحتوى')),
                   DataColumn(label: Text('النوع')),
                   DataColumn(label: Text('المشاهدات')),
-                  DataColumn(label: Text('تحويل اشتراك')),
-                  DataColumn(label: Text('تحويل حجز')),
-                  DataColumn(label: Text('درجة التقييم')),
+                  DataColumn(label: Text('الإكمال')),
+                  DataColumn(label: Text('تحويل اشتراك (7 أيام)')),
+                  DataColumn(label: Text('تحويل حجز (7 أيام)')),
+                  DataColumn(label: Text('التقييم')),
                   DataColumn(label: Text('تعديل التقييم')),
                 ],
                 rows: filtered.take(25).map((m) {
@@ -238,7 +428,7 @@ class _ContentConversionAnalyticsCardState
                     cells: [
                       DataCell(
                         SizedBox(
-                          width: 220,
+                          width: 210,
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -264,67 +454,98 @@ class _ContentConversionAnalyticsCardState
                           ),
                         ),
                       ),
+                      DataCell(Text(_typeLabel(m.type))),
                       DataCell(
-                        Text(m.type == 'exercise' ? 'تمرين' : 'مقال'),
+                        Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text('${m.views}'),
+                        ),
                       ),
-                      DataCell(Text('${m.views}')),
                       DataCell(
-                        Text(
-                          '${m.subscriptionConversions} (${m.subscriptionConversionRate.toStringAsFixed(1)}%)',
-                          style: TextStyle(
-                            color: m.subscriptionConversions > 0
-                                ? Colors.amber.shade700
-                                : null,
-                            fontWeight: m.subscriptionConversions > 0
-                                ? FontWeight.bold
-                                : FontWeight.normal,
+                        Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text(
+                            '${m.completions} (${m.completionRate.toStringAsFixed(1)}%)',
                           ),
                         ),
                       ),
                       DataCell(
-                        Text(
-                          '${m.bookingConversions} (${m.bookingConversionRate.toStringAsFixed(1)}%)',
-                          style: TextStyle(
-                            color: m.bookingConversions > 0
-                                ? AppColors.statusSuccess
-                                : null,
-                            fontWeight: m.bookingConversions > 0
-                                ? FontWeight.bold
-                                : FontWeight.normal,
+                        Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text(
+                            '${m.subscriptionConversions} (${m.subscriptionConversionRate.toStringAsFixed(1)}%)',
+                            style: TextStyle(
+                              color: m.subscriptionConversions > 0
+                                  ? Colors.amber.shade700
+                                  : null,
+                              fontWeight: m.subscriptionConversions > 0
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
+                            ),
                           ),
                         ),
                       ),
                       DataCell(
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.star_rounded,
-                              size: 16,
-                              color: Colors.amber,
+                        Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text(
+                            '${m.bookingConversions} (${m.bookingConversionRate.toStringAsFixed(1)}%)',
+                            style: TextStyle(
+                              color: m.bookingConversions > 0
+                                  ? AppColors.statusSuccess
+                                  : null,
+                              fontWeight: m.bookingConversions > 0
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
                             ),
-                            const SizedBox(width: 4),
-                            Text(
-                              m.ratingScore > 0
-                                  ? m.ratingScore.toStringAsFixed(1)
-                                  : '—',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            if (!m.isRatingExplicit && m.ratingScore > 0) ...[
-                              const SizedBox(width: 4),
-                              Text(
-                                '(تقديري)',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: isDark
-                                      ? AppColors.adminTextSecondary
-                                      : AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                      DataCell(
+                        m.ratingScore != null && m.ratingCount > 0
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.star_rounded,
+                                    size: 16,
+                                    color: Colors.amber,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Directionality(
+                                    textDirection: TextDirection.ltr,
+                                    child: Text(
+                                      '${m.ratingScore!.toStringAsFixed(1)} (${m.ratingCount})',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: (isDark
+                                          ? Colors.white
+                                          : AppColors.textMuted)
+                                      .withValues(alpha: 0.10),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  'غير متاح بعد',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: isDark
+                                        ? AppColors.adminTextSecondary
+                                        : AppColors.textSecondary,
+                                  ),
                                 ),
                               ),
-                            ],
-                          ],
-                        ),
                       ),
                       DataCell(
                         IconButton(
@@ -351,7 +572,7 @@ class _ContentConversionAnalyticsCardState
     BuildContext context,
     ContentConversionMetric metric,
   ) async {
-    double selected = metric.ratingScore > 0 ? metric.ratingScore : 4.0;
+    double selected = metric.ratingScore ?? 4.0;
     final confirmed = await showDialog<double>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -371,11 +592,14 @@ class _ContentConversionAnalyticsCardState
                 children: [
                   const Icon(Icons.star_rounded, color: Colors.amber, size: 28),
                   const SizedBox(width: 8),
-                  Text(
-                    '${selected.toStringAsFixed(1)} / 5.0',
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      '${selected.toStringAsFixed(1)} / 5.0',
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ],
@@ -464,7 +688,7 @@ class _MiniKpi extends StatelessWidget {
               Text(
                 value,
                 style: TextStyle(
-                  fontSize: 16,
+                  fontSize: 15,
                   fontWeight: FontWeight.bold,
                   color: isDark ? Colors.white : AppColors.textPrimary,
                 ),
@@ -480,21 +704,38 @@ class _MiniKpi extends StatelessWidget {
 class _FilterChip extends StatelessWidget {
   final String label;
   final bool selected;
+  final bool isDark;
   final VoidCallback onTap;
 
   const _FilterChip({
     required this.label,
     required this.selected,
+    required this.isDark,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final activeFg = isDark ? Colors.white : AppColors.primary;
+    final inactiveFg =
+        isDark ? AppColors.adminTextSecondary : AppColors.textSecondary;
     return ChoiceChip(
       label: Text(label),
       selected: selected,
       onSelected: (_) => onTap(),
-      selectedColor: AppColors.primary.withValues(alpha: 0.18),
+      selectedColor: AppColors.primary.withValues(alpha: isDark ? 0.28 : 0.14),
+      backgroundColor: Colors.transparent,
+      checkmarkColor: activeFg,
+      labelStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
+        fontSize: 13,
+        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+        color: selected ? activeFg : inactiveFg,
+      ),
+      side: BorderSide(
+        color: selected
+            ? AppColors.primary.withValues(alpha: 0.6)
+            : (isDark ? AppColors.adminBorder : AppColors.borderLight),
+      ),
     );
   }
 }

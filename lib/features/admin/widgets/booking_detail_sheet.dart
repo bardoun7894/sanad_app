@@ -8,6 +8,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../../core/l10n/language_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../booking/providers/booking_unlock_provider.dart';
@@ -34,19 +35,22 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
   bool _isConfirming = false;
 
   Future<void> _handleConfirmBankTransfer() async {
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Confirm Bank Transfer Received'),
-        content: const Text(
-          'Have you verified that the bank transfer arrived for this booking? '
-          'Confirming will mark the booking as paid and notify the therapist '
-          'to accept or reject the request.',
+        title: Text(
+          isAr ? 'تأكيد استلام التحويل البنكي' : 'Confirm Bank Transfer Received',
+        ),
+        content: Text(
+          isAr
+              ? 'هل تحققت من وصول التحويل البنكي لهذا الحجز؟ سيؤدي التأكيد إلى تحديث حالة الحجز إلى مدفوع وإشعار الأخصائي لقبول أو رفض الطلب.'
+              : 'Have you verified that the bank transfer arrived for this booking? Confirming will mark the booking as paid and notify the therapist to accept or reject the request.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+            child: Text(isAr ? 'إلغاء' : 'Cancel'),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
@@ -54,7 +58,7 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
               backgroundColor: AppColors.statusSuccess,
               foregroundColor: Colors.white,
             ),
-            child: const Text('Confirm Payment'),
+            child: Text(isAr ? 'تأكيد الدفع' : 'Confirm Payment'),
           ),
         ],
       ),
@@ -74,8 +78,12 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
           );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Payment confirmed. Therapist has been notified.'),
+          SnackBar(
+            content: Text(
+              isAr
+                  ? 'تم تأكيد الدفع وإشعار الأخصائي بنجاح.'
+                  : 'Payment confirmed. Therapist has been notified.',
+            ),
             backgroundColor: AppColors.statusSuccess,
             behavior: SnackBarBehavior.floating,
           ),
@@ -86,7 +94,9 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to confirm payment: $e'),
+            content: Text(
+              isAr ? 'تعذر تأكيد الدفع: $e' : 'Failed to confirm payment: $e',
+            ),
             backgroundColor: AppColors.error,
             behavior: SnackBarBehavior.floating,
           ),
@@ -98,18 +108,20 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
   }
 
   Future<void> _handleUnlockBankTransfer() async {
-    // Use English strings for admin screen (admin panel is EN-only)
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Unlock Bank Transfer'),
-        content: const Text(
-          'Unlock bank transfer for this booking? The user will be able to pay via bank transfer once unlocked.',
+        title: Text(isAr ? 'تفعيل التحويل البنكي' : 'Unlock Bank Transfer'),
+        content: Text(
+          isAr
+              ? 'هل تريد تفعيل خيار التحويل البنكي لهذا الحجز؟ سيتمكن المستخدم من الدفع عبر التحويل البنكي فور التفعيل.'
+              : 'Unlock bank transfer for this booking? The user will be able to pay via bank transfer once unlocked.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+            child: Text(isAr ? 'إلغاء' : 'Cancel'),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
@@ -117,7 +129,7 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
               backgroundColor: AppColors.primary,
               foregroundColor: Colors.white,
             ),
-            child: const Text('Unlock'),
+            child: Text(isAr ? 'تفعيل' : 'Unlock'),
           ),
         ],
       ),
@@ -132,8 +144,12 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
           .unlockBankTransfer(widget.booking.id);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Bank transfer unlocked for this booking.'),
+          SnackBar(
+            content: Text(
+              isAr
+                  ? 'تم تفعيل التحويل البنكي لهذا الحجز.'
+                  : 'Bank transfer unlocked for this booking.',
+            ),
             backgroundColor: AppColors.statusSuccess,
             behavior: SnackBarBehavior.floating,
           ),
@@ -143,7 +159,9 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to unlock: $e'),
+            content: Text(
+              isAr ? 'تعذر التفعيل: $e' : 'Failed to unlock: $e',
+            ),
             backgroundColor: AppColors.error,
             behavior: SnackBarBehavior.floating,
           ),
@@ -157,8 +175,11 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
   @override
   Widget build(BuildContext context) {
     final isDark = widget.isDark;
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
     final booking = widget.booking;
-    final dateFormat = DateFormat('EEEE, MMMM dd, yyyy');
+    final dateFormat = DateFormat(
+      isAr ? 'yyyy/MM/dd' : 'EEEE, MMMM dd, yyyy',
+    );
     final timeFormat = DateFormat('HH:mm');
 
     // Stream the unlock flag so the button updates live
@@ -211,7 +232,7 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
                         ),
                       ),
                       Text(
-                        '${booking.sessionType.name.toUpperCase()} Session',
+                        _formatSessionType(booking.sessionType, isAr: isAr),
                         style: TextStyle(
                           fontSize: 14,
                           color: isDark
@@ -237,39 +258,40 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
               children: [
                 _DetailRow(
                   icon: Icons.calendar_today_rounded,
-                  label: 'Date',
+                  label: isAr ? 'التاريخ' : 'Date',
                   value: dateFormat.format(booking.scheduledTime),
                   isDark: isDark,
                 ),
                 const SizedBox(height: 16),
                 _DetailRow(
                   icon: Icons.access_time_rounded,
-                  label: 'Time',
+                  label: isAr ? 'الوقت' : 'Time',
                   value: timeFormat.format(booking.scheduledTime),
                   isDark: isDark,
                 ),
                 const SizedBox(height: 16),
                 _DetailRow(
                   icon: Icons.attach_money_rounded,
-                  label: 'Amount',
+                  label: isAr ? 'المبلغ' : 'Amount',
                   value: '${booking.amount} ${booking.currency}',
                   isDark: isDark,
                 ),
                 const SizedBox(height: 16),
                 _DetailRow(
                   icon: Icons.info_outline_rounded,
-                  label: 'Status',
-                  value: booking.status.name.toUpperCase(),
+                  label: isAr ? 'الحالة' : 'Status',
+                  value: _formatBookingStatus(booking.status, isAr: isAr),
                   valueColor: _getStatusColor(booking.status),
                   isDark: isDark,
                 ),
                 const SizedBox(height: 16),
                 _DetailRow(
                   icon: Icons.payment_rounded,
-                  label: 'Payment Method',
+                  label: isAr ? 'طريقة الدفع' : 'Payment Method',
                   value: _formatPaymentMethod(
                     booking.paymentMethod,
                     booking.paymentStatus,
+                    isAr: isAr,
                   ),
                   isDark: isDark,
                 ),
@@ -277,7 +299,7 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
                   const SizedBox(height: 16),
                   _DetailRow(
                     icon: Icons.notes,
-                    label: 'Notes',
+                    label: isAr ? 'الملاحظات' : 'Notes',
                     value: booking.notes!,
                     isDark: isDark,
                   ),
@@ -286,7 +308,7 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
                   const SizedBox(height: 16),
                   _DetailRow(
                     icon: Icons.cancel_outlined,
-                    label: 'Cancellation Reason',
+                    label: isAr ? 'سبب الإلغاء' : 'Cancellation Reason',
                     value: booking.cancellationReason!,
                     valueColor: AppColors.statusDanger,
                     isDark: isDark,
@@ -294,28 +316,26 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
                 ],
 
                 // ── Confirm bank-transfer payment ──────────────────────────
-                // Only relevant while the booking is awaiting payment. After
-                // confirming, status flips to `pending` and the therapist is
-                // notified to accept/reject.
                 if (booking.status == BookingStatus.awaitingPayment) ...[
                   const SizedBox(height: 20),
                   const Divider(),
                   const SizedBox(height: 12),
                   Text(
-                    'Bank-transfer payment',
+                    isAr ? 'تأكيد التحويل البنكي' : 'Bank-transfer payment',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: isDark
                           ? AppColors.adminTextSecondary
                           : AppColors.textSecondary,
-                      letterSpacing: 0.4,
+                      letterSpacing: isAr ? 0 : 0.4,
                     ),
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Use after you have verified that the money has arrived '
-                    'in the bank account.',
+                    isAr
+                        ? 'استخدم هذا الزر بعد التحقق من وصول المبلغ إلى الحساب البنكي.'
+                        : 'Use after you have verified that the money has arrived in the bank account.',
                     style: TextStyle(
                       fontSize: 12,
                       color: isDark
@@ -342,8 +362,10 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
                           : const Icon(Icons.verified_rounded, size: 18),
                       label: Text(
                         _isConfirming
-                            ? 'Confirming…'
-                            : 'Confirm bank transfer received',
+                            ? (isAr ? 'جارٍ التأكيد...' : 'Confirming…')
+                            : (isAr
+                                  ? 'تأكيد استلام التحويل البنكي'
+                                  : 'Confirm bank transfer received'),
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.statusSuccess,
@@ -359,24 +381,22 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
                 const Divider(),
                 const SizedBox(height: 12),
 
-                // This control is a FALLBACK that lets the admin make the
-                // bank-transfer payment option visible to the user on the
-                // payment screen. It is NOT a payment method indicator —
-                // see the "Payment Method" row above for the actual gateway.
                 Text(
-                  'Bank-transfer fallback',
+                  isAr ? 'بديل التحويل البنكي' : 'Bank-transfer fallback',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: isDark
                         ? AppColors.adminTextSecondary
                         : AppColors.textSecondary,
-                    letterSpacing: 0.4,
+                    letterSpacing: isAr ? 0 : 0.4,
                   ),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Use only if the user cannot complete card or wallet payment.',
+                  isAr
+                      ? 'يُستخدم فقط في حال تعذّر إتمام الدفع بالبطاقة أو المحفظة الرقمية.'
+                      : 'Use only if the user cannot complete card or wallet payment.',
                   style: TextStyle(
                     fontSize: 12,
                     color: isDark
@@ -386,27 +406,29 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
                 ),
                 const SizedBox(height: 10),
                 if (isUnlocked)
-                  // Already unlocked — show read-only badge
                   Row(
                     children: [
-                      Icon(
+                      const Icon(
                         Icons.lock_open_rounded,
                         size: 18,
                         color: AppColors.statusSuccess,
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        'Bank transfer enabled for this booking',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.statusSuccess,
+                      Expanded(
+                        child: Text(
+                          isAr
+                              ? 'التحويل البنكي مفعّل لهذا الحجز'
+                              : 'Bank transfer enabled for this booking',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.statusSuccess,
+                          ),
                         ),
                       ),
                     ],
                   )
                 else
-                  // Locked — show action button
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
@@ -422,12 +444,14 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
                           : const Icon(Icons.lock_open_rounded, size: 18),
                       label: Text(
                         _isUnlocking
-                            ? 'Enabling…'
-                            : 'Enable bank-transfer fallback',
+                            ? (isAr ? 'جارٍ التفعيل...' : 'Enabling…')
+                            : (isAr
+                                  ? 'تفعيل خيار التحويل البنكي'
+                                  : 'Enable bank-transfer fallback'),
                       ),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.primary,
-                        side: BorderSide(color: AppColors.primary),
+                        side: const BorderSide(color: AppColors.primary),
                         padding: const EdgeInsets.symmetric(vertical: 12),
                       ),
                     ),
@@ -443,10 +467,47 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
 
 // ── Private helpers ──────────────────────────────────────────────────────────
 
-String _formatPaymentMethod(String? method, String? paymentStatus) {
+String _formatSessionType(SessionType type, {required bool isAr}) {
+  switch (type) {
+    case SessionType.chat:
+      return isAr ? 'جلسة محادثة' : 'CHAT Session';
+    case SessionType.audio:
+      return isAr ? 'جلسة صوتية' : 'AUDIO Session';
+    case SessionType.inPerson:
+      return isAr ? 'جلسة حضورية' : 'IN-PERSON Session';
+  }
+}
+
+String _formatBookingStatus(BookingStatus status, {required bool isAr}) {
+  if (!isAr) return status.name.toUpperCase();
+  switch (status) {
+    case BookingStatus.awaitingPayment:
+      return 'بانتظار الدفع';
+    case BookingStatus.pending:
+      return 'قيد الانتظار';
+    case BookingStatus.confirmed:
+      return 'مؤكد';
+    case BookingStatus.completed:
+      return 'مكتمل';
+    case BookingStatus.cancelled:
+      return 'ملغى';
+    case BookingStatus.rejected:
+      return 'مرفوض';
+    case BookingStatus.noShow:
+      return 'لم يحضر';
+  }
+}
+
+String _formatPaymentMethod(
+  String? method,
+  String? paymentStatus, {
+  required bool isAr,
+}) {
   if (method == null || method.isEmpty) {
-    if (paymentStatus == 'paid') return 'Unknown (paid)';
-    return 'Not paid yet';
+    if (paymentStatus == 'paid') {
+      return isAr ? 'غير محدد (مدفوع)' : 'Unknown (paid)';
+    }
+    return isAr ? 'لم يتم الدفع بعد' : 'Not paid yet';
   }
   switch (method) {
     case 'google_pay':
@@ -456,9 +517,9 @@ String _formatPaymentMethod(String? method, String? paymentStatus) {
     case 'paypal':
       return 'PayPal';
     case 'bank_transfer':
-      return 'Bank Transfer';
+      return isAr ? 'تحويل بنكي' : 'Bank Transfer';
     case 'freemius_card':
-      return 'Card (Visa/Mastercard)';
+      return isAr ? 'بطاقة (Visa/Mastercard)' : 'Card (Visa/Mastercard)';
     default:
       return method;
   }

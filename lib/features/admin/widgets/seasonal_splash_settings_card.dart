@@ -8,6 +8,9 @@ import 'package:intl/intl.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../../core/providers/system_settings_provider.dart';
 import '../../../core/theme/app_colors.dart';
+import '../models/activity_log.dart';
+import '../providers/activity_log_provider.dart';
+import 'immediate_impact_confirm_dialog.dart';
 import 'seasonal_splash_preview_dialog.dart';
 
 /// Admin settings card to configure the remote Seasonal Pre-Splash Screen
@@ -370,8 +373,37 @@ class _SeasonalSplashSettingsCardState
                       value: _enabled,
                       activeThumbColor: AppColors.primary,
                       onChanged: (v) async {
+                        final confirmed = await confirmImmediateImpactToggle(
+                          context,
+                          titleAr: v
+                              ? 'تأكيد تفعيل شاشة الترحيب الموسمية'
+                              : 'تأكيد إيقاف شاشة الترحيب الموسمية',
+                          titleEn: v
+                              ? 'Confirm Enabling Seasonal Splash'
+                              : 'Confirm Disabling Seasonal Splash',
+                          impactAr: v
+                              ? 'ستظهر شاشة الترحيب الموسمية فور فتح التطبيق لجميع المستخدمين.'
+                              : 'سيتم إيقاف شاشة الترحيب الموسمية فوراً عند فتح التطبيق.',
+                          impactEn: v
+                              ? 'The seasonal splash screen will show on app launch for all users.'
+                              : 'The seasonal splash screen will be disabled immediately.',
+                          enabling: v,
+                          isAr: isAr,
+                        );
+                        if (!confirmed || !mounted) return;
                         setState(() => _enabled = v);
                         await _saveAll(showToast: true);
+                        await ref.read(activityLogServiceProvider).logAdminAction(
+                          type: ActivityType.settingsChanged,
+                          targetId: 'seasonal_splash_enabled',
+                          descriptionAr: v
+                              ? 'فعّل شاشة الترحيب الموسمية'
+                              : 'أوقف شاشة الترحيب الموسمية',
+                          descriptionEn: v
+                              ? 'Enabled seasonal pre-splash screen'
+                              : 'Disabled seasonal pre-splash screen',
+                          metadata: {'key': 'seasonal_splash_enabled', 'value': v},
+                        );
                       },
                     ),
                     const Divider(height: 24),

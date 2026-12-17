@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/l10n/app_strings.dart';
+import '../../../core/l10n/language_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/responsive.dart';
@@ -294,6 +295,16 @@ class _ModerationDashboardState extends ConsumerState<ModerationDashboard>
 
   Widget _buildSearchAndFilters(bool isDark, ModerationFilter filter) {
     final isMobile = AdminResponsive.isMobile(context);
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
+    final categoryItems = {
+      'all': isAr ? 'جميع التصنيفات' : 'All Categories',
+      'general': isAr ? 'عام' : 'General',
+      'anxiety': isAr ? 'القلق' : 'Anxiety',
+      'depression': isAr ? 'الاكتئاب' : 'Depression',
+      'relationships': isAr ? 'العلاقات' : 'Relationships',
+      'selfCare': isAr ? 'العناية بالذات' : 'Self Care',
+      'motivation': isAr ? 'التحفيز' : 'Motivation',
+    };
 
     if (isMobile) {
       return Padding(
@@ -322,7 +333,9 @@ class _ModerationDashboardState extends ConsumerState<ModerationDashboard>
                   fontSize: 14,
                 ),
                 decoration: InputDecoration(
-                  hintText: 'Search posts by content or author...',
+                  hintText: isAr
+                      ? 'ابحث في المنشورات بالمحتوى أو الكاتب...'
+                      : 'Search posts by content or author...',
                   hintStyle: TextStyle(
                     color: isDark
                         ? AppColors.adminTextSecondary
@@ -347,15 +360,7 @@ class _ModerationDashboardState extends ConsumerState<ModerationDashboard>
                 Expanded(
                   child: _FilterDropdown(
                     value: filter.category,
-                    items: const {
-                      'all': 'All Categories',
-                      'general': 'General',
-                      'anxiety': 'Anxiety',
-                      'depression': 'Depression',
-                      'relationships': 'Relationships',
-                      'selfCare': 'Self Care',
-                      'motivation': 'Motivation',
-                    },
+                    items: categoryItems,
                     onChanged: (value) {
                       ref.read(moderationFilterProvider.notifier).state = filter
                           .copyWith(category: value);
@@ -367,10 +372,10 @@ class _ModerationDashboardState extends ConsumerState<ModerationDashboard>
                 Expanded(
                   child: _FilterDropdown(
                     value: filter.sortBy,
-                    items: const {
-                      'newest': 'Newest',
-                      'oldest': 'Oldest',
-                      'mostReported': 'Most Reported',
+                    items: {
+                      'newest': isAr ? 'الأحدث' : 'Newest',
+                      'oldest': isAr ? 'الأقدم' : 'Oldest',
+                      'mostReported': isAr ? 'الأكثر إبلاغاً' : 'Most Reported',
                     },
                     onChanged: (value) {
                       ref.read(moderationFilterProvider.notifier).state = filter
@@ -415,7 +420,9 @@ class _ModerationDashboardState extends ConsumerState<ModerationDashboard>
                   fontSize: 14,
                 ),
                 decoration: InputDecoration(
-                  hintText: 'Search posts by content or author...',
+                  hintText: isAr
+                      ? 'ابحث في المنشورات بالمحتوى أو الكاتب...'
+                      : 'Search posts by content or author...',
                   hintStyle: TextStyle(
                     color: isDark
                         ? AppColors.adminTextSecondary
@@ -440,15 +447,7 @@ class _ModerationDashboardState extends ConsumerState<ModerationDashboard>
           // Category Dropdown
           _FilterDropdown(
             value: filter.category,
-            items: const {
-              'all': 'All Categories',
-              'general': 'General',
-              'anxiety': 'Anxiety',
-              'depression': 'Depression',
-              'relationships': 'Relationships',
-              'selfCare': 'Self Care',
-              'motivation': 'Motivation',
-            },
+            items: categoryItems,
             onChanged: (value) {
               ref.read(moderationFilterProvider.notifier).state = filter
                   .copyWith(category: value);
@@ -460,11 +459,11 @@ class _ModerationDashboardState extends ConsumerState<ModerationDashboard>
           // Sort Dropdown
           _FilterDropdown(
             value: filter.sortBy,
-            items: const {
-              'newest': 'Newest First',
-              'oldest': 'Oldest First',
-              'mostReports': 'Most Reports',
-              'mostReactions': 'Most Reactions',
+            items: {
+              'newest': isAr ? 'الأحدث أولاً' : 'Newest First',
+              'oldest': isAr ? 'الأقدم أولاً' : 'Oldest First',
+              'mostReports': isAr ? 'الأكثر بلاغات' : 'Most Reports',
+              'mostReactions': isAr ? 'الأكثر تفاعلاً' : 'Most Reactions',
             },
             onChanged: (value) {
               ref.read(moderationFilterProvider.notifier).state = filter

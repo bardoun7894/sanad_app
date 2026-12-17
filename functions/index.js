@@ -7,7 +7,9 @@ const functions = require('firebase-functions');
 const admin = require('firebase-admin');
 const { isMandatoryProfileComplete } = require('./lib/profileCompletion');
 const { needsDefaultRoute, DEFAULT_NOTIFICATION_ROUTE } = require('./lib/notificationRoute');
-const { loadUsageInsights } = require('./lib/usageInsights');
+const { loadUsageInsights, getCachedUsageInsights } = require('./lib/usageInsights');
+const { getCachedContentAnalytics } = require('./lib/contentAnalytics');
+const { analyzeAllUsersPage, isAdminCaller } = require('./lib/adminAiAnalytics');
 const { shouldDeliverPush } = require('./lib/hookedRetention');
 const {
   recordCampaignDeliveryMetric,
@@ -2025,136 +2027,22 @@ async function runWithConcurrency(items, limit, fn) {
  * Per-user errors are swallowed — returns null patterns and hasPatterns:false.
  */
 exports.analyzeAllUsers = functions
-  .runWith({ timeoutSeconds: 540, memory: '512MB' })
+  .runWith({ timeoutSeconds: 120, memory: '512MB' })
   .https.onCall(async (data, context) => {
-    // 1. Auth gate — admin claim required
     if (!context.auth) {
       throw new functions.https.HttpsError('unauthenticated', 'Must be authenticated');
     }
-    if (context.auth.token.admin !== true) {
+    const allowed = await isAdminCaller(db, context);
+    if (!allowed) {
       throw new functions.https.HttpsError('permission-denied', 'Admin access required');
     }
 
-    const { pageSize = 200, cursor = null } = data || {};
-
-    // 2. Build paginated query on users collection
-    let query = db.collection('users')
-      .orderBy('created_at', 'desc')
-      .limit(pageSize);
-
-    if (cursor) {
-      // cursor is a doc id — fetch snapshot to use as startAfter anchor
-      const cursorSnap = await db.collection('users').doc(cursor).get();
-      if (cursorSnap.exists) {
-        query = query.startAfter(cursorSnap);
-      }
-      // If cursor doc doesn't exist, silently ignore — start from beginning
-    }
-
-    const usersSnap = await query.get();
-    if (usersSnap.empty) {
-      return {
-        users: [],
-        nextCursor: null,
-        summary: {
-          total: 0,
-          byRisk: { low: 0, moderate: 0, high: 0, critical: 0 },
-          activeLoggers7d: 0,
-        },
-      };
-    }
-
-    const userDocs = usersSnap.docs;
-    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-
-    // 3. Per-user fetch: patterns + name/email + lastMoodAt + totalMoodEntries
-    //    Concurrency cap of 10 to avoid thundering-herd on Firestore.
-    const userResults = await runWithConcurrency(userDocs, 10, async (userDoc) => {
-      const userId = userDoc.id;
-      const userData = userDoc.data() || {};
-      const name = userData.name || userData.display_name || null;
-      const email = userData.email || null;
-
-      try {
-        // Fetch patterns, lastMoodAt, and totalMoodEntries in parallel
-        const moodRef = db.collection('users').doc(userId).collection('mood_entries');
-
-        const [patterns, lastMoodSnap, moodCountSnap] = await Promise.all([
-          getCachedPatterns(db, userId).catch(err => {
-            console.error(`analyzeAllUsers: getCachedPatterns failed for ${userId}:`, err.message);
-            return null;
-          }),
-          moodRef.orderBy('date', 'desc').limit(1).get(),
-          moodRef.count().get(),
-        ]);
-
-        const hasPatterns = patterns !== null;
-        const lastMoodDoc = lastMoodSnap.docs[0];
-        let lastMoodAt = null;
-        if (lastMoodDoc) {
-          const d = lastMoodDoc.data();
-          const rawDate = d.date;
-          if (rawDate && typeof rawDate.toDate === 'function') {
-            lastMoodAt = rawDate.toDate().toISOString();
-          } else if (rawDate) {
-            lastMoodAt = new Date(rawDate).toISOString();
-          }
-        }
-
-        const totalMoodEntries = moodCountSnap.data().count;
-
-        return {
-          userId,
-          name,
-          email,
-          dominantMood: hasPatterns ? (patterns.dominantMood || null) : null,
-          trend: hasPatterns ? (patterns.trend || 'stable') : null,
-          riskLevel: hasPatterns ? (patterns.riskLevel || 'low') : null,
-          lastMoodAt,
-          totalMoodEntries,
-          hasPatterns,
-        };
-      } catch (err) {
-        console.error(`analyzeAllUsers: failed for user ${userId}:`, err.message);
-        return {
-          userId,
-          name,
-          email,
-          dominantMood: null,
-          trend: null,
-          riskLevel: null,
-          lastMoodAt: null,
-          totalMoodEntries: 0,
-          hasPatterns: false,
-        };
-      }
+    const { pageSize = 50, cursor = null, forceRefresh = false } = data || {};
+    return analyzeAllUsersPage(db, {
+      pageSize,
+      cursor,
+      forceRefresh: forceRefresh === true,
     });
-
-    // 4. Build summary
-    const byRisk = { low: 0, moderate: 0, high: 0, critical: 0 };
-    let activeLoggers7d = 0;
-
-    for (const u of userResults) {
-      if (u.hasPatterns && u.riskLevel && byRisk.hasOwnProperty(u.riskLevel)) {
-        byRisk[u.riskLevel]++;
-      }
-      if (u.lastMoodAt && new Date(u.lastMoodAt) >= sevenDaysAgo) {
-        activeLoggers7d++;
-      }
-    }
-
-    // 5. nextCursor: last doc id if page was full, else null
-    const nextCursor = userDocs.length === pageSize ? userDocs[userDocs.length - 1].id : null;
-
-    return {
-      users: userResults,
-      nextCursor,
-      summary: {
-        total: userResults.length,
-        byRisk,
-        activeLoggers7d,
-      },
-    };
   });
 
 // ── 14. setUserBlocked ────────────────────────────────────────────────────────
@@ -3877,8 +3765,9 @@ exports.getAdminUsageInsights = functions
     const windowDays = Number.isInteger(requested) && requested >= 1 && requested <= 365 ? requested : 30;
     const requestedTopN = Number(data && data.topN);
     const topN = Number.isInteger(requestedTopN) && requestedTopN >= 1 && requestedTopN <= 50 ? requestedTopN : 10;
+    const forceRefresh = Boolean(data && data.forceRefresh === true);
     try {
-      return await loadUsageInsights(db, { windowDays, topN });
+      return await getCachedUsageInsights(db, { windowDays, topN, forceRefresh });
     } catch (error) {
       console.error('getAdminUsageInsights failed:', error);
       throw new functions.https.HttpsError('internal', 'Could not compute usage insights');
@@ -4004,5 +3893,43 @@ exports.adminListNotificationCampaigns =
   adminNotificationsHandlers.adminListNotificationCampaigns;
 exports.dispatchScheduledNotificationCampaigns =
   adminNotificationsHandlers.dispatchScheduledNotificationCampaigns;
+
+// ============================================================================
+// Spec 018 — Payment Gateway Health & Owner-Only Sensitive Credentials
+// ============================================================================
+const adminSecurityHandlers = require('./lib/adminSecurityHandlers');
+exports.getPaymentGatewayHealth = adminSecurityHandlers.getPaymentGatewayHealth;
+exports.getApiKeysMasked = adminSecurityHandlers.getApiKeysMasked;
+exports.revealApiKey = adminSecurityHandlers.revealApiKey;
+exports.updateApiKeys = adminSecurityHandlers.updateApiKeys;
+
+// ============================================================================
+// Spec 019 — Data-Driven Admin Daily Tasks Engine
+// ============================================================================
+const adminDailyTasksHandlers = require('./lib/adminDailyTasks');
+exports.generateAdminDailyTasks = adminDailyTasksHandlers.generateAdminDailyTasks;
+exports.refreshAdminDailyTasks = adminDailyTasksHandlers.refreshAdminDailyTasks;
+
+// ============================================================================
+// Spec 017 — Real Content Conversion Analytics (7-Day Attribution + 15m Cache)
+// ============================================================================
+exports.getContentConversionAnalytics = functions
+  .runWith({ timeoutSeconds: 60, memory: '512MB' })
+  .https.onCall(async (data, context) => {
+    if (!context.auth) {
+      throw new functions.https.HttpsError('unauthenticated', 'Sign in required');
+    }
+    const allowed = await isAdminCaller(db, context);
+    if (!allowed) {
+      throw new functions.https.HttpsError('permission-denied', 'Admin access required');
+    }
+    const forceRefresh = Boolean(data && data.forceRefresh === true);
+    try {
+      return await getCachedContentAnalytics(db, { forceRefresh });
+    } catch (error) {
+      console.error('getContentConversionAnalytics failed:', error);
+      throw new functions.https.HttpsError('internal', 'Could not compute content analytics');
+    }
+  });
 
 

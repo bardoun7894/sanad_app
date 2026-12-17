@@ -45,9 +45,21 @@ class AdminContentState {
 }
 
 class AdminContentNotifier extends StateNotifier<AdminContentState> {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final FirebaseFirestore? _firestoreOverride;
+  final bool _isSeeded;
 
-  AdminContentNotifier() : super(const AdminContentState());
+  FirebaseFirestore get _firestore =>
+      _firestoreOverride ?? FirebaseFirestore.instance;
+
+  AdminContentNotifier({FirebaseFirestore? firestore})
+      : _firestoreOverride = firestore,
+        _isSeeded = false,
+        super(const AdminContentState());
+
+  AdminContentNotifier.seeded(AdminContentState initialState)
+      : _firestoreOverride = null,
+        _isSeeded = true,
+        super(initialState);
 
   /// Bump the shared content-revision doc so user-app listeners refetch.
   /// Best-effort — never throws upward.
@@ -87,16 +99,31 @@ class AdminContentNotifier extends StateNotifier<AdminContentState> {
   // --- Quotes ---
 
   Future<void> loadQuotes() async {
+    if (_isSeeded) return;
     state = state.copyWith(isLoading: true, error: null);
     try {
+      // Do NOT use `.orderBy('publish_date')` — Firestore silently omits docs
+      // keyed by `scheduled_date` (created by Monthly Calendar import). Fetch
+      // bounded docs and sort descending in memory by resolved date.
       final snapshot = await _firestore
           .collection('daily_quotes')
-          .orderBy('publish_date', descending: true)
-          .get();
-      final quotes = snapshot.docs
-          .map((doc) => DailyQuote.fromFirestore(doc))
-          .toList();
-      state = state.copyWith(isLoading: false, quotes: quotes);
+          .limit(200)
+          .get()
+          .timeout(const Duration(seconds: 12));
+      final quotes = <DailyQuote>[];
+      for (final doc in snapshot.docs) {
+        try {
+          quotes.add(DailyQuote.fromFirestore(doc));
+        } catch (e) {
+          debugPrint('[AdminContent] skipped malformed quote ${doc.id}: $e');
+        }
+      }
+      quotes.sort((a, b) {
+        final da = a.publishDate ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final db = b.publishDate ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return db.compareTo(da);
+      });
+      state = state.copyWith(isLoading: false, quotes: quotes, error: null);
     } catch (e) {
       state = state.copyWith(isLoading: false, error: e.toString());
     }
@@ -147,6 +174,58 @@ class AdminContentNotifier extends StateNotifier<AdminContentState> {
     }
   }
 
+  Future<void> _commitChunkedIds(
+    List<String> ids,
+    void Function(WriteBatch batch, DocumentReference<Map<String, dynamic>> ref)
+        apply,
+    String collection,
+  ) async {
+    const chunkSize = 400;
+    for (var i = 0; i < ids.length; i += chunkSize) {
+      final chunk = ids.sublist(
+        i,
+        i + chunkSize > ids.length ? ids.length : i + chunkSize,
+      );
+      final batch = _firestore.batch();
+      for (final id in chunk) {
+        apply(batch, _firestore.collection(collection).doc(id));
+      }
+      await batch.commit();
+    }
+  }
+
+  Future<void> bulkSetQuotesActive(List<String> quoteIds, bool isActive) async {
+    if (quoteIds.isEmpty) return;
+    state = state.copyWith(isLoading: true, error: null);
+    try {
+      await _commitChunkedIds(
+        quoteIds,
+        (batch, ref) => batch.update(ref, {'is_active': isActive}),
+        'daily_quotes',
+      );
+      await _bumpContentRevision();
+      await loadQuotes();
+    } catch (e) {
+      state = state.copyWith(isLoading: false, error: e.toString());
+    }
+  }
+
+  Future<void> bulkDeleteQuotes(List<String> quoteIds) async {
+    if (quoteIds.isEmpty) return;
+    state = state.copyWith(isLoading: true, error: null);
+    try {
+      await _commitChunkedIds(
+        quoteIds,
+        (batch, ref) => batch.delete(ref),
+        'daily_quotes',
+      );
+      await _bumpContentRevision();
+      await loadQuotes();
+    } catch (e) {
+      state = state.copyWith(isLoading: false, error: e.toString());
+    }
+  }
+
   // --- Content (Articles/Recommendations) ---
 
   Future<void> loadContent() async {
@@ -172,7 +251,7 @@ class AdminContentNotifier extends StateNotifier<AdminContentState> {
       await _firestore.collection('content').add(content.toMap());
       await _bumpContentRevision();
       await _maybeBroadcast(
-        notify: notifyUsers,
+        notify: content.isPublished && notifyUsers,
         title: _newContentTitle(content),
         body: content.title,
         actionRoute: _routeForContent(content),
@@ -206,11 +285,65 @@ class AdminContentNotifier extends StateNotifier<AdminContentState> {
           .update(content.toMap());
       await _bumpContentRevision();
       await _maybeBroadcast(
-        notify: notifyUsers,
+        notify: content.isPublished && notifyUsers,
         title: _updateContentTitle(content),
         body: content.title,
         actionRoute: _routeForContent(content),
       );
+      await loadContent();
+    } catch (e) {
+      state = state.copyWith(isLoading: false, error: e.toString());
+    }
+  }
+
+  Future<void> bulkSetContentPublished(
+    List<String> contentIds,
+    bool isPublished,
+  ) async {
+    if (contentIds.isEmpty) return;
+    state = state.copyWith(isLoading: true, error: null);
+    try {
+      await _commitChunkedIds(
+        contentIds,
+        (batch, ref) => batch.update(ref, {'is_published': isPublished}),
+        'content',
+      );
+      await _bumpContentRevision();
+      await loadContent();
+    } catch (e) {
+      state = state.copyWith(isLoading: false, error: e.toString());
+    }
+  }
+
+  Future<void> bulkUpdateContentCategory(
+    List<String> contentIds,
+    String category,
+  ) async {
+    if (contentIds.isEmpty) return;
+    state = state.copyWith(isLoading: true, error: null);
+    try {
+      await _commitChunkedIds(
+        contentIds,
+        (batch, ref) => batch.update(ref, {'category': category}),
+        'content',
+      );
+      await _bumpContentRevision();
+      await loadContent();
+    } catch (e) {
+      state = state.copyWith(isLoading: false, error: e.toString());
+    }
+  }
+
+  Future<void> bulkDeleteContent(List<String> contentIds) async {
+    if (contentIds.isEmpty) return;
+    state = state.copyWith(isLoading: true, error: null);
+    try {
+      await _commitChunkedIds(
+        contentIds,
+        (batch, ref) => batch.delete(ref),
+        'content',
+      );
+      await _bumpContentRevision();
       await loadContent();
     } catch (e) {
       state = state.copyWith(isLoading: false, error: e.toString());
