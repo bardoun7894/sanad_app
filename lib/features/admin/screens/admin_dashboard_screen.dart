@@ -10,6 +10,7 @@ import '../providers/admin_gamification_provider.dart';
 import '../providers/admin_provider.dart';
 import '../providers/signup_failures_provider.dart';
 import '../widgets/dashboard/clinic_pulse_card.dart';
+import '../widgets/dashboard/coin_milestone_alerts_card.dart';
 import '../widgets/dashboard/crisis_alerts_panel.dart';
 import '../widgets/dashboard/daily_tasks_card.dart';
 import '../widgets/dashboard/dashboard_kpi_row.dart';
@@ -121,6 +122,10 @@ class AdminDashboardScreen extends ConsumerWidget {
 
           // 6. Clinic Pulse & Content Breakdown (fl_chart Donut + Metric Bars)
           const ClinicPulseCard(),
+          const SizedBox(height: 20),
+
+          // 6a. Unresolved Gold Coin Threshold Alerts (15 / 30 / 60)
+          const CoinMilestoneAlertsCard(),
           const SizedBox(height: 20),
 
           // 6b. Challenges, Gold Coins & Hooked Retention Health

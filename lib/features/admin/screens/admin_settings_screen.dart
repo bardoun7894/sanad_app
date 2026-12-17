@@ -610,6 +610,78 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                   iconColor: const Color(0xFF0055FF),
                   textColor: textColor,
                 ),
+                // Server-side Mobile FCM status banner (Admin SDK handles Android/iOS push;
+                // the optional VAPID key below is strictly for Web browser push).
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: GlassCard(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            color: Colors.green.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Icon(
+                            Icons.cloud_done_rounded,
+                            color: Colors.green,
+                            size: 18,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                ref.watch(languageProvider).language ==
+                                        AppLanguage.arabic
+                                    ? 'إشعارات الهاتف (FCM Mobile — Android / iOS)'
+                                    : 'Mobile Push (FCM — Android / iOS)',
+                                style: TextStyle(
+                                  color: textColor,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                ref.watch(languageProvider).language ==
+                                        AppLanguage.arabic
+                                    ? 'مهيأ تلقائياً عبر Firebase Admin SDK في Cloud Functions (لا يحتاج مفتاح VAPID؛ مفتاح VAPID أدناه خاص بمتصفح الويب فقط).'
+                                    : 'Configured automatically via Firebase Admin SDK in Cloud Functions (VAPID key below is optional for Web push only).',
+                                style: TextStyle(
+                                  color: textColor.withValues(alpha: 0.55),
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.green.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            s.apiKeyConfigured,
+                            style: TextStyle(
+                              color: Colors.green.shade400,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
                 _buildApiKeyField(
                   label: s.fcmVapidKey,
                   description: s.fcmVapidKeyDesc,

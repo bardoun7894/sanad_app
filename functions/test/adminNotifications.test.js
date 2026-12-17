@@ -28,6 +28,7 @@ const SAMPLE_USERS = [
   {
     uid: 'u-free-incomplete',
     role: 'user',
+    auth_provider: 'google',
     name: '',
     phone: '',
     email: 'No Email',
@@ -65,6 +66,22 @@ const SAMPLE_USERS = [
     role: 'user',
     name: 'Deleted',
     is_deleted: true,
+  },
+  {
+    uid: 'u-guest-anon',
+    role: 'user',
+    auth_provider: 'anonymous',
+    name: '',
+    phone: '',
+    email: '',
+  },
+  {
+    uid: 'u-demo-store',
+    role: 'user',
+    is_demo: true,
+    name: 'Demo Reviewer',
+    phone: '+1555000000',
+    email: 'demo@example.com',
   },
 ];
 
@@ -123,6 +140,8 @@ test('estimateAudienceCounts computes counts and push reachability for every seg
   assert.equal(estimate.segmentCounts.inactive_14d, 2);
   assert.equal(estimate.segmentCounts.therapists, 1);
   assert.equal(estimate.segmentCounts.push_enabled, 2);
+  assert.equal(estimate.notificationsOffCount, 1);
+  assert.equal(estimate.excludedDemoOrGuestCount, 2);
 });
 
 test('validateCampaignPayload validates immediate and scheduled campaigns & deep links', () => {

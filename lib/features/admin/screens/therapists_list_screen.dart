@@ -1006,7 +1006,8 @@ class _TherapistCard extends StatelessWidget {
                 children: [
                   _StatItem(
                     icon: Icons.payments_outlined,
-                    value: '${therapist.sessionPrice}',
+                    value:
+                        '${therapist.sessionPrice.toStringAsFixed(2)} ${therapist.currency.isNotEmpty ? therapist.currency : 'USD'}',
                     label: isAr ? 'الجلسة' : 'Session',
                     isDark: isDark,
                   ),

@@ -6,7 +6,9 @@ import '../providers/activity_log_provider.dart';
 import '../models/activity_log.dart';
 
 /// Page size for admin therapist list pagination (M6.1).
-const int kAdminTherapistsPageSize = 20;
+/// High enough so clinic directories (~27 therapists) always show exact total
+/// counts matching the Dashboard instead of truncating at 20.
+const int kAdminTherapistsPageSize = 100;
 
 // State class for AdminTherapistNotifier
 class AdminTherapistState {
@@ -94,29 +96,27 @@ class AdminTherapistNotifier extends StateNotifier<AdminTherapistState> {
     }
   }
 
-  /// Fetch first page of therapists with cursor-based pagination (M6.1).
+  /// Fetch therapists without `.orderBy('created_at')` so docs missing
+  /// `created_at` are never silently excluded, and sort newest-first locally.
   Future<void> _fetchTherapists() async {
     state = state.copyWith(
       isLoading: true,
       error: null,
-      hasMore: true,
+      hasMore: false,
       clearLastDocument: true,
     );
     try {
-      final snapshot = await _firestore
-          .collection('therapists')
-          .orderBy('created_at', descending: true)
-          .limit(kAdminTherapistsPageSize)
-          .get();
+      final snapshot = await _firestore.collection('therapists').get();
 
       final result = _parseTherapists(snapshot.docs);
-      final lastDoc = snapshot.docs.isNotEmpty ? snapshot.docs.last : null;
+      final sorted = List<TherapistProfile>.from(result.therapists)
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
       state = state.copyWith(
         isLoading: false,
-        therapists: result.therapists,
-        hasMore: snapshot.docs.length >= kAdminTherapistsPageSize,
-        lastDocument: lastDoc,
+        therapists: sorted,
+        hasMore: false,
+        lastDocument: snapshot.docs.isNotEmpty ? snapshot.docs.last : null,
       );
     } catch (e) {
       state = state.copyWith(isLoading: false, error: e.toString());

@@ -77,8 +77,8 @@ class DashboardKpiRow extends ConsumerWidget {
               value: _formatNumber(stats.activeUsers),
               trend: stats.usersTrend,
               footerLabel: isAr
-                  ? 'من إجمالي ${stats.totalUsers} مستخدم'
-                  : 'of ${stats.totalUsers} total users',
+                  ? 'من إجمالي ${stats.totalUsers} مستخدم مسجّل (آخر 30 يوماً · يستثني الضيوف والتجريبيين والمحذوفين)'
+                  : 'of ${stats.totalUsers} registered users (30d active · excl. guests/demo/deleted)',
               progress: activeRatio,
               compact: isCompact,
               onTap: () => context.go('/admin/users'),
@@ -97,8 +97,12 @@ class DashboardKpiRow extends ConsumerWidget {
                   : AppColors.statusSuccess,
               badgePositive: stats.criticalFlags == 0,
               footerText: stats.criticalFlags > 0
-                  ? (isAr ? 'يتطلب مراجعة فورية' : 'Requires triage')
-                  : (isAr ? 'لا توجد حالات حرجة' : 'Clinic is clear'),
+                  ? (isAr
+                      ? 'تقييمات عالية أو حرجة تتطلب مراجعة فورية'
+                      : 'High/critical assessments requiring triage')
+                  : (isAr
+                      ? 'تقييمات عالية/حرجة: لا توجد حالات'
+                      : 'High/critical assessments: clear'),
               isDark: isDark,
               compact: isCompact,
               highlightBorder: stats.criticalFlags > 0,
@@ -112,22 +116,22 @@ class DashboardKpiRow extends ConsumerWidget {
               accentColor: AppColors.statusInfo,
               badgePositive: stats.pendingSessions == 0,
               footerText: isAr
-                  ? '${stats.therapistsCount} معالج متاح'
-                  : '${stats.therapistsCount} active clinicians',
+                  ? 'حجوزات اليوم · ${stats.therapistsCount} ملف معالج (${stats.approvedTherapistsCount} معتمد)'
+                  : 'Today\'s bookings · ${stats.therapistsCount} therapist profiles (${stats.approvedTherapistsCount} approved)',
               isDark: isDark,
               compact: isCompact,
               onTap: () => context.go('/admin/bookings'),
             ),
             _BentoStatCard(
-              title: s.earnings,
+              title: '${s.earnings} (USD)',
               value: stats.formattedRevenue,
               badgeText: '${stats.premiumUsers} ${s.premium}',
               icon: Icons.account_balance_wallet_outlined,
               accentColor: AppColors.statusSuccess,
               badgePositive: true,
               footerText: isAr
-                  ? '${stats.newUsersThisMonth} مشترك جديد هذا الشهر'
-                  : '+${stats.newUsersThisMonth} new this month',
+                  ? 'المدفوعات المكتملة بعملة USD · +${stats.newUsersThisMonth} جديد هذا الشهر'
+                  : 'Completed payments in USD · +${stats.newUsersThisMonth} new this month',
               isDark: isDark,
               compact: isCompact,
               onTap: () => context.go('/admin/payments'),
@@ -300,11 +304,12 @@ class _HeroStatCard extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 footerLabel,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 10.5,
                   fontWeight: FontWeight.w500,
-                  color: Colors.white.withValues(alpha: 0.8),
+                  color: Colors.white.withValues(alpha: 0.84),
                 ),
               ),
             ],
@@ -448,9 +453,10 @@ class _BentoStatCard extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 footerText,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 10.5,
                   color: isDark
                       ? AppColors.adminTextSecondary
                       : AppColors.textMuted,

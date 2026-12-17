@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 
 import '../../../core/l10n/language_provider.dart';
 import '../models/signup_failure.dart';
+import '../providers/admin_users_provider.dart';
 import '../providers/signup_failures_provider.dart';
 
 /// Admin view: who is stuck during signup and why.
@@ -954,21 +955,30 @@ class _IncompleteProfilesTable extends StatelessWidget {
                   ),
                 ),
                 DataCell(
-                  f.hasNoResponseAlert
-                      ? _Pill(
-                          text: isAr
-                              ? 'تنبيه: ٤+ مرات دون استجابة'
-                              : 'Alert: 4+ no response',
-                          color: theme.colorScheme.error,
-                        )
-                      : Text(
-                          f.missingFields.isEmpty
-                              ? (isAr ? 'ناقص' : 'Incomplete')
-                              : (isAr
-                                  ? 'ناقص: ${f.missingFields.join('، ')}'
-                                  : 'Missing: ${f.missingFields.join(', ')}'),
-                          style: theme.textTheme.bodySmall,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        f.missingFields.isEmpty
+                            ? (isAr ? 'ناقص' : 'Incomplete')
+                            : (isAr
+                                ? 'ناقص: ${f.missingFields.map((k) => localizedMissingProfileField(k, true)).join('، ')}'
+                                : 'Missing: ${f.missingFields.map((k) => localizedMissingProfileField(k, false)).join(', ')}'),
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      if (f.hasNoResponseAlert)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: _Pill(
+                            text: isAr
+                                ? 'تنبيه: ٤+ مرات دون استجابة'
+                                : 'Alert: 4+ no response',
+                            color: theme.colorScheme.error,
+                          ),
                         ),
+                    ],
+                  ),
                 ),
                 DataCell(
                   TextButton.icon(

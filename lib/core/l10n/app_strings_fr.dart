@@ -1640,7 +1640,7 @@ class AppStringsFr {
       'Suivre la performance et les tendances';
   static const String adminSessionVolume = 'Volume des séances';
   static const String weeklySessions = 'Séances hebdomadaires';
-  static const String monthlyRevenue = 'Revenus mensuels (SAR)';
+  static const String monthlyRevenue = 'Revenus mensuels (USD)';
   static const String adminNoShowRate = 'Taux d\'absences';
   static const String missedSessionsPercentage =
       'Pourcentage de séances manquées';

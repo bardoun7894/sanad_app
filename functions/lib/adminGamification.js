@@ -88,6 +88,7 @@ function buildCoinAdjustmentTx({
     title_ar: isGrant ? 'رصيد مضاف من فريق سند' : 'خصم عملات ذهبية (استرداد مكافأة)',
     title_en: isGrant ? 'Sanad Team Coin Credit' : 'Gold Coin Redemption / Deduction',
     reason,
+    actor_type: 'admin',
     actor_uid: actorUid,
     actor_name: actorName || actorUid,
     balance_after: nextBalance,

@@ -46,20 +46,20 @@ async function sendNotificationToUser(userId, message) {
     const userDoc = await db.collection('users').doc(userId).get();
     if (!userDoc.exists) {
       console.log(`User ${userId} not found`);
-      return;
+      return { status: 'user_not_found', successCount: 0, failureCount: 0, tokenCount: 0 };
     }
 
     // Respect Profile notification opt-out preferences (Hooked ethical guardrail).
     if (!shouldDeliverPush(userDoc.data(), message && message.type)) {
       console.log(`Skipping FCM for opted-out user ${userId} (type=${message && message.type})`);
-      return;
+      return { status: 'opted_out', successCount: 0, failureCount: 0, tokenCount: 0 };
     }
 
     // Get FCM tokens from user_fcm_tokens collection
     const tokenDoc = await db.collection('user_fcm_tokens').doc(userId).get();
     if (!tokenDoc.exists) {
       console.log(`No FCM token document found for user ${userId}`);
-      return;
+      return { status: 'no_token', successCount: 0, failureCount: 0, tokenCount: 0 };
     }
 
     const tokenData = tokenDoc.data();
@@ -72,7 +72,7 @@ async function sendNotificationToUser(userId, message) {
 
     if (registrationTokens.length === 0) {
       console.log(`No valid FCM tokens found for user ${userId}`);
-      return;
+      return { status: 'no_token', successCount: 0, failureCount: 0, tokenCount: 0 };
     }
 
     // Build data payload with all provided fields
@@ -155,8 +155,21 @@ async function sendNotificationToUser(userId, message) {
     }
 
     console.log(`✅ Sent notification to ${response.successCount}/${registrationTokens.length} devices for user ${userId}`);
+    return {
+      status: response.successCount > 0 ? 'sent' : 'failed',
+      successCount: response.successCount,
+      failureCount: response.failureCount,
+      tokenCount: registrationTokens.length,
+    };
   } catch (error) {
     console.warn(`❌ Failed to send notification to user ${userId}:`, error);
+    return {
+      status: 'failed',
+      successCount: 0,
+      failureCount: 1,
+      tokenCount: 0,
+      error: String(error && error.message ? error.message : error),
+    };
   }
 }
 
@@ -1126,7 +1139,8 @@ exports.onNotificationCreated = functions.firestore
 
     try {
       const extraData = data.data && typeof data.data === 'object' ? data.data : {};
-      await sendNotificationToUser(userId, {
+      const campaignId = extraData.campaign_id || data.campaign_id || null;
+      const result = await sendNotificationToUser(userId, {
         title: data.title || '',
         body: data.body || '',
         titleEn: data.title_en || data.title || '',
@@ -1137,15 +1151,68 @@ exports.onNotificationCreated = functions.firestore
         linkLabel: extraData.link_label || data.link_label || '',
       });
 
+      const status = (result && result.status) || 'failed';
       await snap.ref.update({
         push_dispatched_at: admin.firestore.FieldValue.serverTimestamp(),
+        push_status: status,
+        push_success_count: (result && result.successCount) || 0,
+        push_failure_count: (result && result.failureCount) || 0,
       });
+
+      if (campaignId && typeof campaignId === 'string') {
+        const campaignUpdate = {
+          updated_at: admin.firestore.FieldValue.serverTimestamp(),
+        };
+        if (status === 'sent') {
+          campaignUpdate.fcm_sent_count = admin.firestore.FieldValue.increment(1);
+        } else if (status === 'failed') {
+          campaignUpdate.fcm_failed_count = admin.firestore.FieldValue.increment(1);
+        } else if (status === 'no_token' || status === 'opted_out') {
+          campaignUpdate.fcm_no_token_count = admin.firestore.FieldValue.increment(1);
+        }
+        await db
+          .collection('notification_campaigns')
+          .doc(campaignId)
+          .set(campaignUpdate, { merge: true })
+          .catch(() => {});
+      }
     } catch (e) {
       console.warn(
         `onNotificationCreated dispatch failed for ${context.params.notifId}: ${e}`,
       );
     }
 
+    return null;
+  });
+
+/**
+ * 6a-2. onNotificationRead - Tracks per-campaign `opened_count` when a user
+ * reads/opens a campaign notification (`is_read: false -> true`).
+ */
+exports.onNotificationRead = functions.firestore
+  .document('notifications/{notifId}')
+  .onUpdate(async (change) => {
+    const before = change.before.data() || {};
+    const after = change.after.data() || {};
+    if (before.is_read === true || after.is_read !== true) {
+      return null;
+    }
+    const extra = after.data && typeof after.data === 'object' ? after.data : {};
+    const campaignId = extra.campaign_id || after.campaign_id || null;
+    if (!campaignId || typeof campaignId !== 'string') {
+      return null;
+    }
+    await db
+      .collection('notification_campaigns')
+      .doc(campaignId)
+      .set(
+        {
+          opened_count: admin.firestore.FieldValue.increment(1),
+          updated_at: admin.firestore.FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      )
+      .catch(() => {});
     return null;
   });
 
@@ -2390,18 +2457,16 @@ exports.scheduledBookingReminders = functions.pubsub
  * Returns { scanned, nudged }.
  */
 async function runIncompleteProfileReminders() {
+  const {
+    isDemoOrGuestUser,
+    isIncompleteProfileUser,
+  } = require('./lib/adminNotifications');
   const now = admin.firestore.Timestamp.now();
-  const sevenDaysAgo = new admin.firestore.Timestamp(now.seconds - 7 * 24 * 3600, 0);
-  const oneHourAgo = new admin.firestore.Timestamp(now.seconds - 3600, 0);
-  const MAX_REMINDERS = 2;
+  const oneHourAgoMs = now.toMillis() - 3600 * 1000;
+  const MAX_REMINDERS = 4;
   const MIN_GAP_SECONDS = 24 * 3600;
 
-  const snap = await db.collection('users')
-    .where('has_complete_profile', '==', false)
-    .where('created_at', '>=', sevenDaysAgo)
-    .where('created_at', '<=', oneHourAgo)
-    .orderBy('created_at', 'desc') // reuse the (has_complete_profile, created_at DESC) index
-    .get();
+  const snap = await db.collection('users').get();
 
   if (snap.empty) {
     console.log('runIncompleteProfileReminders: no incomplete profiles to nudge');
@@ -2409,11 +2474,21 @@ async function runIncompleteProfileReminders() {
   }
 
   const jobs = [];
+  let scanned = 0;
   let nudged = 0;
   for (const doc of snap.docs) {
-    const d = doc.data();
+    const d = doc.data() || {};
+    if (d.is_deleted === true || d.account_deleted === true) continue;
+    if (isDemoOrGuestUser(d)) continue;
     if ((d.role || 'user') !== 'user') continue;
+    if (!isIncompleteProfileUser(d)) continue;
 
+    const createdAt = d.created_at && typeof d.created_at.toMillis === 'function'
+      ? d.created_at.toMillis()
+      : null;
+    if (createdAt && createdAt > oneHourAgoMs) continue;
+
+    scanned++;
     const count = d.profile_reminder_count || 0;
     if (count >= MAX_REMINDERS) continue;
 
@@ -2450,8 +2525,8 @@ async function runIncompleteProfileReminders() {
   }
 
   await Promise.all(jobs);
-  console.log(`runIncompleteProfileReminders: nudged ${nudged} of ${snap.size} scanned`);
-  return { scanned: snap.size, nudged };
+  console.log(`runIncompleteProfileReminders: nudged ${nudged} of ${scanned} incomplete scanned`);
+  return { scanned, nudged };
 }
 
 exports.remindIncompleteProfiles = functions.pubsub

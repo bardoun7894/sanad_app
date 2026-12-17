@@ -7,6 +7,8 @@ import 'activity_log_provider.dart';
 import '../models/activity_log.dart';
 import '../../notifications/services/notification_service.dart';
 import '../../notifications/models/app_notification.dart';
+import 'admin_user_predicates.dart';
+export 'admin_user_predicates.dart';
 
 // Admin state
 class AdminState {
@@ -402,6 +404,7 @@ class DashboardStats {
   final int psychTestsCount;
   final int faqsCount;
   final int therapistsCount;
+  final int approvedTherapistsCount;
 
   const DashboardStats({
     this.totalUsers = 0,
@@ -423,6 +426,7 @@ class DashboardStats {
     this.psychTestsCount = 0,
     this.faqsCount = 0,
     this.therapistsCount = 0,
+    this.approvedTherapistsCount = 0,
   });
 
   int get totalContentCount => articlesCount + exercisesCount + videosCount;
@@ -439,26 +443,6 @@ class DashboardStats {
     final percentage = ((newUsersThisMonth / totalUsers) * 100).round();
     return '+$percentage%';
   }
-}
-
-/// Store-review and screenshot accounts (`is_demo: true`) must not inflate the
-/// dashboard's user, premium, active or new-user counts.
-bool isDemoUser(Map<String, dynamic> data) => data['is_demo'] == true;
-
-/// Anonymous / guest accounts (matching [isGuestUser] in AdminUsersProvider)
-/// must not inflate Dashboard user totals or diverge from Users / User Journey.
-bool isGuestUserData(Map<String, dynamic> data) {
-  final authProvider = data['auth_provider'] as String?;
-  if (authProvider == 'anonymous') return true;
-  final email = (data['email'] as String? ?? '').trim();
-  final phone =
-      (data['phone_number'] as String? ?? data['phone'] as String? ?? '').trim();
-  final noEmail = email.isEmpty || email == 'No Email';
-  final noPhone = phone.isEmpty;
-  final unknownProvider = authProvider == null ||
-      authProvider.isEmpty ||
-      authProvider == 'unknown';
-  return unknownProvider && noEmail && noPhone;
 }
 
 // Dashboard Stats Provider
@@ -512,13 +496,18 @@ final dashboardStatsProvider = FutureProvider<DashboardStats>((ref) async {
     final therapistsSnapshot = results[9];
 
     final userDocs = usersSnapshot.docs
-        .where((doc) => !isDemoUser(doc.data()) && !isGuestUserData(doc.data()))
+        .where(
+          (doc) =>
+              !isDeletedUserData(doc.data()) &&
+              !isDemoUser(doc.data()) &&
+              !isGuestUserData(doc.data()),
+        )
         .toList();
     final totalUsers = userDocs.length;
 
-    // Count premium users
+    // Canonical premium subscribers count (unified across all dashboard screens)
     final premiumUsers = userDocs
-        .where((doc) => doc.data()['is_premium'] == true)
+        .where((doc) => isPremiumUserData(doc.data()))
         .length;
 
     // Count active users (logged in within last 30 days)
@@ -572,6 +561,12 @@ final dashboardStatsProvider = FutureProvider<DashboardStats>((ref) async {
       }
     }
 
+    final approvedTherapistsCount = therapistsSnapshot.docs.where((doc) {
+      final status =
+          (doc.data()['approval_status'] as String? ?? '').toLowerCase();
+      return status == 'approved';
+    }).length;
+
     return DashboardStats(
       totalUsers: totalUsers,
       activeUsers: activeUsers,
@@ -591,6 +586,7 @@ final dashboardStatsProvider = FutureProvider<DashboardStats>((ref) async {
       psychTestsCount: psychTestsSnapshot.docs.length,
       faqsCount: faqsSnapshot.docs.length,
       therapistsCount: therapistsSnapshot.docs.length,
+      approvedTherapistsCount: approvedTherapistsCount,
     );
   } catch (e) {
     // Return empty stats on error

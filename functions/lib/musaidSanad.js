@@ -405,10 +405,36 @@ function createMusaidSanadHandlers({
           };
         }
 
-        const currentCoins = summarySnap.exists
-          ? Number(summarySnap.data().gold_coins || 0)
-          : 0;
+        const summaryData = summarySnap.exists ? summarySnap.data() || {} : {};
+        const currentCoins = Number(summaryData.gold_coins || 0);
         const nextCoins = currentCoins + 1;
+
+        const {
+          detectNewlyCrossedCoinMilestones,
+          coinMilestoneAlertDocId,
+          buildCoinMilestoneAlertDoc,
+        } = require('./coinMilestoneAlerts');
+        const existingNotified = Array.isArray(summaryData.notified_coin_thresholds)
+          ? summaryData.notified_coin_thresholds
+          : [];
+        const crossedMilestones = detectNewlyCrossedCoinMilestones({
+          previousCoins: currentCoins,
+          nextCoins,
+          notifiedThresholds: existingNotified,
+        });
+        const nextNotifiedThresholds = Array.from(
+          new Set([
+            ...existingNotified,
+            ...crossedMilestones.map((m) => m.threshold),
+          ])
+        );
+        const nowTs = admin.firestore.Timestamp.now();
+        const userNameForAlert =
+          userData.display_name ||
+          userData.name ||
+          userData.full_name ||
+          userData.email ||
+          uid;
 
         tx.set(
           userRef,
@@ -424,17 +450,39 @@ function createMusaidSanadHandlers({
           summaryRef,
           {
             gold_coins: nextCoins,
+            notified_coin_thresholds: nextNotifiedThresholds,
             updated_at: admin.firestore.FieldValue.serverTimestamp(),
           },
           { merge: true }
         );
 
+        for (const milestone of crossedMilestones) {
+          const alertId = coinMilestoneAlertDocId(uid, milestone.threshold);
+          tx.set(
+            db.collection('admin_coin_milestone_alerts').doc(alertId),
+            buildCoinMilestoneAlertDoc({
+              uid,
+              userName: userNameForAlert,
+              coins: nextCoins,
+              milestone,
+              nowTs,
+            }),
+            { merge: true }
+          );
+        }
+
         tx.set(walletTxRef, {
+          uid,
           user_id: uid,
+          amount: 1,
           delta: 1,
           balance_after: nextCoins,
           type: 'musaid_first_use',
+          title_ar: 'مكافأة أول استخدام لمساعد سند',
+          title_en: 'First Musaid Sanad Use Reward',
           reason: 'أول استخدام لمساعد سند',
+          actor_type: 'system',
+          actor_name: 'النظام تلقائياً',
           date_key: dateKey,
           year_month: monthKey,
           created_at: admin.firestore.FieldValue.serverTimestamp(),

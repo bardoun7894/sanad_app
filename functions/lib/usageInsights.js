@@ -85,7 +85,7 @@ function isUserPremium(data) {
   if (!data) return false;
   if (data.is_premium === true) return true;
   const status = String(data.subscription_status || '').toLowerCase();
-  return status === 'active' || status === 'trialing';
+  return status === 'active' || status === 'premium' || status === 'trialing';
 }
 
 function hasRealUserName(data) {
@@ -135,19 +135,22 @@ function isDemoUserDoc(data) {
  */
 function isGuestUserDoc(data) {
   if (!data) return true;
-  const provider = data.auth_provider;
+  const provider = String(data.auth_provider || '').trim().toLowerCase();
   if (provider === 'anonymous') return true;
   const email = String(data.email || '').trim();
-  const phone = String(data.phone_number || data.phone || '').trim();
+  const phone = String(
+    data.phone_number || data.phone || data.whatsapp_number || ''
+  ).trim();
   const noEmail = !email || email === 'No Email';
   const noPhone = !phone;
-  const unknownProvider = provider == null || provider === '' || provider === 'unknown';
+  const unknownProvider = !provider || provider === 'unknown';
   return unknownProvider && noEmail && noPhone;
 }
 
 function isExcludedBasicUser(data) {
   if (!data) return false;
-  return isDemoUserDoc(data) || data.auth_provider === 'anonymous';
+  if (data.is_deleted === true || data.account_deleted === true) return true;
+  return isDemoUserDoc(data) || String(data.auth_provider || '').toLowerCase() === 'anonymous';
 }
 
 /**

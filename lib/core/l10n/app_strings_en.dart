@@ -1180,7 +1180,7 @@ class AppStringsEn {
   static const String analyticsSubtitle = 'Track performance and trends';
   static const String adminSessionVolume = 'Session Volume';
   static const String weeklySessions = 'Weekly Sessions';
-  static const String monthlyRevenue = 'Monthly Revenue (SAR)';
+  static const String monthlyRevenue = 'Monthly Revenue (USD)';
   static const String adminNoShowRate = 'No-show Rate';
   static const String missedSessionsPercentage = 'Missed sessions percentage';
   static const String adminSessionTypes = 'Session Types';

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/l10n/app_strings.dart';
 import '../../../core/utils/responsive.dart';
+import '../providers/admin_provider.dart';
 import '../widgets/admin_bento_ui.dart';
 
 class ReportsScreen extends ConsumerStatefulWidget {
@@ -231,12 +232,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       final monthStartTs = Timestamp.fromDate(monthStart);
 
       final results = await Future.wait([
-        _firestore.collection('users').count().get(),
-        _firestore
-            .collection('users')
-            .where('is_premium', isEqualTo: true)
-            .count()
-            .get(),
+        _firestore.collection('users').get(),
         _firestore
             .collectionGroup('mood_entries')
             .where('date', isGreaterThanOrEqualTo: monthStartTs)
@@ -249,10 +245,17 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             .get(),
       ]);
 
-      final total = results[0].count ?? 0;
-      final premium = results[1].count ?? 0;
-      final moods = results[2].count ?? 0;
-      final sessions = results[3].count ?? 0;
+      final usersSnap = results[0] as QuerySnapshot<Map<String, dynamic>>;
+      final canonicalUsers = usersSnap.docs.where((doc) {
+        final d = doc.data();
+        return !isDeletedUserData(d) && !isDemoUser(d) && !isGuestUserData(d);
+      }).toList();
+      final total = canonicalUsers.length;
+      final premium = canonicalUsers
+          .where((doc) => isPremiumUserData(doc.data()))
+          .length;
+      final moods = (results[1] as AggregateQuerySnapshot).count ?? 0;
+      final sessions = (results[2] as AggregateQuerySnapshot).count ?? 0;
 
       if (!mounted) return;
       _showReportDialog(
@@ -340,16 +343,19 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             .where('submitted_at', isGreaterThanOrEqualTo: monthStartTs)
             .count()
             .get(),
-        _firestore
-            .collection('users')
-            .where('is_premium', isEqualTo: true)
-            .count()
-            .get(),
+        _firestore.collection('users').get(),
       ]);
 
-      final totalApproved = results[0].count ?? 0;
-      final thisMonth = results[1].count ?? 0;
-      final activeSubs = results[2].count ?? 0;
+      final totalApproved = (results[0] as AggregateQuerySnapshot).count ?? 0;
+      final thisMonth = (results[1] as AggregateQuerySnapshot).count ?? 0;
+      final usersSnap = results[2] as QuerySnapshot<Map<String, dynamic>>;
+      final activeSubs = usersSnap.docs.where((doc) {
+        final d = doc.data();
+        return !isDeletedUserData(d) &&
+            !isDemoUser(d) &&
+            !isGuestUserData(d) &&
+            isPremiumUserData(d);
+      }).length;
       final month = _monthName(now.month);
 
       if (!mounted) return;

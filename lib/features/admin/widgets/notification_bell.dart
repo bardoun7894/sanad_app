@@ -256,7 +256,6 @@ class NotificationBell extends ConsumerWidget {
                                       isDark: isDark,
                                       isAr: isAr,
                                       onOpenProfile: () {
-                                        _acknowledgeMilestoneAlert(alert.id);
                                         Navigator.pop(context);
                                         context.go('/admin/users/${alert.uid}');
                                       },

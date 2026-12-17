@@ -419,6 +419,14 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
 
             // Filter Chips
             _buildFilterChips(isDark, isAr, filter),
+            if (filter.profileFilter == 'incomplete') ...[
+              const SizedBox(height: 10),
+              _buildIncompleteProfileBanner(
+                isDark: isDark,
+                isAr: isAr,
+                incompleteUsers: filteredUsers,
+              ),
+            ],
             if (selectedUsers.isNotEmpty) ...[
               const SizedBox(height: 12),
               _buildBulkActionsBar(
@@ -443,6 +451,70 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildIncompleteProfileBanner({
+    required bool isDark,
+    required bool isAr,
+    required List<AdminUser> incompleteUsers,
+  }) {
+    final noResponseCount = incompleteUsers
+        .where((u) => u.hasProfileReminderNoResponseAlert)
+        .length;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.statusWarning.withValues(alpha: isDark ? 0.14 : 0.09),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: AppColors.statusWarning.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          const Icon(
+            Icons.info_outline_rounded,
+            size: 16,
+            color: AppColors.statusWarning,
+          ),
+          Text(
+            isAr
+                ? 'التعريف الموحد: الملف غير مكتمل إذا فقد أياً من: الاسم، البريد الإلكتروني، أو رقم الهاتف.'
+                : 'Canonical definition: incomplete when missing any of Name, Email, or Phone.',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: isDark ? Colors.white : AppColors.textPrimary,
+            ),
+          ),
+          if (noResponseCount > 0)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: AppColors.statusDanger.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: AppColors.statusDanger.withValues(alpha: 0.4),
+                ),
+              ),
+              child: Text(
+                isAr
+                    ? 'تنبيه: $noResponseCount مستخدم بلغ ٤+ تذكيرات دون إكمال'
+                    : 'Alert: $noResponseCount user(s) reached 4+ reminders without completing',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.statusDanger,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -534,10 +606,10 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
         const SizedBox(height: 4),
         Text(
           isAr
-              ? '$filteredCount من $totalCount مستخدم'
-              : '$filteredCount of $totalCount users',
+              ? '$filteredCount من $totalCount مستخدم مسجّل (يستثني الضيوف والتجريبيين والمحذوفين)'
+              : '$filteredCount of $totalCount registered users (excl. guests/demo/deleted)',
           style: TextStyle(
-            fontSize: 14,
+            fontSize: 13,
             color: isDark
                 ? AppColors.adminTextSecondary
                 : AppColors.textSecondary,
@@ -2003,6 +2075,89 @@ class _UserRow extends StatelessWidget {
                                         ),
                                       ),
                                     ),
+                                  ],
+                                ),
+                              ],
+                              if (isIncompleteProfile(user)) ...[
+                                const SizedBox(height: 5),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.statusWarning
+                                            .withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        isAr
+                                            ? 'ناقص: ${user.missingBasicProfileFields.map((f) => localizedMissingProfileField(f, true)).join('، ')}'
+                                            : 'Missing: ${user.missingBasicProfileFields.map((f) => localizedMissingProfileField(f, false)).join(', ')}',
+                                        style: const TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFFB45309),
+                                        ),
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: (user.hasProfileReminderNoResponseAlert
+                                                ? AppColors.statusDanger
+                                                : AppColors.statusInfo)
+                                            .withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        () {
+                                          final last = user.lastProfileReminderAt;
+                                          final lastStr = last != null
+                                              ? ' · ${last.year}/${last.month.toString().padLeft(2, '0')}/${last.day.toString().padLeft(2, '0')}'
+                                              : '';
+                                          return isAr
+                                              ? 'تذكيرات: ${user.profileReminderCount}$lastStr'
+                                              : 'Reminders: ${user.profileReminderCount}$lastStr';
+                                        }(),
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: user.hasProfileReminderNoResponseAlert
+                                              ? AppColors.statusDanger
+                                              : AppColors.statusInfo,
+                                        ),
+                                      ),
+                                    ),
+                                    if (user.hasProfileReminderNoResponseAlert)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.statusDanger
+                                              .withValues(alpha: 0.15),
+                                          borderRadius: BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          isAr
+                                              ? 'تنبيه: ٤+ تذكيرات بلا استجابة'
+                                              : 'Alert: 4+ no response',
+                                          style: const TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.statusDanger,
+                                          ),
+                                        ),
+                                      ),
                                   ],
                                 ),
                               ],

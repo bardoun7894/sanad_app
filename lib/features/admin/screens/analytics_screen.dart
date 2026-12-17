@@ -778,7 +778,7 @@ class _RevenueChart extends StatelessWidget {
                 ),
                 children: <TextSpan>[
                   TextSpan(
-                    text: '${rod.toY.toInt()} ${AppStrings.sar}',
+                    text: '\$${rod.toY.toStringAsFixed(0)} USD',
                     style: const TextStyle(
                       color: AppColors.statusSuccess,
                       fontSize: 12,
