@@ -4005,4 +4005,20 @@ exports.adminListNotificationCampaigns =
 exports.dispatchScheduledNotificationCampaigns =
   adminNotificationsHandlers.dispatchScheduledNotificationCampaigns;
 
+// ============================================================================
+// Spec 018 — Payment Gateway Health & Owner-Only Sensitive Credentials
+// ============================================================================
+const adminSecurityHandlers = require('./lib/adminSecurityHandlers');
+exports.getPaymentGatewayHealth = adminSecurityHandlers.getPaymentGatewayHealth;
+exports.getApiKeysMasked = adminSecurityHandlers.getApiKeysMasked;
+exports.revealApiKey = adminSecurityHandlers.revealApiKey;
+exports.updateApiKeys = adminSecurityHandlers.updateApiKeys;
+
+// ============================================================================
+// Spec 019 — Data-Driven Admin Daily Tasks Engine
+// ============================================================================
+const adminDailyTasksHandlers = require('./lib/adminDailyTasks');
+exports.generateAdminDailyTasks = adminDailyTasksHandlers.generateAdminDailyTasks;
+exports.refreshAdminDailyTasks = adminDailyTasksHandlers.refreshAdminDailyTasks;
+
 

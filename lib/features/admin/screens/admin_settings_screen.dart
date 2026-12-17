@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,8 +16,12 @@ import '../../../core/l10n/language_provider.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../core/utils/revenue_split.dart';
 import '../../../core/utils/version_compare.dart';
+import '../../auth/providers/auth_provider.dart';
+import '../models/activity_log.dart';
+import '../providers/activity_log_provider.dart';
 import '../services/admin_chat_service.dart';
 import '../widgets/home_cards_visibility_card.dart';
+import '../widgets/immediate_impact_confirm_dialog.dart';
 import '../widgets/seasonal_splash_settings_card.dart';
 
 class AdminSettingsScreen extends ConsumerStatefulWidget {
@@ -27,6 +33,15 @@ class AdminSettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
+  static const Set<String> _secretFieldKeys = {
+    'gemini_api_key',
+    'paypal_client_id',
+    'paypal_secret',
+    'freemius_secret_key',
+    'freemius_bearer_token',
+    'freemius_product_id',
+  };
+
   bool _isLoading = false;
   bool _maintenanceMode = false;
   bool _paymentTestMode = false;
@@ -57,6 +72,15 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
 
   bool _apiKeysLoading = false;
   bool _apiKeysDirty = false;
+  bool _isOwnerFromServer = false;
+  final Map<String, Map<String, dynamic>> _secretKeyMeta = {};
+  final Set<String> _revealingFields = {};
+
+  // Live Payment Gateways Health
+  bool _gatewayHealthLoading = false;
+  bool _gatewayHealthVerifying = false;
+  Map<String, dynamic>? _gatewayHealth;
+  String? _gatewayHealthError;
 
   // Track which fields have their values revealed
   final Set<String> _revealedFields = {};
@@ -66,6 +90,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
     super.initState();
     _loadSettings();
     _loadApiKeys();
+    _loadGatewayHealth();
     _loadPackageVersion();
   }
 
@@ -133,27 +158,118 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
     }
   }
 
+  Future<void> _loadGatewayHealth({bool verifyLive = false}) async {
+    if (mounted) {
+      setState(() {
+        if (verifyLive) {
+          _gatewayHealthVerifying = true;
+        } else {
+          _gatewayHealthLoading = true;
+        }
+        _gatewayHealthError = null;
+      });
+    }
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable(
+        'getPaymentGatewayHealth',
+      );
+      final res = await callable.call({'verifyLive': verifyLive});
+      final raw = res.data;
+      if (mounted && raw is Map) {
+        setState(() {
+          _gatewayHealth = Map<String, dynamic>.from(
+            raw.map((k, v) => MapEntry(k.toString(), v)),
+          );
+        });
+      }
+    } catch (e) {
+      debugPrint('Error loading gateway health: $e');
+      if (mounted) {
+        setState(() => _gatewayHealthError = e.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _gatewayHealthLoading = false;
+          _gatewayHealthVerifying = false;
+        });
+      }
+    }
+  }
+
+  TextEditingController? _controllerForSecretKey(String keyName) {
+    switch (keyName) {
+      case 'gemini_api_key':
+        return _geminiController;
+      case 'paypal_client_id':
+        return _paypalClientIdController;
+      case 'paypal_secret':
+        return _paypalSecretController;
+      case 'freemius_secret_key':
+        return _freemiusSecretKeyController;
+      case 'freemius_bearer_token':
+        return _freemiusBearerTokenController;
+      case 'freemius_product_id':
+        return _freemiusProductIdController;
+      default:
+        return null;
+    }
+  }
+
   Future<void> _loadApiKeys() async {
     setState(() => _apiKeysLoading = true);
     try {
-      // Load sensitive keys from api_keys (admin-only)
-      final apiDoc = await FirebaseFirestore.instance
-          .collection('system_settings')
-          .doc('api_keys')
-          .get();
-
-      if (apiDoc.exists && apiDoc.data() != null) {
-        final data = apiDoc.data()!;
-        _geminiController.text = data['gemini_api_key'] as String? ?? '';
-        _paypalClientIdController.text =
-            data['paypal_client_id'] as String? ?? '';
-        _paypalSecretController.text = data['paypal_secret'] as String? ?? '';
-        _freemiusSecretKeyController.text =
-            data['freemius_secret_key'] as String? ?? '';
-        _freemiusBearerTokenController.text =
-            data['freemius_bearer_token'] as String? ?? '';
-        _freemiusProductIdController.text =
-            data['freemius_product_id'] as String? ?? '';
+      // Load masked secret status safely via Cloud Function (works for any admin
+      // without exposing raw secrets until Owner explicitly clicks reveal).
+      try {
+        final callable = FirebaseFunctions.instance.httpsCallable(
+          'getApiKeysMasked',
+        );
+        final res = await callable.call();
+        final data = res.data;
+        if (data is Map) {
+          _isOwnerFromServer = data['isOwner'] == true;
+          final keysMap = data['keys'];
+          if (keysMap is Map) {
+            _secretKeyMeta.clear();
+            for (final keyName in _secretFieldKeys) {
+              final entry = keysMap[keyName];
+              if (entry is Map) {
+                final meta = Map<String, dynamic>.from(
+                  entry.map((k, v) => MapEntry(k.toString(), v)),
+                );
+                _secretKeyMeta[keyName] = meta;
+                final ctrl = _controllerForSecretKey(keyName);
+                if (ctrl != null) {
+                  ctrl.text = meta['masked'] as String? ?? '';
+                }
+              }
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint('getApiKeysMasked fallback check: $e');
+        // Fallback only for Owner accounts if callable is not yet deployed.
+        if (ref.read(isOwnerAdminProvider)) {
+          final apiDoc = await FirebaseFirestore.instance
+              .collection('system_settings')
+              .doc('api_keys')
+              .get();
+          if (apiDoc.exists && apiDoc.data() != null) {
+            final data = apiDoc.data()!;
+            _geminiController.text = data['gemini_api_key'] as String? ?? '';
+            _paypalClientIdController.text =
+                data['paypal_client_id'] as String? ?? '';
+            _paypalSecretController.text =
+                data['paypal_secret'] as String? ?? '';
+            _freemiusSecretKeyController.text =
+                data['freemius_secret_key'] as String? ?? '';
+            _freemiusBearerTokenController.text =
+                data['freemius_bearer_token'] as String? ?? '';
+            _freemiusProductIdController.text =
+                data['freemius_product_id'] as String? ?? '';
+          }
+        }
       }
 
       // Load client-side keys from client_config
@@ -172,53 +288,162 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
     } catch (e) {
       debugPrint('Error loading API keys: $e');
     } finally {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _apiKeysLoading = false;
           _apiKeysDirty = false;
+          _revealedFields.clear();
         });
+      }
+    }
+  }
+
+  Future<void> _toggleSecretReveal(String fieldId, String? secretKeyName) async {
+    final isRevealed = _revealedFields.contains(fieldId);
+    if (isRevealed) {
+      setState(() => _revealedFields.remove(fieldId));
+      return;
+    }
+
+    if (secretKeyName == null) {
+      setState(() => _revealedFields.add(fieldId));
+      return;
+    }
+
+    final isOwner = ref.read(isOwnerAdminProvider) || _isOwnerFromServer;
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
+    if (!isOwner) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isAr
+                  ? 'عرض المفاتيح السرية متاح لحساب المالك فقط.'
+                  : 'Revealing secret keys is restricted to Owner accounts.',
+            ),
+            backgroundColor: AppColors.statusWarning,
+          ),
+        );
+      }
+      return;
+    }
+
+    final ctrl = _controllerForSecretKey(secretKeyName);
+    if (ctrl != null &&
+        ctrl.text.isNotEmpty &&
+        !ctrl.text.startsWith('••••')) {
+      setState(() => _revealedFields.add(fieldId));
+      return;
+    }
+
+    setState(() => _revealingFields.add(fieldId));
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('revealApiKey');
+      final res = await callable.call({'keyName': secretKeyName});
+      final data = res.data;
+      final value = data is Map ? (data['value'] as String? ?? '') : '';
+      if (!mounted) return;
+      if (ctrl != null && value.isNotEmpty) {
+        ctrl.text = value;
+      }
+      setState(() => _revealedFields.add(fieldId));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isAr ? 'تعذر كشف المفتاح السري: $e' : 'Failed to reveal key: $e',
+            ),
+            backgroundColor: Colors.red.shade700,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _revealingFields.remove(fieldId));
     }
   }
 
   Future<void> _saveApiKeys() async {
+    final isOwner = ref.read(isOwnerAdminProvider) || _isOwnerFromServer;
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
+
+    final confirmed = await confirmImmediateImpactToggle(
+      context,
+      titleAr: 'تأكيد حفظ مفاتيح الربط والخدمات',
+      titleEn: 'Confirm Saving API & Gateway Keys',
+      impactAr:
+          'تحديث مفاتيح الربط يؤثر مباشرة على بوابات الدفع والذكاء الاصطناعي والمكالمات في التطبيق.',
+      impactEn:
+          'Updating API keys immediately affects live payment gateways, AI, and calls across the app.',
+      enabling: true,
+      isAr: isAr,
+      highRisk: true,
+      confirmLabelAr: 'تأكيد الحفظ',
+      confirmLabelEn: 'Confirm Save',
+    );
+    if (!confirmed || !mounted) return;
+
     setState(() => _apiKeysLoading = true);
     final s = S(ref.read(languageProvider).language);
 
     try {
-      final keys = <String, String>{};
-      if (_geminiController.text.isNotEmpty) {
-        keys['gemini_api_key'] = _geminiController.text.trim();
-      }
-      if (_zegoAppIdController.text.isNotEmpty) {
-        keys['zego_app_id'] = _zegoAppIdController.text.trim();
-      }
-      if (_zegoAppSignController.text.isNotEmpty) {
-        keys['zego_app_sign'] = _zegoAppSignController.text.trim();
-      }
-      if (_zegoTokenController.text.isNotEmpty) {
-        keys['zego_token'] = _zegoTokenController.text.trim();
-      }
-      if (_fcmVapidController.text.isNotEmpty) {
-        keys['fcm_vapid_key'] = _fcmVapidController.text.trim();
-      }
-      if (_paypalClientIdController.text.isNotEmpty) {
-        keys['paypal_client_id'] = _paypalClientIdController.text.trim();
-      }
-      if (_paypalSecretController.text.isNotEmpty) {
-        keys['paypal_secret'] = _paypalSecretController.text.trim();
-      }
-      if (_freemiusSecretKeyController.text.isNotEmpty) {
-        keys['freemius_secret_key'] = _freemiusSecretKeyController.text.trim();
-      }
-      if (_freemiusBearerTokenController.text.isNotEmpty) {
-        keys['freemius_bearer_token'] =
-            _freemiusBearerTokenController.text.trim();
-      }
-      if (_freemiusProductIdController.text.isNotEmpty) {
-        keys['freemius_product_id'] = _freemiusProductIdController.text.trim();
+      final secretUpdates = <String, String>{};
+      final clientUpdates = <String, String>{};
+
+      void addSecretIfChanged(String key, TextEditingController ctrl) {
+        final v = ctrl.text.trim();
+        if (v.isNotEmpty && !v.startsWith('••••')) {
+          secretUpdates[key] = v;
+        }
       }
 
-      await AppConfig.saveAllKeys(keys);
+      if (isOwner) {
+        addSecretIfChanged('gemini_api_key', _geminiController);
+        addSecretIfChanged('paypal_client_id', _paypalClientIdController);
+        addSecretIfChanged('paypal_secret', _paypalSecretController);
+        addSecretIfChanged('freemius_secret_key', _freemiusSecretKeyController);
+        addSecretIfChanged(
+          'freemius_bearer_token',
+          _freemiusBearerTokenController,
+        );
+        addSecretIfChanged('freemius_product_id', _freemiusProductIdController);
+      }
+
+      if (_zegoAppIdController.text.trim().isNotEmpty) {
+        clientUpdates['zego_app_id'] = _zegoAppIdController.text.trim();
+      }
+      if (_zegoAppSignController.text.trim().isNotEmpty) {
+        clientUpdates['zego_app_sign'] = _zegoAppSignController.text.trim();
+      }
+      if (_zegoTokenController.text.trim().isNotEmpty) {
+        clientUpdates['zego_token'] = _zegoTokenController.text.trim();
+      }
+      if (_fcmVapidController.text.trim().isNotEmpty) {
+        clientUpdates['fcm_vapid_key'] = _fcmVapidController.text.trim();
+      }
+
+      if (secretUpdates.isNotEmpty && isOwner) {
+        final callable = FirebaseFunctions.instance.httpsCallable(
+          'updateApiKeys',
+        );
+        await callable.call({'keys': secretUpdates});
+      }
+
+      if (clientUpdates.isNotEmpty) {
+        await AppConfig.saveAllKeys(clientUpdates);
+        await ActivityLogService().logAdminAction(
+          type: ActivityType.apiKeysUpdated,
+          descriptionAr:
+              'تحديث إعدادات مفاتيح العميل (${clientUpdates.keys.join('، ')})',
+          descriptionEn:
+              'Updated client config keys (${clientUpdates.keys.join(', ')})',
+          targetId: 'system_settings/client_config',
+          metadata: {'fields': clientUpdates.keys.toList()},
+        );
+      }
+
+      await _loadApiKeys();
+      await _loadGatewayHealth();
 
       if (mounted) {
         setState(() => _apiKeysDirty = false);
@@ -250,6 +475,19 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
           .collection('system_settings')
           .doc('config')
           .set({key: value}, SetOptions(merge: true));
+
+      await ActivityLogService().logAdminAction(
+        type: ActivityType.settingsChanged,
+        descriptionAr: 'تعديل إعداد النظام ($key) إلى ($value)',
+        descriptionEn: 'Updated system setting ($key) to ($value)',
+        targetId: 'system_settings/config',
+        metadata: {'key': key, 'value': '$value'},
+      );
+
+      if (key.startsWith('payment_')) {
+        unawaited(_loadGatewayHealth());
+      }
+
       if (mounted) {
         final s = S(ref.read(languageProvider).language);
         ScaffoldMessenger.of(
@@ -409,6 +647,14 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
         'revenue_app_pct': a,
         'revenue_maintenance_pct': m,
       }, SetOptions(merge: true));
+      await ActivityLogService().logAdminAction(
+        type: ActivityType.settingsChanged,
+        descriptionAr:
+            'تعديل تقسيم الإيرادات (الأخصائي $t%، التطبيق $a%، الصيانة $m%)',
+        descriptionEn:
+            'Updated revenue split (Therapist $t%, App $a%, Maintenance $m%)',
+        targetId: 'system_settings/config',
+      );
       if (mounted) {
         final s = S(ref.read(languageProvider).language);
         ScaffoldMessenger.of(context)
@@ -421,7 +667,10 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final textColor = theme.textTheme.bodyLarge?.color ?? AppColors.textPrimary;
-    final s = S(ref.watch(languageProvider).language);
+    final lang = ref.watch(languageProvider).language;
+    final isAr = lang == AppLanguage.arabic;
+    final s = S(lang);
+    final isOwner = ref.watch(isOwnerAdminProvider) || _isOwnerFromServer;
     final isMobile = AdminResponsive.isMobile(context);
     final pagePadding = AdminResponsive.pagePadding(context);
 
@@ -478,6 +727,11 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
 
                 const SizedBox(height: 32),
 
+                // ── Live Payment Gateways Health ──────────────────────────
+                _buildPaymentGatewayHealthCard(isAr, textColor),
+
+                const SizedBox(height: 32),
+
                 _buildSectionTitle(s.appConfiguration, textColor),
                 const SizedBox(height: 16),
                 Consumer(
@@ -491,13 +745,41 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                         icon: Icons.person_add_alt_1_rounded,
                         color: AppColors.primary,
                         textColor: textColor,
-                        onChanged: (val) {
-                          ref
+                        onChanged: (val) async {
+                          final ok = await confirmImmediateImpactToggle(
+                            context,
+                            titleAr: val
+                                ? 'تفعيل طلبات انضمام الأخصائيين'
+                                : 'إيقاف طلبات انضمام الأخصائيين',
+                            titleEn: val
+                                ? 'Enable Therapist Applications'
+                                : 'Disable Therapist Applications',
+                            impactAr: val
+                                ? 'سيظهر نموذج التقديم للأخصائيين الجدد فوراً في التطبيق والموقع.'
+                                : 'سيتم إغلاق استقبال طلبات انضمام الأخصائيين الجدد فوراً.',
+                            impactEn: val
+                                ? 'New therapists will immediately be able to submit applications.'
+                                : 'New therapist applications will be closed immediately.',
+                            enabling: val,
+                            isAr: isAr,
+                          );
+                          if (!ok || !mounted) return;
+                          await ref
                               .read(systemSettingsProvider.notifier)
                               .updateSetting(
                                 'enable_therapist_application',
                                 val,
                               );
+                          await ActivityLogService().logAdminAction(
+                            type: ActivityType.settingsChanged,
+                            descriptionAr: val
+                                ? 'تفعيل استقبال طلبات الأخصائيين'
+                                : 'إيقاف استقبال طلبات الأخصائيين',
+                            descriptionEn: val
+                                ? 'Enabled therapist applications'
+                                : 'Disabled therapist applications',
+                            targetId: 'system_settings/config',
+                          );
                         },
                       ),
                       loading: () => const SizedBox.shrink(),
@@ -571,6 +853,49 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                     fontSize: 12,
                   ),
                 ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: (isOwner ? AppColors.primary : Colors.amber)
+                        .withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: (isOwner ? AppColors.primary : Colors.amber)
+                          .withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        isOwner
+                            ? Icons.verified_user_outlined
+                            : Icons.lock_outline_rounded,
+                        size: 18,
+                        color: isOwner
+                            ? AppColors.primary
+                            : Colors.amber.shade800,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          isOwner
+                              ? (isAr
+                                  ? 'حماية المالك مفعّلة: المفاتيح السرية مخفية افتراضياً، وأي كشف أو تعديل يُسجَّل فوراً في سجل التدقيق الإداري.'
+                                  : 'Owner Security Active: Secret keys are masked by default; every reveal or update is recorded in the Admin Audit Log.')
+                              : (isAr
+                                  ? 'عرض وتعديل المفاتيح السرية مقصور على حساب المالك فقط (تظهر حالة التهيئة والأحرف الأخيرة للقراءة فقط).'
+                                  : 'Viewing and editing secret keys is restricted to Owner accounts (masked status only).'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: textColor.withValues(alpha: 0.85),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: 16),
 
                 _buildApiKeyField(
@@ -578,6 +903,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                   description: s.geminiApiKeyDesc,
                   controller: _geminiController,
                   fieldId: 'gemini',
+                  secretKeyName: 'gemini_api_key',
                   icon: Icons.auto_awesome_rounded,
                   iconColor: const Color(0xFF4285F4),
                   textColor: textColor,
@@ -636,8 +962,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                ref.watch(languageProvider).language ==
-                                        AppLanguage.arabic
+                                isAr
                                     ? 'إشعارات الهاتف (FCM Mobile — Android / iOS)'
                                     : 'Mobile Push (FCM — Android / iOS)',
                                 style: TextStyle(
@@ -648,8 +973,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                ref.watch(languageProvider).language ==
-                                        AppLanguage.arabic
+                                isAr
                                     ? 'مهيأ تلقائياً عبر Firebase Admin SDK في Cloud Functions (لا يحتاج مفتاح VAPID؛ مفتاح VAPID أدناه خاص بمتصفح الويب فقط).'
                                     : 'Configured automatically via Firebase Admin SDK in Cloud Functions (VAPID key below is optional for Web push only).',
                                 style: TextStyle(
@@ -696,6 +1020,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                   description: s.paypalClientIdDesc,
                   controller: _paypalClientIdController,
                   fieldId: 'paypal_client_id',
+                  secretKeyName: 'paypal_client_id',
                   icon: Icons.account_balance_wallet_rounded,
                   iconColor: const Color(0xFF003087),
                   textColor: textColor,
@@ -705,6 +1030,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                   description: s.paypalSecretDesc,
                   controller: _paypalSecretController,
                   fieldId: 'paypal_secret',
+                  secretKeyName: 'paypal_secret',
                   icon: Icons.key_rounded,
                   iconColor: const Color(0xFF003087),
                   textColor: textColor,
@@ -714,6 +1040,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                   description: s.freemiusSecretKeyDesc,
                   controller: _freemiusSecretKeyController,
                   fieldId: 'freemius_secret_key',
+                  secretKeyName: 'freemius_secret_key',
                   icon: Icons.key_rounded,
                   iconColor: const Color(0xFF8A4FFF),
                   textColor: textColor,
@@ -723,6 +1050,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                   description: s.freemiusBearerTokenDesc,
                   controller: _freemiusBearerTokenController,
                   fieldId: 'freemius_bearer_token',
+                  secretKeyName: 'freemius_bearer_token',
                   icon: Icons.token_rounded,
                   iconColor: const Color(0xFF8A4FFF),
                   textColor: textColor,
@@ -732,6 +1060,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                   description: s.freemiusProductIdDesc,
                   controller: _freemiusProductIdController,
                   fieldId: 'freemius_product_id',
+                  secretKeyName: 'freemius_product_id',
                   icon: Icons.inventory_2_rounded,
                   iconColor: const Color(0xFF8A4FFF),
                   textColor: textColor,
@@ -806,9 +1135,245 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
     );
   }
 
+  // ── Live Payment Gateways Health Card ─────────────────────────────────
+
+  Widget _buildPaymentGatewayHealthCard(bool isAr, Color textColor) {
+    final paypal = _gatewayHealth?['paypal'] is Map
+        ? Map<String, dynamic>.from(
+            (_gatewayHealth!['paypal'] as Map).map(
+              (k, v) => MapEntry(k.toString(), v),
+            ),
+          )
+        : null;
+    final freemius = _gatewayHealth?['freemius'] is Map
+        ? Map<String, dynamic>.from(
+            (_gatewayHealth!['freemius'] as Map).map(
+              (k, v) => MapEntry(k.toString(), v),
+            ),
+          )
+        : null;
+
+    Color statusColor(String? status) {
+      switch (status) {
+        case 'live':
+          return AppColors.statusSuccess;
+        case 'sandbox':
+          return AppColors.statusWarning;
+        case 'misconfigured':
+          return AppColors.statusDanger;
+        default:
+          return Colors.grey;
+      }
+    }
+
+    String sourceLabel(String? source) {
+      switch (source) {
+        case 'firestore':
+          return isAr ? 'المصدر: إعدادات لوحة التحكم' : 'Source: Admin Settings';
+        case 'functions_config':
+          return isAr
+              ? 'المصدر: متغيرات الخادم (Cloud Functions)'
+              : 'Source: Server Env (Cloud Functions)';
+        case 'partial':
+          return isAr ? 'تهيئة غير مكتملة' : 'Partial configuration';
+        default:
+          return isAr ? 'غير مرتبط بعد' : 'Not configured yet';
+      }
+    }
+
+    Widget gatewayRow({
+      required String name,
+      required IconData icon,
+      required Color brandColor,
+      required Map<String, dynamic>? info,
+      bool showOAuth = false,
+    }) {
+      final status = info?['status'] as String? ?? 'not_configured';
+      final color = statusColor(status);
+      final label = isAr
+          ? (info?['labelAr'] as String? ?? 'غير مهيأ')
+          : (info?['labelEn'] as String? ?? 'Not Configured');
+      final source = info?['source'] as String?;
+      final oauthChecked = info?['oauthChecked'] == true;
+      final oauthOk = info?['oauthOk'] == true;
+      final oauthErr = info?['oauthError'] as String?;
+
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: textColor.withValues(alpha: 0.03),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color.withValues(alpha: 0.3)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: brandColor.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, color: brandColor, size: 20),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    style: TextStyle(
+                      color: textColor,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    sourceLabel(source),
+                    style: TextStyle(
+                      color: textColor.withValues(alpha: 0.55),
+                      fontSize: 11.5,
+                    ),
+                  ),
+                  if (showOAuth && oauthChecked) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      oauthOk
+                          ? (isAr
+                              ? '✓ تم التحقق المباشر من اتصال OAuth بنجاح'
+                              : '✓ Live OAuth handshake succeeded')
+                          : (isAr
+                              ? '✕ فشل التحقق المباشر ($oauthErr)'
+                              : '✕ Live OAuth check failed ($oauthErr)'),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: oauthOk
+                            ? AppColors.statusSuccess
+                            : AppColors.statusDanger,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(99),
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _buildSectionTitle(
+                isAr
+                    ? 'حالة بوابات الدفع المباشرة'
+                    : 'Live Payment Gateways Health',
+                textColor,
+              ),
+            ),
+            OutlinedButton.icon(
+              onPressed: (_gatewayHealthLoading || _gatewayHealthVerifying)
+                  ? null
+                  : () => _loadGatewayHealth(verifyLive: true),
+              icon: _gatewayHealthVerifying
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.wifi_tethering_rounded, size: 16),
+              label: Text(
+                isAr ? 'فحص الاتصال الآن' : 'Test Live Connection',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          isAr
+              ? 'فحص فوري لجاهزية بوابات الدفع (PayPal وFreemius) على الخادم الفعلي بدون كشف أي مفاتيح سرية.'
+              : 'Real-time server-side health check for PayPal and Freemius without exposing secret credentials.',
+          style: TextStyle(
+            color: textColor.withValues(alpha: 0.5),
+            fontSize: 12,
+          ),
+        ),
+        const SizedBox(height: 12),
+        GlassCard(
+          padding: const EdgeInsets.all(16),
+          child: _gatewayHealthLoading && _gatewayHealth == null
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Center(
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                )
+              : Column(
+                  children: [
+                    gatewayRow(
+                      name: 'PayPal',
+                      icon: Icons.account_balance_wallet_rounded,
+                      brandColor: const Color(0xFF003087),
+                      info: paypal,
+                      showOAuth: true,
+                    ),
+                    const SizedBox(height: 10),
+                    gatewayRow(
+                      name: isAr
+                          ? 'Freemius (بطاقات الدفع)'
+                          : 'Freemius (Card Checkout)',
+                      icon: Icons.credit_card_rounded,
+                      brandColor: const Color(0xFF8A4FFF),
+                      info: freemius,
+                    ),
+                    if (_gatewayHealthError != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        isAr
+                            ? 'تعذر فحص حالة الخادم حالياً: $_gatewayHealthError'
+                            : 'Could not reach gateway health endpoint: $_gatewayHealthError',
+                        style: const TextStyle(
+                          color: AppColors.statusDanger,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
   // ── App Gates section ─────────────────────────────────────────────────
 
   Widget _buildAppGatesSection(S s, Color textColor) {
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -834,33 +1399,33 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
           textColor: textColor,
           onChanged: (val) async {
             if (val) {
-              // Turning ON maintenance: require explicit confirmation.
               if (!mounted) return;
-              final confirmed = await showDialog<bool>(
-                context: context,
-                barrierDismissible: false,
-                builder: (ctx) => AlertDialog(
-                  title: Text(s.maintenanceEnableConfirmTitle),
-                  content: Text(s.maintenanceEnableConfirmBody),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, false),
-                      child: Text(s.cancel),
-                    ),
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        foregroundColor: Colors.red,
-                      ),
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: Text(s.confirm),
-                    ),
-                  ],
-                ),
+              final confirmed = await confirmImmediateImpactToggle(
+                context,
+                titleAr: s.maintenanceEnableConfirmTitle,
+                titleEn: s.maintenanceEnableConfirmTitle,
+                impactAr: s.maintenanceEnableConfirmBody,
+                impactEn: s.maintenanceEnableConfirmBody,
+                enabling: true,
+                isAr: isAr,
+                highRisk: true,
               );
-              if (confirmed != true) return;
+              if (!confirmed) return;
             } else {
-              // Turning OFF maintenance: offer to notify users.
               if (!mounted) return;
+              final confirmedOff = await confirmImmediateImpactToggle(
+                context,
+                titleAr: 'إيقاف وضع الصيانة وإعادة فتح التطبيق',
+                titleEn: 'Disable Maintenance Mode',
+                impactAr:
+                    'سيتم فتح التطبيق فوراً لجميع المستخدمين بعد إيقاف وضع الصيانة.',
+                impactEn:
+                    'The app will reopen immediately for all users once maintenance mode is disabled.',
+                enabling: false,
+                isAr: isAr,
+              );
+              if (!confirmedOff || !mounted) return;
+              // Offer to notify users.
               final notify = await showDialog<bool>(
                 context: context,
                 builder: (ctx) => AlertDialog(
@@ -917,34 +1482,26 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
           color: Colors.deepPurple,
           textColor: textColor,
           onChanged: (val) async {
-            if (val) {
-              // Turning ON test mode disables real charges for everyone —
-              // require explicit confirmation.
-              if (!mounted) return;
-              final confirmed = await showDialog<bool>(
-                context: context,
-                barrierDismissible: false,
-                builder: (ctx) => AlertDialog(
-                  title: Text(s.paymentTestEnableConfirmTitle),
-                  content: Text(s.paymentTestEnableConfirmBody),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, false),
-                      child: Text(s.cancel),
-                    ),
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        foregroundColor: Colors.red,
-                      ),
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: Text(s.confirm),
-                    ),
-                  ],
-                ),
-              );
-              if (confirmed != true) return;
-            }
             if (!mounted) return;
+            final confirmed = await confirmImmediateImpactToggle(
+              context,
+              titleAr: val
+                  ? s.paymentTestEnableConfirmTitle
+                  : 'إيقاف وضع الدفع التجريبي (التحويل للإنتاج)',
+              titleEn: val
+                  ? s.paymentTestEnableConfirmTitle
+                  : 'Disable Payment Test Mode (Go Live)',
+              impactAr: val
+                  ? s.paymentTestEnableConfirmBody
+                  : 'سيتم تفعيل الخصم الحقيقي للبطاقات فوراً لجميع المستخدمين.',
+              impactEn: val
+                  ? s.paymentTestEnableConfirmBody
+                  : 'Live card charges will be enabled immediately for all users.',
+              enabling: val,
+              isAr: isAr,
+              highRisk: true,
+            );
+            if (!confirmed || !mounted) return;
             setState(() => _paymentTestMode = val);
             await _saveSetting('payment_test_mode', val);
           },
@@ -960,6 +1517,26 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
           color: const Color(0xFF003087),
           textColor: textColor,
           onChanged: (val) async {
+            if (!mounted) return;
+            final confirmed = await confirmImmediateImpactToggle(
+              context,
+              titleAr: val
+                  ? 'إظهار الدفع عبر PayPal للمستخدمين'
+                  : 'إخفاء الدفع عبر PayPal من التطبيق',
+              titleEn: val
+                  ? 'Enable PayPal Payment Option'
+                  : 'Hide PayPal Payment Option',
+              impactAr: val
+                  ? 'سيظهر خيار PayPal في شاشة الدفع داخل التطبيق فوراً.'
+                  : 'سيختفي خيار PayPal من شاشة الدفع في التطبيق فوراً.',
+              impactEn: val
+                  ? 'PayPal will appear immediately in the app checkout screen.'
+                  : 'PayPal will be hidden immediately from app checkout.',
+              enabling: val,
+              isAr: isAr,
+              highRisk: val,
+            );
+            if (!confirmed || !mounted) return;
             setState(() => _paypalEnabled = val);
             await _saveSetting('payment_paypal_enabled', val);
           },
@@ -976,6 +1553,25 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
           color: const Color(0xFF4285F4),
           textColor: textColor,
           onChanged: (val) async {
+            if (!mounted) return;
+            final confirmed = await confirmImmediateImpactToggle(
+              context,
+              titleAr: val
+                  ? 'تفعيل Google Pay / Apple Pay في التطبيق'
+                  : 'إخفاء Google Pay / Apple Pay من التطبيق',
+              titleEn: val
+                  ? 'Enable Google Pay / Apple Pay'
+                  : 'Hide Google Pay / Apple Pay',
+              impactAr: val
+                  ? 'سيظهر خيار المحفظة الرقمية في شاشة الدفع فوراً.'
+                  : 'سيختفي خيار المحفظة الرقمية من شاشة الدفع فوراً.',
+              impactEn: val
+                  ? 'Digital wallet checkout will appear immediately in the app.'
+                  : 'Digital wallet checkout will be hidden immediately.',
+              enabling: val,
+              isAr: isAr,
+            );
+            if (!confirmed || !mounted) return;
             setState(() => _googlePayEnabled = val);
             await _saveSetting('payment_google_pay_enabled', val);
           },
@@ -1335,11 +1931,21 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
     required IconData icon,
     required Color iconColor,
     required Color textColor,
+    String? secretKeyName,
     bool isNumeric = false,
   }) {
-    final s = S(ref.watch(languageProvider).language);
+    final lang = ref.watch(languageProvider).language;
+    final isAr = lang == AppLanguage.arabic;
+    final s = S(lang);
+    final isSecret = secretKeyName != null;
+    final isOwner = ref.watch(isOwnerAdminProvider) || _isOwnerFromServer;
+    final canEdit = !isSecret || isOwner;
     final isRevealed = _revealedFields.contains(fieldId);
-    final hasValue = controller.text.isNotEmpty;
+    final isRevealing = _revealingFields.contains(fieldId);
+    final meta = isSecret ? _secretKeyMeta[secretKeyName] : null;
+    final hasValue =
+        (meta?['configured'] == true) || controller.text.trim().isNotEmpty;
+    final source = meta?['source'] as String?;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -1364,19 +1970,37 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        label,
-                        style: TextStyle(
-                          color: textColor,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14,
-                        ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              label,
+                              style: TextStyle(
+                                color: textColor,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                          if (isSecret) ...[
+                            const SizedBox(width: 6),
+                            Icon(
+                              Icons.lock_outline_rounded,
+                              size: 13,
+                              color: isOwner
+                                  ? AppColors.primary
+                                  : Colors.amber.shade700,
+                            ),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        description,
+                        source == 'functions_config'
+                            ? '$description • ${isAr ? 'مُهيأ عبر متغيرات الخادم' : 'Set via Cloud Functions config'}'
+                            : description,
                         style: TextStyle(
-                          color: textColor.withValues(alpha: 0.4),
+                          color: textColor.withValues(alpha: 0.45),
                           fontSize: 11,
                         ),
                       ),
@@ -1417,21 +2041,30 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                 Expanded(
                   child: TextField(
                     controller: controller,
-                    obscureText: !isRevealed && !isNumeric,
+                    enabled: canEdit,
+                    readOnly: !canEdit,
+                    obscureText: !isRevealed && !isNumeric && !controller.text.startsWith('••••'),
                     onChanged: (_) => _markDirty(),
                     keyboardType: isNumeric
                         ? TextInputType.number
                         : TextInputType.text,
                     style: TextStyle(
-                      color: textColor,
+                      color: canEdit
+                          ? textColor
+                          : textColor.withValues(alpha: 0.55),
                       fontSize: 13,
                       fontFamily: 'monospace',
-                      letterSpacing: isRevealed || isNumeric ? 0 : 2,
+                      letterSpacing:
+                          isRevealed || isNumeric || controller.text.startsWith('••••')
+                              ? 0
+                              : 2,
                     ),
                     decoration: InputDecoration(
-                      hintText: isNumeric ? '0' : 'sk-...',
+                      hintText: !canEdit
+                          ? (isAr ? 'مخفي — للمالك فقط' : 'Hidden — Owner only')
+                          : (isNumeric ? '0' : 'sk-...'),
                       hintStyle: TextStyle(
-                        color: textColor.withValues(alpha: 0.2),
+                        color: textColor.withValues(alpha: 0.25),
                         fontSize: 13,
                         fontFamily: 'monospace',
                       ),
@@ -1462,22 +2095,16 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                     ),
                   ),
                 ),
-                if (!isNumeric) ...[
+                if (!isNumeric && canEdit) ...[
                   const SizedBox(width: 8),
-                  // Reveal/hide toggle
+                  // Reveal/hide toggle (Owner-only for secret keys)
                   Material(
                     color: Colors.transparent,
                     child: InkWell(
                       borderRadius: BorderRadius.circular(8),
-                      onTap: () {
-                        setState(() {
-                          if (isRevealed) {
-                            _revealedFields.remove(fieldId);
-                          } else {
-                            _revealedFields.add(fieldId);
-                          }
-                        });
-                      },
+                      onTap: isRevealing
+                          ? null
+                          : () => _toggleSecretReveal(fieldId, secretKeyName),
                       child: Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
@@ -1487,13 +2114,21 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                             color: textColor.withValues(alpha: 0.08),
                           ),
                         ),
-                        child: Icon(
-                          isRevealed
-                              ? Icons.visibility_off_rounded
-                              : Icons.visibility_rounded,
-                          size: 18,
-                          color: textColor.withValues(alpha: 0.4),
-                        ),
+                        child: isRevealing
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Icon(
+                                isRevealed
+                                    ? Icons.visibility_off_rounded
+                                    : Icons.visibility_rounded,
+                                size: 18,
+                                color: textColor.withValues(alpha: 0.5),
+                              ),
                       ),
                     ),
                   ),

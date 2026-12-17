@@ -1,15 +1,15 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../therapist_portal/models/therapist_profile.dart';
-import 'global_search_bar.dart';
+import '../services/admin_global_search_service.dart';
 
 class SearchResultsDropdown extends StatelessWidget {
   final List<SearchResult> results;
   final bool isSearching;
   final bool isDark;
+  final bool isAr;
   final S s;
   final ValueChanged<SearchResult> onResultTap;
 
@@ -18,6 +18,7 @@ class SearchResultsDropdown extends StatelessWidget {
     required this.results,
     required this.isSearching,
     required this.isDark,
+    this.isAr = true,
     required this.s,
     required this.onResultTap,
   });
@@ -25,7 +26,7 @@ class SearchResultsDropdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      constraints: const BoxConstraints(maxHeight: 400),
+      constraints: const BoxConstraints(maxHeight: 460),
       decoration: BoxDecoration(
         color: isDark ? AppColors.adminSurface : Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -34,13 +35,13 @@ class SearchResultsDropdown extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.12),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
+            color: Colors.black.withValues(alpha: 0.14),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
           ),
         ],
       ),
-      child: isSearching
+      child: isSearching && results.isEmpty
           ? const Padding(
               padding: EdgeInsets.all(24),
               child: Center(
@@ -65,24 +66,36 @@ class SearchResultsDropdown extends StatelessWidget {
                 ),
               ),
             )
-          : ListView.separated(
-              shrinkWrap: true,
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              itemCount: results.length,
-              separatorBuilder: (_, __) => Divider(
-                height: 1,
-                indent: 56,
-                color: isDark ? AppColors.adminBorder : const Color(0xFFE6ECF1),
-              ),
-              itemBuilder: (context, index) {
-                final result = results[index];
-                return _SearchResultItem(
-                  result: result,
-                  isDark: isDark,
-                  s: s,
-                  onTap: () => onResultTap(result),
-                );
-              },
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (isSearching)
+                  const LinearProgressIndicator(minHeight: 2),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    itemCount: results.length,
+                    separatorBuilder: (_, __) => Divider(
+                      height: 1,
+                      indent: 56,
+                      color: isDark
+                          ? AppColors.adminBorder
+                          : const Color(0xFFE6ECF1),
+                    ),
+                    itemBuilder: (context, index) {
+                      final result = results[index];
+                      return _SearchResultItem(
+                        result: result,
+                        isDark: isDark,
+                        isAr: isAr,
+                        s: s,
+                        onTap: () => onResultTap(result),
+                      );
+                    },
+                  ),
+                ),
+              ],
             ),
     );
   }
@@ -91,12 +104,14 @@ class SearchResultsDropdown extends StatelessWidget {
 class _SearchResultItem extends StatelessWidget {
   final SearchResult result;
   final bool isDark;
+  final bool isAr;
   final S s;
   final VoidCallback onTap;
 
   const _SearchResultItem({
     required this.result,
     required this.isDark,
+    required this.isAr,
     required this.s,
     required this.onTap,
   });
@@ -109,6 +124,16 @@ class _SearchResultItem extends StatelessWidget {
         return Icons.medical_services_rounded;
       case SearchResultType.appointment:
         return Icons.calendar_today_rounded;
+      case SearchResultType.content:
+        return Icons.article_rounded;
+      case SearchResultType.quote:
+        return Icons.format_quote_rounded;
+      case SearchResultType.officialPost:
+        return Icons.verified_rounded;
+      case SearchResultType.chat:
+        return Icons.support_agent_rounded;
+      case SearchResultType.page:
+        return Icons.dashboard_customize_rounded;
     }
   }
 
@@ -120,17 +145,37 @@ class _SearchResultItem extends StatelessWidget {
         return AppColors.success;
       case SearchResultType.appointment:
         return AppColors.warning;
+      case SearchResultType.content:
+        return const Color(0xFF0EA5E9);
+      case SearchResultType.quote:
+        return const Color(0xFF8B5CF6);
+      case SearchResultType.officialPost:
+        return const Color(0xFF14B8A6);
+      case SearchResultType.chat:
+        return const Color(0xFFF97316);
+      case SearchResultType.page:
+        return const Color(0xFF64748B);
     }
   }
 
   String get _typeLabel {
     switch (result.type) {
       case SearchResultType.patient:
-        return s.labelPatient;
+        return isAr ? 'مستخدم' : s.labelPatient;
       case SearchResultType.clinician:
-        return s.labelClinician;
+        return isAr ? 'أخصائي' : s.labelClinician;
       case SearchResultType.appointment:
-        return s.labelAppointment;
+        return isAr ? 'حجز' : s.labelAppointment;
+      case SearchResultType.content:
+        return isAr ? 'محتوى' : 'Content';
+      case SearchResultType.quote:
+        return isAr ? 'اقتباس' : 'Quote';
+      case SearchResultType.officialPost:
+        return isAr ? 'منشور رسمي' : 'Official Post';
+      case SearchResultType.chat:
+        return isAr ? 'محادثة دعم' : 'Support Chat';
+      case SearchResultType.page:
+        return isAr ? 'صفحة' : 'Page';
     }
   }
 
@@ -145,7 +190,7 @@ class _SearchResultItem extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: _iconColor.withValues(alpha: 0.1),
+                color: _iconColor.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Icon(_icon, size: 18, color: _iconColor),
@@ -157,10 +202,11 @@ class _SearchResultItem extends StatelessWidget {
                 children: [
                   Text(
                     result.title,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
                       color: isDark
                           ? AppColors.adminTextPrimary
                           : AppColors.textPrimary,
@@ -169,6 +215,7 @@ class _SearchResultItem extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     result.subtitle,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12,
@@ -184,7 +231,7 @@ class _SearchResultItem extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
-                color: _iconColor.withValues(alpha: 0.1),
+                color: _iconColor.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
@@ -206,12 +253,14 @@ class _SearchResultItem extends StatelessWidget {
 /// Full-screen bottom sheet search for mobile & compact header viewports.
 class MobileSearchSheet extends StatefulWidget {
   final bool isDark;
+  final bool isAr;
   final S s;
   final ValueChanged<SearchResult> onResultTap;
 
   const MobileSearchSheet({
     super.key,
     required this.isDark,
+    this.isAr = true,
     required this.s,
     required this.onResultTap,
   });
@@ -223,6 +272,8 @@ class MobileSearchSheet extends StatefulWidget {
 class _MobileSearchSheetState extends State<MobileSearchSheet> {
   final _controller = TextEditingController();
   final _focus = FocusNode();
+  Timer? _debounce;
+  int _seq = 0;
   List<SearchResult> _results = [];
   bool _isSearching = false;
 
@@ -236,13 +287,17 @@ class _MobileSearchSheetState extends State<MobileSearchSheet> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _controller.dispose();
     _focus.dispose();
     super.dispose();
   }
 
-  Future<void> _onSearchChanged(String query) async {
-    if (query.isEmpty) {
+  void _onSearchChanged(String query) {
+    _debounce?.cancel();
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) {
+      _seq++;
       setState(() {
         _results = [];
         _isSearching = false;
@@ -250,72 +305,33 @@ class _MobileSearchSheetState extends State<MobileSearchSheet> {
       return;
     }
 
-    setState(() => _isSearching = true);
-
-    final lowerQuery = query.toLowerCase();
-    final results = <SearchResult>[];
-
-    try {
-      final usersSnapshot = await FirebaseFirestore.instance
-          .collection('users')
-          .where('role', isEqualTo: 'user')
-          .limit(5)
-          .get();
-
-      for (final doc in usersSnapshot.docs) {
-        final data = doc.data();
-        final name = (data['name'] as String? ?? '').toLowerCase();
-        final email = (data['email'] as String? ?? '').toLowerCase();
-        if (name.contains(lowerQuery) || email.contains(lowerQuery)) {
-          results.add(
-            SearchResult(
-              id: doc.id,
-              title: data['name'] ?? 'Unknown User',
-              subtitle: data['email'] ?? 'No email',
-              type: SearchResultType.patient,
-              route: '/admin/users/${doc.id}',
-            ),
-          );
-        }
-      }
-
-      final therapistsSnapshot = await FirebaseFirestore.instance
-          .collection('therapists')
-          .limit(5)
-          .get();
-
-      for (final doc in therapistsSnapshot.docs) {
-        final data = doc.data();
-        final name = (data['name'] as String? ?? '').toLowerCase();
-        final title = (data['title'] as String? ?? '').toLowerCase();
-        if (name.contains(lowerQuery) || title.contains(lowerQuery)) {
-          final therapistProfile = TherapistProfile.fromFirestore(doc);
-          results.add(
-            SearchResult(
-              id: doc.id,
-              title: data['name'] ?? 'Unknown Therapist',
-              subtitle: data['title'] ?? 'Therapist',
-              type: SearchResultType.clinician,
-              route: '/admin/therapists/${doc.id}',
-              extra: therapistProfile,
-            ),
-          );
-        }
-      }
-    } catch (e) {
-      debugPrint('Mobile search error: $e');
-    }
-
-    if (!mounted) return;
+    final quickPages =
+        AdminGlobalSearchService.searchPages(trimmed, isAr: widget.isAr);
     setState(() {
-      _results = results.take(6).toList();
-      _isSearching = false;
+      _results = quickPages;
+      _isSearching = true;
+    });
+
+    final seq = ++_seq;
+    _debounce = Timer(const Duration(milliseconds: 260), () async {
+      final results = await AdminGlobalSearchService.searchAll(
+        query: trimmed,
+        isAr: widget.isAr,
+      );
+      if (!mounted || seq != _seq) return;
+      setState(() {
+        _results = results;
+        _isSearching = false;
+      });
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final hint = widget.isAr
+        ? 'ابحث في المستخدمين، الأخصائيين، الحجوزات، المحتوى والصفحات...'
+        : 'Search users, therapists, bookings, content & pages...';
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.85,
@@ -365,9 +381,9 @@ class _MobileSearchSheetState extends State<MobileSearchSheet> {
                       : AppColors.textPrimary,
                 ),
                 decoration: InputDecoration(
-                  hintText: widget.s.searchUsersCliniciansDot,
+                  hintText: hint,
                   hintStyle: TextStyle(
-                    fontSize: 15,
+                    fontSize: 14,
                     color: widget.isDark
                         ? AppColors.adminTextSecondary
                         : AppColors.textSecondary,
@@ -403,12 +419,13 @@ class _MobileSearchSheetState extends State<MobileSearchSheet> {
               ),
             ),
           ),
+          if (_isSearching) const LinearProgressIndicator(minHeight: 2),
           Divider(
             height: 1,
             color: widget.isDark ? AppColors.adminBorder : const Color(0xFFE6ECF1),
           ),
           Expanded(
-            child: _isSearching
+            child: _isSearching && _results.isEmpty
                 ? const Center(
                     child: SizedBox(
                       width: 24,
@@ -419,8 +436,8 @@ class _MobileSearchSheetState extends State<MobileSearchSheet> {
                 : _results.isEmpty
                 ? Center(
                     child: Text(
-                      _controller.text.isEmpty
-                          ? widget.s.searchUsersCliniciansDot
+                      _controller.text.trim().isEmpty
+                          ? hint
                           : widget.s.noResultsFound,
                       style: TextStyle(
                         color: widget.isDark
@@ -444,6 +461,7 @@ class _MobileSearchSheetState extends State<MobileSearchSheet> {
                       return _SearchResultItem(
                         result: result,
                         isDark: widget.isDark,
+                        isAr: widget.isAr,
                         s: widget.s,
                         onTap: () => widget.onResultTap(result),
                       );

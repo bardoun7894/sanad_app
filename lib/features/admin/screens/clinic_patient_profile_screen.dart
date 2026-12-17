@@ -14,6 +14,7 @@ import '../providers/admin_provider.dart';
 import '../providers/admin_users_provider.dart';
 import '../models/clinical_note.dart';
 import '../services/admin_chat_service.dart';
+import '../services/duplicate_message_guard.dart';
 import '../../therapists/providers/therapist_assignment_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../widgets/notification_destination_picker.dart';
@@ -1501,8 +1502,8 @@ class _ClinicPatientProfileScreenState
         builder: (dialogCtx, setLocal) => AlertDialog(
           title: Text(
             userName.isNotEmpty
-                ? 'Send notification to $userName'
-                : 'Send notification',
+                ? 'إرسال إشعار إلى $userName'
+                : 'إرسال إشعار للمستخدم',
           ),
           content: SizedBox(
             width: 460,
@@ -1517,11 +1518,11 @@ class _ClinicPatientProfileScreenState
                       autofocus: true,
                       maxLength: 80,
                       decoration: const InputDecoration(
-                        labelText: 'Title',
+                        labelText: 'العنوان',
                         hintText: 'مثال: تذكير بموعدك',
                       ),
                       validator: (v) => (v == null || v.trim().isEmpty)
-                          ? 'Title is required'
+                          ? 'العنوان مطلوب'
                           : null,
                     ),
                     const SizedBox(height: 8),
@@ -1530,11 +1531,11 @@ class _ClinicPatientProfileScreenState
                       maxLines: 4,
                       maxLength: 300,
                       decoration: const InputDecoration(
-                        labelText: 'Message',
+                        labelText: 'نص الإشعار',
                         hintText: 'نص الإشعار…',
                       ),
                       validator: (v) => (v == null || v.trim().isEmpty)
-                          ? 'Message is required'
+                          ? 'نص الإشعار مطلوب'
                           : null,
                     ),
                     const SizedBox(height: 12),
@@ -1575,7 +1576,7 @@ class _ClinicPatientProfileScreenState
           actions: [
             TextButton(
               onPressed: sending ? null : () => Navigator.of(dialogCtx).pop(),
-              child: const Text('Cancel'),
+              child: const Text('إلغاء'),
             ),
             ElevatedButton(
               onPressed: sending
@@ -1596,6 +1597,30 @@ class _ClinicPatientProfileScreenState
                         sending = true;
                         targetError = null;
                       });
+                      final combinedText =
+                          '${titleCtrl.text.trim()} ${bodyCtrl.text.trim()}';
+                      final dupCheck = await DuplicateMessageGuard.checkForUser(
+                        firestore: FirebaseFirestore.instance,
+                        userId: widget.userId,
+                        messageText: combinedText,
+                      );
+                      if (!dialogCtx.mounted) return;
+                      if (dupCheck.isDuplicate) {
+                        final proceed =
+                            await DuplicateMessageGuard.confirmDuplicateSend(
+                              dialogCtx,
+                              result: dupCheck,
+                              recipientLabel: userName.isNotEmpty
+                                  ? userName
+                                  : widget.userId,
+                            );
+                        if (!proceed) {
+                          if (dialogCtx.mounted) {
+                            setLocal(() => sending = false);
+                          }
+                          return;
+                        }
+                      }
                       try {
                         await AdminChatService().sendNotificationToUser(
                           userId: widget.userId,
@@ -1609,7 +1634,7 @@ class _ClinicPatientProfileScreenState
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text('Notification sent'),
+                              content: Text('تم إرسال الإشعار بنجاح'),
                             ),
                           );
                         }
@@ -1617,7 +1642,7 @@ class _ClinicPatientProfileScreenState
                         setLocal(() => sending = false);
                         if (dialogCtx.mounted) {
                           ScaffoldMessenger.of(dialogCtx).showSnackBar(
-                            SnackBar(content: Text('Failed to send: $e')),
+                            SnackBar(content: Text('فشل الإرسال: $e')),
                           );
                         }
                       }

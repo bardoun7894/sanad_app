@@ -1,8 +1,10 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../services/duplicate_message_guard.dart';
 import '../widgets/admin_templates_sheet.dart';
 import '../widgets/notification_destination_picker.dart';
 
@@ -331,6 +333,28 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
   Future<void> _submitCampaign() async {
     final payload = _buildValidatedPayload(isTest: false);
     if (payload == null) return;
+
+    final dupCheck = await DuplicateMessageGuard.checkBroadcast(
+      firestore: FirebaseFirestore.instance,
+      title: (payload['title'] ?? '').toString(),
+      body: (payload['body'] ?? '').toString(),
+      audienceKey: _segment,
+    );
+    if (!mounted) return;
+    if (dupCheck.isDuplicate) {
+      final segmentLabel = kAdminNotificationSegments
+          .firstWhere(
+            (s) => s.key == _segment,
+            orElse: () => kAdminNotificationSegments.first,
+          )
+          .labelAr;
+      final proceed = await DuplicateMessageGuard.confirmDuplicateSend(
+        context,
+        result: dupCheck,
+        recipientLabel: segmentLabel,
+      );
+      if (!proceed || !mounted) return;
+    }
 
     setState(() {
       _isSubmitting = true;

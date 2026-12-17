@@ -30,7 +30,7 @@ class CommunityRepository {
   }) : _firestore = firestore ?? FirebaseFirestore.instance,
        _activityLogService = activityLogService ?? ActivityLogService();
 
-  /// Stream posts with pagination limit
+  /// Stream posts with pagination limit (hides unpublished admin drafts)
   Stream<PostsQueryResult> getPostsStream({int limit = 30}) {
     return _firestore
         .collection('posts')
@@ -38,7 +38,10 @@ class CommunityRepository {
         .limit(limit)
         .snapshots(includeMetadataChanges: true)
         .map((snapshot) {
-          final posts = snapshot.docs.map(Post.fromFirestore).toList();
+          final posts = snapshot.docs
+              .map(Post.fromFirestore)
+              .where((p) => p.isPublished)
+              .toList();
           return PostsQueryResult(
             posts: posts,
             lastDocument: snapshot.docs.isNotEmpty ? snapshot.docs.last : null,
@@ -47,7 +50,10 @@ class CommunityRepository {
   }
 
   /// Stream official Sanad Therapy posts for Admin CMS and Official feed.
-  Stream<PostsQueryResult> getOfficialPostsStream({int limit = 50}) {
+  Stream<PostsQueryResult> getOfficialPostsStream({
+    int limit = 50,
+    bool includeDrafts = false,
+  }) {
     return _firestore
         .collection('posts')
         .where('post_source', isEqualTo: PostSource.sanadOfficial.wireValue)
@@ -55,7 +61,9 @@ class CommunityRepository {
         .limit(limit)
         .snapshots(includeMetadataChanges: true)
         .map((snapshot) {
-          final posts = snapshot.docs.map(Post.fromFirestore).toList();
+          final all = snapshot.docs.map(Post.fromFirestore);
+          final posts = (includeDrafts ? all : all.where((p) => p.isPublished))
+              .toList();
           return PostsQueryResult(
             posts: posts,
             lastDocument: snapshot.docs.isNotEmpty ? snapshot.docs.last : null,
@@ -75,7 +83,10 @@ class CommunityRepository {
           .limit(limit)
           .get();
 
-      final posts = query.docs.map(Post.fromFirestore).toList();
+      final posts = query.docs
+          .map(Post.fromFirestore)
+          .where((p) => p.isPublished)
+          .toList();
       return PostsQueryResult(
         posts: posts,
         lastDocument: query.docs.isNotEmpty ? query.docs.last : null,
@@ -92,7 +103,10 @@ class CommunityRepository {
           .collection('posts')
           .orderBy('created_at', descending: true)
           .get();
-      return query.docs.map(Post.fromFirestore).toList();
+      return query.docs
+          .map(Post.fromFirestore)
+          .where((p) => p.isPublished)
+          .toList();
     } catch (e) {
       debugPrint('Error fetching posts: $e');
       return [];
@@ -151,7 +165,7 @@ class CommunityRepository {
     }
   }
 
-  /// Admin-only: publishes an official Sanad Therapy post (may include imageUrl).
+  /// Admin-only: publishes (or saves as draft) an official Sanad Therapy post.
   Future<String> addOfficialPost({
     required String content,
     required PostCategory category,
@@ -159,17 +173,19 @@ class CommunityRepository {
     String authorName = 'سند ثيرابي',
     String? imageUrl,
     bool notifyUsers = true,
+    bool isPublished = true,
   }) async {
     final doc = await _firestore.collection('posts').add({
       'content': content.trim(),
       'category': category.name,
       'post_source': PostSource.sanadOfficial.wireValue,
       'is_anonymous': false,
+      'is_published': isPublished,
       'author_id': adminUid,
       'author_name': authorName,
       if (imageUrl != null && imageUrl.trim().isNotEmpty)
         'image_url': imageUrl.trim(),
-      'notify_users': notifyUsers,
+      'notify_users': isPublished && notifyUsers,
       'created_at': FieldValue.serverTimestamp(),
       'created_at_client_ms': DateTime.now().millisecondsSinceEpoch,
       'report_count': 0,
@@ -180,22 +196,62 @@ class CommunityRepository {
   }
 
   /// Admin-only: updates an existing official Sanad Therapy post's content,
-  /// category tag, and optional imageUrl (deletes image_url when cleared).
+  /// category tag, publication state, and optional imageUrl.
   Future<void> updateOfficialPost({
     required String postId,
     required String content,
     required PostCategory category,
     String? imageUrl,
+    bool? isPublished,
   }) async {
     final trimmedImage = imageUrl?.trim();
     await _firestore.collection('posts').doc(postId).update({
       'content': content.trim(),
       'category': category.name,
+      if (isPublished != null) 'is_published': isPublished,
       'image_url': (trimmedImage != null && trimmedImage.isNotEmpty)
           ? trimmedImage
           : FieldValue.delete(),
       'updated_at': FieldValue.serverTimestamp(),
     });
+  }
+
+  Future<void> bulkSetOfficialPostsPublished(
+    List<String> postIds,
+    bool isPublished,
+  ) async {
+    if (postIds.isEmpty) return;
+    const chunkSize = 400;
+    for (var i = 0; i < postIds.length; i += chunkSize) {
+      final chunk = postIds.sublist(
+        i,
+        i + chunkSize > postIds.length ? postIds.length : i + chunkSize,
+      );
+      final batch = _firestore.batch();
+      for (final id in chunk) {
+        batch.update(_firestore.collection('posts').doc(id), {
+          'is_published': isPublished,
+          'updated_at': FieldValue.serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+  }
+
+  Future<void> bulkDeleteOfficialPosts(List<String> postIds) async {
+    if (postIds.isEmpty) return;
+    const chunkSize = 400;
+    for (var i = 0; i < postIds.length; i += chunkSize) {
+      final chunk = postIds.sublist(
+        i,
+        i + chunkSize > postIds.length ? postIds.length : i + chunkSize,
+      );
+      final batch = _firestore.batch();
+      for (final id in chunk) {
+        batch.delete(_firestore.collection('posts').doc(id));
+      }
+      await batch.commit();
+    }
   }
 
   Future<void> deletePost(String postId) async {

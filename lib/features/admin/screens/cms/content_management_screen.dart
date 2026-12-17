@@ -5,12 +5,15 @@ import 'package:firebase_storage/firebase_storage.dart';
 import '../../providers/admin_content_provider.dart';
 import '../../models/cms_models.dart';
 import '../../widgets/admin_templates_sheet.dart';
+import '../../widgets/cms_mobile_preview.dart';
 import '../../widgets/pre_publish_media_validator.dart';
 import '../../../../core/l10n/language_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/glass_card.dart';
 import 'cms_editor_helpers.dart';
 import 'rich_text_helpers.dart';
+
+enum _ContentStatusFilter { all, published, drafts }
 
 class ContentManagementScreen extends ConsumerStatefulWidget {
   const ContentManagementScreen({super.key});
@@ -25,6 +28,10 @@ class _ContentManagementScreenState
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   int _currentTab = 0;
+  final Set<String> _selectedContentIds = {};
+  final TextEditingController _searchCtrl = TextEditingController();
+  _ContentStatusFilter _statusFilter = _ContentStatusFilter.all;
+  bool _bulkWorking = false;
 
   @override
   void initState() {
@@ -32,7 +39,10 @@ class _ContentManagementScreenState
     _tabController = TabController(length: 3, vsync: this);
     _tabController.addListener(() {
       if (!_tabController.indexIsChanging) {
-        setState(() => _currentTab = _tabController.index);
+        setState(() {
+          _currentTab = _tabController.index;
+          _selectedContentIds.clear();
+        });
       }
     });
     Future.microtask(() {
@@ -43,8 +53,145 @@ class _ContentManagementScreenState
 
   @override
   void dispose() {
+    _searchCtrl.dispose();
     _tabController.dispose();
     super.dispose();
+  }
+
+  Future<void> _bulkSetPublished(bool publish, bool isAr) async {
+    final ids = _selectedContentIds.toList();
+    if (ids.isEmpty) return;
+    setState(() => _bulkWorking = true);
+    try {
+      await ref
+          .read(adminContentProvider.notifier)
+          .bulkSetContentPublished(ids, publish);
+      if (!mounted) return;
+      setState(() => _selectedContentIds.clear());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            publish
+                ? (isAr
+                      ? 'تم نشر ${ids.length} عنصر بنجاح'
+                      : 'Published ${ids.length} items')
+                : (isAr
+                      ? 'تم تحويل ${ids.length} عنصر إلى مسودة'
+                      : 'Moved ${ids.length} items to draft'),
+          ),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _bulkWorking = false);
+    }
+  }
+
+  Future<void> _bulkChangeCategory(bool isAr) async {
+    final ids = _selectedContentIds.toList();
+    if (ids.isEmpty) return;
+    final ctrl = TextEditingController();
+    final newCategory = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          isAr ? 'تغيير تصنيف العناصر المحددة' : 'Change Category for Selected',
+        ),
+        content: TextField(
+          controller: ctrl,
+          textDirection: TextDirection.rtl,
+          decoration: InputDecoration(
+            labelText: isAr ? 'التصنيف الجديد' : 'New Category',
+            hintText: isAr ? 'مثال: القلق، النوم، التوازن' : 'e.g. Anxiety',
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(isAr ? 'إلغاء' : 'Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final v = ctrl.text.trim();
+              if (v.isNotEmpty) Navigator.pop(ctx, v);
+            },
+            child: Text(isAr ? 'تطبيق' : 'Apply'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (newCategory == null || newCategory.isEmpty) return;
+    setState(() => _bulkWorking = true);
+    try {
+      await ref
+          .read(adminContentProvider.notifier)
+          .bulkUpdateContentCategory(ids, newCategory);
+      if (!mounted) return;
+      setState(() => _selectedContentIds.clear());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAr
+                ? 'تم تحديث تصنيف ${ids.length} عنصر إلى «$newCategory»'
+                : 'Updated category for ${ids.length} items',
+          ),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _bulkWorking = false);
+    }
+  }
+
+  Future<void> _bulkDeleteSelected(bool isAr) async {
+    final ids = _selectedContentIds.toList();
+    if (ids.isEmpty) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isAr ? 'تأكيد الحذف الجماعي' : 'Confirm Bulk Delete'),
+        content: Text(
+          isAr
+              ? 'هل أنت متأكد من حذف ${ids.length} عنصر نهائياً؟ لا يمكن التراجع عن هذا الإجراء.'
+              : 'Permanently delete ${ids.length} selected content items?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(isAr ? 'إلغاء' : 'Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(isAr ? 'حذف الكل' : 'Delete All'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    setState(() => _bulkWorking = true);
+    try {
+      await ref.read(adminContentProvider.notifier).bulkDeleteContent(ids);
+      if (!mounted) return;
+      setState(() => _selectedContentIds.clear());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAr
+                ? 'تم حذف ${ids.length} عنصر بنجاح'
+                : 'Deleted ${ids.length} items',
+          ),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _bulkWorking = false);
+    }
   }
 
   @override
@@ -85,6 +232,7 @@ class _ContentManagementScreenState
             ),
           IconButton(
             icon: Icon(Icons.refresh_rounded, color: textColor),
+            tooltip: isAr ? 'تحديث' : 'Refresh',
             onPressed: () {
               ref.read(adminContentProvider.notifier).loadContent();
               ref.read(adminContentProvider.notifier).loadQuotes();
@@ -124,17 +272,19 @@ class _ContentManagementScreenState
       body: TabBarView(
         controller: _tabController,
         children: [
-          _buildDailyTipTab(state, textColor, isDark),
+          _buildDailyTipTab(state, textColor, isDark, isAr),
           _buildContentList(
             articles,
             textColor,
             isDark,
+            isAr,
             isAr ? 'لا توجد مقالات بعد' : 'No articles yet',
           ),
           _buildContentList(
             exercises,
             textColor,
             isDark,
+            isAr,
             isAr ? 'لا توجد تمارين بعد' : 'No exercises yet',
           ),
         ],
@@ -142,7 +292,12 @@ class _ContentManagementScreenState
     );
   }
 
-  Widget _buildDailyTipTab(dynamic state, Color textColor, bool isDark) {
+  Widget _buildDailyTipTab(
+    dynamic state,
+    Color textColor,
+    bool isDark,
+    bool isAr,
+  ) {
     if (state.isLoading && state.quotes.isEmpty) {
       return const Center(
         child: CircularProgressIndicator(color: AppColors.primary),
@@ -160,7 +315,7 @@ class _ContentManagementScreenState
             ),
             const SizedBox(height: 16),
             Text(
-              'No daily tips yet',
+              isAr ? 'لا توجد نصائح يومية بعد' : 'No daily tips yet',
               style: TextStyle(
                 color: textColor.withValues(alpha: 0.5),
                 fontSize: 16,
@@ -168,7 +323,7 @@ class _ContentManagementScreenState
             ),
             const SizedBox(height: 8),
             Text(
-              'Tap + to add a daily tip',
+              isAr ? 'اضغط + لإضافة نصيحة يومية' : 'Tap + to add a daily tip',
               style: TextStyle(
                 color: textColor.withValues(alpha: 0.3),
                 fontSize: 14,
@@ -216,6 +371,23 @@ class _ContentManagementScreenState
                     Row(
                       children: [
                         IconButton(
+                          tooltip: isAr ? 'معاينة على الهاتف' : 'Preview',
+                          icon: Icon(
+                            Icons.phone_iphone_rounded,
+                            color: textColor.withValues(alpha: 0.55),
+                            size: 20,
+                          ),
+                          onPressed: () => showCmsMobilePreviewDialog(
+                            context,
+                            kind: CmsPreviewKind.dailyQuote,
+                            title: quote.category,
+                            body: quote.text,
+                            author: quote.author,
+                            category: quote.category,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: isAr ? 'تعديل' : 'Edit',
                           icon: Icon(
                             Icons.edit_outlined,
                             color: textColor.withValues(alpha: 0.5),
@@ -224,6 +396,7 @@ class _ContentManagementScreenState
                           onPressed: () => _showQuoteDialog(quote),
                         ),
                         IconButton(
+                          tooltip: isAr ? 'حذف' : 'Delete',
                           icon: Icon(
                             Icons.delete_outline_rounded,
                             color: AppColors.error.withValues(alpha: 0.5),
@@ -237,7 +410,7 @@ class _ContentManagementScreenState
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  '"${quote.text}"',
+                  '«${quote.text}»',
                   style: TextStyle(
                     color: textColor,
                     fontSize: 16,
@@ -247,7 +420,7 @@ class _ContentManagementScreenState
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  '- ${quote.author}',
+                  '— ${quote.author}',
                   style: TextStyle(
                     color: textColor.withValues(alpha: 0.6),
                     fontWeight: FontWeight.w600,
@@ -265,48 +438,240 @@ class _ContentManagementScreenState
     List<AppContent> items,
     Color textColor,
     bool isDark,
+    bool isAr,
     String emptyLabel,
   ) {
-    if (items.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.article_outlined,
-              size: 64,
-              color: textColor.withValues(alpha: 0.3),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              emptyLabel,
-              style: TextStyle(
-                color: textColor.withValues(alpha: 0.5),
-                fontSize: 16,
+    final query = _searchCtrl.text.trim().toLowerCase();
+    final filtered = items.where((item) {
+      if (_statusFilter == _ContentStatusFilter.published &&
+          !item.isPublished) {
+        return false;
+      }
+      if (_statusFilter == _ContentStatusFilter.drafts && item.isPublished) {
+        return false;
+      }
+      if (query.isNotEmpty) {
+        final hay =
+            '${item.title} ${item.titleEn} ${item.category} ${item.categoryEn} ${item.contentText ?? ''}'
+                .toLowerCase();
+        if (!hay.contains(query)) return false;
+      }
+      return true;
+    }).toList();
+
+    final visibleIds = filtered.map((e) => e.id).toSet();
+    final selectedVisibleCount = _selectedContentIds
+        .where(visibleIds.contains)
+        .length;
+    final allVisibleSelected =
+        filtered.isNotEmpty && selectedVisibleCount == filtered.length;
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SizedBox(
+                width: 280,
+                child: TextField(
+                  controller: _searchCtrl,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                    hintText: isAr
+                        ? 'بحث في العنوان أو التصنيف...'
+                        : 'Search title or category...',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Tap + to add',
-              style: TextStyle(
-                color: textColor.withValues(alpha: 0.3),
-                fontSize: 14,
+              ChoiceChip(
+                label: Text(isAr ? 'الكل (${items.length})' : 'All (${items.length})'),
+                selected: _statusFilter == _ContentStatusFilter.all,
+                onSelected: (_) =>
+                    setState(() => _statusFilter = _ContentStatusFilter.all),
               ),
-            ),
-          ],
+              ChoiceChip(
+                label: Text(
+                  isAr
+                      ? 'منشور (${items.where((i) => i.isPublished).length})'
+                      : 'Published',
+                ),
+                selected: _statusFilter == _ContentStatusFilter.published,
+                onSelected: (_) => setState(
+                  () => _statusFilter = _ContentStatusFilter.published,
+                ),
+              ),
+              ChoiceChip(
+                label: Text(
+                  isAr
+                      ? 'مسودة (${items.where((i) => !i.isPublished).length})'
+                      : 'Drafts',
+                ),
+                selected: _statusFilter == _ContentStatusFilter.drafts,
+                onSelected: (_) =>
+                    setState(() => _statusFilter = _ContentStatusFilter.drafts),
+              ),
+              if (filtered.isNotEmpty)
+                TextButton.icon(
+                  onPressed: () {
+                    setState(() {
+                      if (allVisibleSelected) {
+                        _selectedContentIds.removeAll(visibleIds);
+                      } else {
+                        _selectedContentIds.addAll(visibleIds);
+                      }
+                    });
+                  },
+                  icon: Icon(
+                    allVisibleSelected
+                        ? Icons.deselect_rounded
+                        : Icons.select_all_rounded,
+                    size: 18,
+                  ),
+                  label: Text(
+                    allVisibleSelected
+                        ? (isAr ? 'إلغاء تحديد الكل' : 'Deselect all')
+                        : (isAr
+                              ? 'تحديد الكل (${filtered.length})'
+                              : 'Select all (${filtered.length})'),
+                  ),
+                ),
+            ],
+          ),
         ),
-      );
-    }
-    return ListView.builder(
-      padding: const EdgeInsets.all(24),
-      itemCount: items.length,
-      itemBuilder: (context, index) {
-        return _buildContentCard(items[index], textColor, isDark);
-      },
+        if (_selectedContentIds.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: AppColors.primary.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    isAr
+                        ? 'تم تحديد ${_selectedContentIds.length} عنصر'
+                        : '${_selectedContentIds.length} selected',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: _bulkWorking
+                        ? null
+                        : () => _bulkSetPublished(true, isAr),
+                    icon: const Icon(Icons.publish_rounded, size: 16),
+                    label: Text(isAr ? 'نشر المحدد' : 'Publish'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _bulkWorking
+                        ? null
+                        : () => _bulkSetPublished(false, isAr),
+                    icon: const Icon(Icons.edit_note_rounded, size: 16),
+                    label: Text(isAr ? 'تحويل لمسودة' : 'Move to Draft'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _bulkWorking
+                        ? null
+                        : () => _bulkChangeCategory(isAr),
+                    icon: const Icon(Icons.label_outline_rounded, size: 16),
+                    label: Text(isAr ? 'تغيير التصنيف' : 'Change Category'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _bulkWorking
+                        ? null
+                        : () => _bulkDeleteSelected(isAr),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.error,
+                    ),
+                    icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                    label: Text(isAr ? 'حذف المحدد' : 'Delete'),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        setState(() => _selectedContentIds.clear()),
+                    child: Text(isAr ? 'إلغاء التحديد' : 'Clear'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        Expanded(
+          child: filtered.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.article_outlined,
+                        size: 64,
+                        color: textColor.withValues(alpha: 0.3),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        items.isEmpty
+                            ? emptyLabel
+                            : (isAr
+                                  ? 'لا توجد نتائج مطابقة للفلتر'
+                                  : 'No matching items'),
+                        style: TextStyle(
+                          color: textColor.withValues(alpha: 0.5),
+                          fontSize: 16,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        isAr ? 'اضغط + للإضافة' : 'Tap + to add',
+                        style: TextStyle(
+                          color: textColor.withValues(alpha: 0.3),
+                          fontSize: 14,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 96),
+                  itemCount: filtered.length,
+                  itemBuilder: (context, index) {
+                    return _buildContentCard(
+                      filtered[index],
+                      textColor,
+                      isDark,
+                      isAr,
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 
-  Widget _buildContentCard(AppContent item, Color textColor, bool isDark) {
+  Widget _buildContentCard(
+    AppContent item,
+    Color textColor,
+    bool isDark,
+    bool isAr,
+  ) {
+    final selected = _selectedContentIds.contains(item.id);
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: GlassCard(
@@ -318,6 +683,19 @@ class _ContentManagementScreenState
           children: [
             Row(
               children: [
+                Checkbox(
+                  value: selected,
+                  activeColor: AppColors.primary,
+                  onChanged: (v) {
+                    setState(() {
+                      if (v == true) {
+                        _selectedContentIds.add(item.id);
+                      } else {
+                        _selectedContentIds.remove(item.id);
+                      }
+                    });
+                  },
+                ),
                 // Type icon
                 Container(
                   padding: const EdgeInsets.all(8),
@@ -346,7 +724,9 @@ class _ContentManagementScreenState
                         ),
                       ),
                       const SizedBox(height: 4),
-                      Row(
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
                         children: [
                           Container(
                             padding: const EdgeInsets.symmetric(
@@ -359,14 +739,13 @@ class _ContentManagementScreenState
                             ),
                             child: Text(
                               item.category,
-                              style: TextStyle(
+                              style: const TextStyle(
                                 color: AppColors.primary,
                                 fontSize: 10,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
                           ),
-                          const SizedBox(width: 6),
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 7,
@@ -381,7 +760,7 @@ class _ContentManagementScreenState
                             child: Text(
                               item.categoryEn.trim().isNotEmpty
                                   ? 'EN: ${item.categoryEn}'
-                                  : 'EN Tag Missing',
+                                  : (isAr ? 'وسم إنجليزي ناقص' : 'EN Tag Missing'),
                               style: TextStyle(
                                 color: item.categoryEn.trim().isNotEmpty
                                     ? Colors.teal
@@ -391,7 +770,6 @@ class _ContentManagementScreenState
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 8,
@@ -404,7 +782,9 @@ class _ContentManagementScreenState
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: Text(
-                              item.isPublished ? 'Published' : 'Draft',
+                              item.isPublished
+                                  ? (isAr ? 'منشور' : 'Published')
+                                  : (isAr ? 'مسودة' : 'Draft'),
                               style: TextStyle(
                                 color: item.isPublished
                                     ? Colors.green
@@ -424,6 +804,25 @@ class _ContentManagementScreenState
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
+                      tooltip: isAr ? 'معاينة على الهاتف' : 'Mobile Preview',
+                      icon: Icon(
+                        Icons.phone_iphone_rounded,
+                        color: textColor.withValues(alpha: 0.55),
+                        size: 20,
+                      ),
+                      onPressed: () => showCmsMobilePreviewDialog(
+                        context,
+                        kind: CmsPreviewKind.content,
+                        title: item.title,
+                        body: item.contentText ?? '',
+                        category: item.category,
+                        imageUrl: item.mediaUrl,
+                        mediaLink: item.linkUrl,
+                        isDraft: !item.isPublished,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: isAr ? 'تعديل' : 'Edit',
                       icon: Icon(
                         Icons.edit_outlined,
                         color: textColor.withValues(alpha: 0.5),
@@ -435,6 +834,7 @@ class _ContentManagementScreenState
                       ),
                     ),
                     IconButton(
+                      tooltip: isAr ? 'حذف' : 'Delete',
                       icon: Icon(
                         Icons.delete_outline_rounded,
                         color: AppColors.error.withValues(alpha: 0.5),
@@ -466,9 +866,17 @@ class _ContentManagementScreenState
                 spacing: 8,
                 children: [
                   if (item.mediaUrl != null)
-                    _buildUrlChip(Icons.image_outlined, 'Media', textColor),
+                    _buildUrlChip(
+                      Icons.image_outlined,
+                      isAr ? 'صورة مرفقة' : 'Media',
+                      textColor,
+                    ),
                   if (item.linkUrl != null)
-                    _buildUrlChip(Icons.link_outlined, 'Link', textColor),
+                    _buildUrlChip(
+                      Icons.link_outlined,
+                      isAr ? 'رابط خارجي' : 'Link',
+                      textColor,
+                    ),
                 ],
               ),
             ],
@@ -849,6 +1257,24 @@ class _ContentManagementScreenState
                         fontWeight: FontWeight.w700,
                       ),
                     ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => showCmsMobilePreviewDialog(
+                      context,
+                      kind: CmsPreviewKind.content,
+                      title: titleController.text.trim(),
+                      body: descriptionController.text.trim(),
+                      category: categoryController.text.trim(),
+                      imageUrl: mediaUrlController.text.trim().isEmpty
+                          ? null
+                          : mediaUrlController.text.trim(),
+                      mediaLink: linkUrlController.text.trim().isEmpty
+                          ? null
+                          : linkUrlController.text.trim(),
+                      isDraft: !isPublished,
+                    ),
+                    icon: const Icon(Icons.phone_iphone_rounded, size: 16),
+                    label: Text(isAr ? 'معاينة الهاتف' : 'Preview'),
                   ),
                   TextButton.icon(
                     onPressed: canUndo
@@ -1409,25 +1835,34 @@ class _ContentManagementScreenState
                         ),
                         value: isPublished,
                         activeThumbColor: AppColors.primary,
-                        onChanged: (v) => setDialogState(() => isPublished = v),
+                        onChanged: (v) => setDialogState(() {
+                          isPublished = v;
+                          if (!v) notifyUsers = false;
+                        }),
                       ),
                       const SizedBox(height: 8),
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         controlAffinity: ListTileControlAffinity.leading,
                         dense: true,
-                        value: notifyUsers,
+                        value: isPublished && notifyUsers,
                         activeColor: AppColors.primary,
-                        onChanged: (v) =>
-                            setDialogState(() => notifyUsers = v ?? false),
+                        onChanged: isPublished
+                            ? (v) =>
+                                  setDialogState(() => notifyUsers = v ?? false)
+                            : null,
                         title: Text(
                           isAr ? 'إشعار جميع المستخدمين' : 'Notify all users',
                           style: TextStyle(color: primaryText, fontSize: 14),
                         ),
                         subtitle: Text(
-                          isAr
-                              ? 'يرسل إشعاراً وتنبيهاً داخل الجرس عند الحفظ.'
-                              : 'Push + bell entry to every user when saved.',
+                          isPublished
+                              ? (isAr
+                                    ? 'يرسل إشعاراً وتنبيهاً داخل الجرس عند النشر.'
+                                    : 'Push + bell entry to every user when published.')
+                              : (isAr
+                                    ? 'معطّل للمسودات — لا يُرسل إشعار قبل النشر.'
+                                    : 'Disabled for drafts — no push sent until published.'),
                           style: TextStyle(color: secondaryText, fontSize: 12),
                         ),
                       ),
@@ -1439,6 +1874,67 @@ class _ContentManagementScreenState
                 TextButton(
                   onPressed: () => Navigator.pop(context),
                   child: Text(isAr ? 'إلغاء' : 'Cancel'),
+                ),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.edit_note_rounded, size: 17),
+                  label: Text(isAr ? 'حفظ كمسودة' : 'Save Draft'),
+                  onPressed: () async {
+                    if (titleController.text.trim().isEmpty ||
+                        categoryController.text.trim().isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            isAr
+                                ? 'العنوان والتصنيف بالعربية مطلوبان'
+                                : 'Title and Category are required',
+                          ),
+                          backgroundColor: AppColors.error,
+                        ),
+                      );
+                      return;
+                    }
+                    final parsedTagsEn = tagsEnController.text
+                        .split(',')
+                        .map((e) => e.trim())
+                        .where((e) => e.isNotEmpty)
+                        .toList(growable: false);
+                    final draftContent = AppContent(
+                      id: content?.id ?? '',
+                      title: titleController.text.trim(),
+                      titleEn: titleEnController.text.trim(),
+                      category: categoryController.text.trim(),
+                      categoryEn: categoryEnController.text.trim(),
+                      tagsEn: parsedTagsEn,
+                      type: type,
+                      contentText: descriptionController.text.trim().isNotEmpty
+                          ? descriptionController.text.trim()
+                          : null,
+                      contentTextEn:
+                          descriptionEnController.text.trim().isNotEmpty
+                          ? descriptionEnController.text.trim()
+                          : null,
+                      mediaUrl: mediaUrlController.text.trim().isNotEmpty
+                          ? mediaUrlController.text.trim()
+                          : null,
+                      linkUrl: linkUrlController.text.trim().isNotEmpty
+                          ? linkUrlController.text.trim()
+                          : null,
+                      isPublished: false,
+                      moodTags: selectedMoodTags.toList(),
+                      createdAt: content?.createdAt ?? DateTime.now(),
+                    );
+                    if (isEditing) {
+                      await ref
+                          .read(adminContentProvider.notifier)
+                          .updateContent(draftContent, notifyUsers: false);
+                    } else {
+                      await ref
+                          .read(adminContentProvider.notifier)
+                          .addContent(draftContent, notifyUsers: false);
+                    }
+                    if (!context.mounted) return;
+                    Navigator.pop(context);
+                  },
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
@@ -1459,6 +1955,44 @@ class _ContentManagementScreenState
                         ),
                       );
                       return;
+                    }
+
+                    // Mandatory pre-publish URL & media validation when publishing
+                    if (isPublished) {
+                      final mediaUrl = mediaUrlController.text.trim();
+                      if (mediaUrl.isNotEmpty) {
+                        final imgRes =
+                            await PrePublishMediaValidator.checkImageUrl(
+                              mediaUrl,
+                            );
+                        if (!imgRes.isValid) {
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(imgRes.messageAr),
+                              backgroundColor: AppColors.error,
+                            ),
+                          );
+                          return;
+                        }
+                      }
+                      final linkUrl = linkUrlController.text.trim();
+                      if (linkUrl.isNotEmpty) {
+                        final linkRes =
+                            await PrePublishMediaValidator.checkLinkReachable(
+                              linkUrl,
+                            );
+                        if (!linkRes.isValid) {
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(linkRes.messageAr),
+                              backgroundColor: AppColors.error,
+                            ),
+                          );
+                          return;
+                        }
+                      }
                     }
 
                     final parsedTagsEn = tagsEnController.text
@@ -1493,22 +2027,25 @@ class _ContentManagementScreenState
                       createdAt: content?.createdAt ?? DateTime.now(),
                     );
 
+                    final shouldNotify = isPublished && notifyUsers;
                     if (isEditing) {
                       await ref
                           .read(adminContentProvider.notifier)
-                          .updateContent(newContent, notifyUsers: notifyUsers);
+                          .updateContent(newContent, notifyUsers: shouldNotify);
                     } else {
                       await ref
                           .read(adminContentProvider.notifier)
-                          .addContent(newContent, notifyUsers: notifyUsers);
+                          .addContent(newContent, notifyUsers: shouldNotify);
                     }
                     if (!context.mounted) return;
                     Navigator.pop(context);
                   },
                   child: Text(
-                    isEditing
-                        ? (isAr ? 'حفظ التعديلات' : 'Save')
-                        : (isAr ? 'إضافة المحتوى' : 'Add'),
+                    !isPublished
+                        ? (isAr ? 'حفظ كمسودة' : 'Save Draft')
+                        : (isEditing
+                              ? (isAr ? 'حفظ التعديلات' : 'Save')
+                              : (isAr ? 'نشر المحتوى' : 'Publish')),
                   ),
                 ),
               ],
@@ -1531,22 +2068,30 @@ class _ContentManagementScreenState
   }
 
   Future<void> _publishAllDrafts(List<AppContent> all) async {
-    final drafts = all.where((c) => !c.isPublished).toList();
-    if (drafts.isEmpty) return;
-    final notifier = ref.read(adminContentProvider.notifier);
-    for (final draft in drafts) {
-      await notifier.updateContent(draft.copyWith(isPublished: true));
-    }
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
+    final draftIds = all
+        .where((c) => !c.isPublished)
+        .map((c) => c.id)
+        .toList();
+    if (draftIds.isEmpty) return;
+    await ref
+        .read(adminContentProvider.notifier)
+        .bulkSetContentPublished(draftIds, true);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('${drafts.length} item(s) published'),
+        content: Text(
+          isAr
+              ? 'تم نشر ${draftIds.length} مسودة بنجاح'
+              : '${draftIds.length} item(s) published',
+        ),
         backgroundColor: AppColors.success,
       ),
     );
   }
 
   void _deleteContent(String id) async {
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
     final outerTheme = Theme.of(context);
     final isDark = outerTheme.brightness == Brightness.dark;
     final dialogBg = isDark ? AppColors.adminSurface : Colors.white;
@@ -1560,21 +2105,26 @@ class _ContentManagementScreenState
           data: outerTheme,
           child: AlertDialog(
             backgroundColor: dialogBg,
-            title: Text('Confirm Delete', style: TextStyle(color: primaryText)),
+            title: Text(
+              isAr ? 'تأكيد الحذف' : 'Confirm Delete',
+              style: TextStyle(color: primaryText),
+            ),
             content: Text(
-              'Are you sure you want to delete this content item? This action cannot be undone.',
+              isAr
+                  ? 'هل أنت متأكد من حذف هذا المحتوى نهائياً؟ لا يمكن التراجع عن هذا الإجراء.'
+                  : 'Are you sure you want to delete this content item? This action cannot be undone.',
               style: TextStyle(color: secondaryText),
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
+                child: Text(isAr ? 'إلغاء' : 'Cancel'),
               ),
               TextButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text(
-                  'Delete',
-                  style: TextStyle(color: AppColors.error),
+                child: Text(
+                  isAr ? 'حذف' : 'Delete',
+                  style: const TextStyle(color: AppColors.error),
                 ),
               ),
             ],
@@ -1737,6 +2287,8 @@ class _ImageUploadFieldState extends State<_ImageUploadField> {
   bool _uploading = false;
   double _progress = 0;
   String? _error;
+  bool _autoCrop = true;
+  CmsImageAspectPreset _aspectPreset = CmsImageAspectPreset.articleBanner;
 
   Future<void> _pickAndUpload() async {
     setState(() {
@@ -1755,15 +2307,23 @@ class _ImageUploadFieldState extends State<_ImageUploadField> {
         if (mounted) setState(() => _uploading = false);
         return;
       }
+      final rawBytes = await picked.readAsBytes();
+      final bytes = _autoCrop
+          ? await PrePublishMediaValidator.autoCropImageBytes(
+              rawBytes,
+              preset: _aspectPreset,
+            )
+          : rawBytes;
       final ts = DateTime.now().millisecondsSinceEpoch;
-      final ext = picked.name.contains('.')
-          ? picked.name.split('.').last.toLowerCase()
-          : 'jpg';
+      final ext = _autoCrop
+          ? 'png'
+          : (picked.name.contains('.')
+                ? picked.name.split('.').last.toLowerCase()
+                : 'jpg');
       final ref = FirebaseStorage.instance.ref('content_images/$ts.$ext');
-      final bytes = await picked.readAsBytes();
       final task = ref.putData(
         bytes,
-        SettableMetadata(contentType: 'image/$ext'),
+        SettableMetadata(contentType: _autoCrop ? 'image/png' : 'image/$ext'),
       );
       task.snapshotEvents.listen((s) {
         if (!mounted) return;
@@ -1782,7 +2342,7 @@ class _ImageUploadFieldState extends State<_ImageUploadField> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'Upload failed: $e';
+        _error = 'فشل رفع الصورة: $e';
         _uploading = false;
       });
     }
@@ -1806,9 +2366,9 @@ class _ImageUploadFieldState extends State<_ImageUploadField> {
                 style: TextStyle(color: widget.primaryText),
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
-                  labelText: 'Media / Image URL',
+                  labelText: 'رابط الصورة / الوسائط',
                   labelStyle: TextStyle(color: widget.secondaryText),
-                  hintText: 'Upload an image or paste a URL',
+                  hintText: 'ارفع صورة أو الصق رابطاً مباشراً',
                   hintStyle: TextStyle(color: widget.hintText),
                   enabledBorder: UnderlineInputBorder(
                     borderSide: BorderSide(color: widget.borderColor),
@@ -1829,12 +2389,56 @@ class _ImageUploadFieldState extends State<_ImageUploadField> {
                       ),
                     )
                   : const Icon(Icons.upload_rounded, size: 18),
-              label: Text(_uploading ? 'Uploading…' : 'Upload'),
+              label: Text(_uploading ? 'جارٍ الرفع...' : 'رفع صورة'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 foregroundColor: Colors.white,
               ),
             ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 12,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Checkbox(
+                  value: _autoCrop,
+                  activeColor: AppColors.primary,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  onChanged: _uploading
+                      ? null
+                      : (v) => setState(() => _autoCrop = v ?? true),
+                ),
+                Text(
+                  'قص وتنسيق تلقائي للمقاس المطلوب',
+                  style: TextStyle(color: widget.secondaryText, fontSize: 12),
+                ),
+              ],
+            ),
+            if (_autoCrop)
+              DropdownButton<CmsImageAspectPreset>(
+                value: _aspectPreset,
+                isDense: true,
+                style: TextStyle(color: widget.primaryText, fontSize: 12),
+                items: CmsImageAspectPreset.values
+                    .map(
+                      (p) => DropdownMenuItem(
+                        value: p,
+                        child: Text(p.labelAr),
+                      ),
+                    )
+                    .toList(),
+                onChanged: _uploading
+                    ? null
+                    : (v) {
+                        if (v != null) setState(() => _aspectPreset = v);
+                      },
+              ),
           ],
         ),
         if (_uploading)
@@ -1867,7 +2471,7 @@ class _ImageUploadFieldState extends State<_ImageUploadField> {
                 alignment: Alignment.center,
                 color: widget.borderColor,
                 child: Text(
-                  'Preview unavailable',
+                  'تعذّر عرض معاينة الصورة',
                   style: TextStyle(color: widget.secondaryText, fontSize: 12),
                 ),
               ),

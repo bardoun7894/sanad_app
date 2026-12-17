@@ -1402,6 +1402,30 @@ final isAdminProvider = Provider<bool>((ref) {
   return ref.watch(authProvider).isAdmin;
 });
 
+/// Canonical super-admin / platform owner allowlist (mirrors firestore.rules).
+const Set<String> kOwnerAdminEmails = {
+  'mbardouni44@gmail.com',
+  'sanadpsy@gmail.com',
+};
+
+const Set<String> kOwnerAdminUids = {
+  'LUAqWpsZf8S8Qf020gaWB9wRSD82',
+  '45VN8ZuxncaU65FIjx4PN6YSGP02',
+};
+
+bool isOwnerAdminUser(AuthUser? user) {
+  if (user == null) return false;
+  final email = user.email.trim().toLowerCase();
+  return kOwnerAdminEmails.contains(email) || kOwnerAdminUids.contains(user.uid);
+}
+
+/// Helper provider to check if current user is the platform owner
+/// (exclusively permitted to reveal/edit API secrets and edit RBAC matrices).
+final isOwnerAdminProvider = Provider<bool>((ref) {
+  final user = ref.watch(authProvider).user;
+  return isOwnerAdminUser(user);
+});
+
 /// Helper provider to check if user is an approved therapist
 final isApprovedTherapistProvider = Provider<bool>((ref) {
   return ref.watch(authProvider).isApprovedTherapist;

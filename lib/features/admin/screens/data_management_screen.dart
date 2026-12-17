@@ -19,6 +19,7 @@ import '../utils/csv_download_stub.dart'
     if (dart.library.js_interop) '../utils/csv_download_web.dart';
 import '../utils/users_csv.dart';
 import '../widgets/admin_bento_ui.dart';
+import '../widgets/rbac_permissions_matrix_card.dart';
 
 class _CollectionMeta {
   final String id;
@@ -94,9 +95,15 @@ const List<_CollectionMeta> _kTrackedCollections = [
     route: '/admin/community',
   ),
   _CollectionMeta(
+    id: 'admin_audit_logs',
+    labelAr: 'سجل التدقيق الإداري',
+    labelEn: 'Admin Audit Logs',
+    icon: Icons.admin_panel_settings_outlined,
+  ),
+  _CollectionMeta(
     id: 'activity_logs',
-    labelAr: 'سجل التدقيق',
-    labelEn: 'Audit Logs',
+    labelAr: 'سجل نشاط المستخدمين',
+    labelEn: 'User Activity Logs',
     icon: Icons.history_rounded,
   ),
 ];
@@ -159,7 +166,7 @@ final adminDataOverviewProvider = FutureProvider<DataOverviewSnapshot>((
     }
     canonicalUsers++;
     final role = (data['role'] as String? ?? 'user').toLowerCase();
-    if (role == 'admin') {
+    if (role == 'admin' || role == 'owner') {
       adminRoleCount++;
     } else if (role == 'therapist') {
       therapistRoleCount++;
@@ -188,8 +195,8 @@ final adminDataOverviewProvider = FutureProvider<DataOverviewSnapshot>((
   );
 });
 
-/// Builds a CSV export string for the audit log table.
-String buildAuditLogCsv(List<ActivityLog> logs) {
+/// Builds a CSV export string for either the Admin Audit Log or User Activity Log.
+String buildAuditLogCsv(List<ActivityLog> logs, {bool isAr = true}) {
   String esc(String value) {
     final clean = value.replaceAll('\r\n', ' ').replaceAll('\n', ' ');
     if (clean.contains(',') || clean.contains('"')) {
@@ -199,21 +206,26 @@ String buildAuditLogCsv(List<ActivityLog> logs) {
   }
 
   final buf = StringBuffer()
-    ..writeln('timestamp,type,actor_name,actor_uid,user_id,description');
+    ..writeln(
+      'timestamp,scope,type,actor_name,actor_uid,target_or_user_id,description',
+    );
   for (final log in logs) {
     buf.writeln(
       [
         esc(log.timestamp.toIso8601String()),
-        esc(log.type.name),
-        esc(log.userName),
+        esc(log.logScope),
+        esc(log.localizedTypeLabel(isAr)),
+        esc(log.actorName ?? log.userName),
         esc(log.actorUid ?? ''),
-        esc(log.userId),
-        esc(log.description),
+        esc(log.targetId?.isNotEmpty == true ? log.targetId! : log.userId),
+        esc(log.localizedDescription(isAr)),
       ].join(','),
     );
   }
   return buf.toString();
 }
+
+enum _AuditDateRange { all, today, last7Days, last30Days, custom }
 
 class DataManagementScreen extends ConsumerStatefulWidget {
   const DataManagementScreen({super.key});
@@ -227,6 +239,10 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String _selectedCategory = 'all';
+  String _selectedActor = 'all';
+  _AuditDateRange _dateRange = _AuditDateRange.all;
+  DateTimeRange? _customRange;
+  bool _showAdminAuditTab = true;
   bool _exporting = false;
 
   @override
@@ -237,10 +253,18 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
 
   bool _matchesCategory(ActivityType type, String category) {
     switch (category) {
+      case 'security':
+        return type == ActivityType.settingsChanged ||
+            type == ActivityType.rbacUpdated ||
+            type == ActivityType.secretRevealed ||
+            type == ActivityType.apiKeysUpdated ||
+            type == ActivityType.roleChanged;
       case 'users':
         return type == ActivityType.userRegistered ||
             type == ActivityType.userUpdated ||
             type == ActivityType.userSuspended ||
+            type == ActivityType.userBlocked ||
+            type == ActivityType.userUnblocked ||
             type == ActivityType.userDeleted;
       case 'therapists':
         return type == ActivityType.therapistApproved ||
@@ -249,8 +273,13 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
         return type == ActivityType.paymentVerified ||
             type == ActivityType.subscriptionAssigned ||
             type == ActivityType.subscriptionRevoked;
+      case 'content':
+        return type == ActivityType.campaignCreated ||
+            type == ActivityType.campaignCancelled ||
+            type == ActivityType.reportGenerated;
       case 'sessions':
         return type == ActivityType.bookingCreated ||
+            type == ActivityType.bookingCancelled ||
             type == ActivityType.sessionCompleted;
       case 'engagement':
         return type == ActivityType.moodLogged ||
@@ -261,35 +290,62 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
     }
   }
 
-  String _activityTypeLabel(ActivityType type, bool isAr) {
-    switch (type) {
-      case ActivityType.sessionCompleted:
-        return isAr ? 'جلسة مكتملة' : 'Session Completed';
-      case ActivityType.bookingCreated:
-        return isAr ? 'حجز جديد' : 'Booking Created';
-      case ActivityType.moodLogged:
-        return isAr ? 'تسجيل مزاج' : 'Mood Logged';
-      case ActivityType.postCreated:
-        return isAr ? 'منشور مجتمع' : 'Community Post';
-      case ActivityType.userRegistered:
-        return isAr ? 'تسجيل مستخدم' : 'User Registered';
-      case ActivityType.userUpdated:
-        return isAr ? 'تعديل مستخدم' : 'User Updated';
-      case ActivityType.userSuspended:
-        return isAr ? 'إيقاف حساب' : 'User Suspended';
-      case ActivityType.userDeleted:
-        return isAr ? 'حذف حساب' : 'User Deleted';
-      case ActivityType.therapistApproved:
-        return isAr ? 'اعتماد أخصائي' : 'Therapist Approved';
-      case ActivityType.therapistRejected:
-        return isAr ? 'رفض أخصائي' : 'Therapist Rejected';
-      case ActivityType.paymentVerified:
-        return isAr ? 'تأكيد دفع' : 'Payment Verified';
-      case ActivityType.subscriptionAssigned:
-        return isAr ? 'تفعيل اشتراك' : 'Subscription Assigned';
-      case ActivityType.subscriptionRevoked:
-        return isAr ? 'إلغاء اشتراك' : 'Subscription Revoked';
+  bool _matchesDateRange(DateTime ts) {
+    final now = DateTime.now();
+    switch (_dateRange) {
+      case _AuditDateRange.all:
+        return true;
+      case _AuditDateRange.today:
+        return ts.year == now.year &&
+            ts.month == now.month &&
+            ts.day == now.day;
+      case _AuditDateRange.last7Days:
+        return ts.isAfter(now.subtract(const Duration(days: 7)));
+      case _AuditDateRange.last30Days:
+        return ts.isAfter(now.subtract(const Duration(days: 30)));
+      case _AuditDateRange.custom:
+        if (_customRange == null) return true;
+        final start = DateTime(
+          _customRange!.start.year,
+          _customRange!.start.month,
+          _customRange!.start.day,
+        );
+        final end = DateTime(
+          _customRange!.end.year,
+          _customRange!.end.month,
+          _customRange!.end.day,
+          23,
+          59,
+          59,
+        );
+        return !ts.isBefore(start) && !ts.isAfter(end);
     }
+  }
+
+  List<ActivityLog> _applyAuditFilters(List<ActivityLog> logs, bool isAr) {
+    final filtered = logs.where((log) {
+      if (!_matchesCategory(log.type, _selectedCategory)) return false;
+      if (!_matchesDateRange(log.timestamp)) return false;
+      final actorLabel = (log.actorName?.isNotEmpty == true
+              ? log.actorName!
+              : log.userName)
+          .trim();
+      if (_selectedActor != 'all' && actorLabel != _selectedActor) {
+        return false;
+      }
+      if (_searchQuery.isEmpty) return true;
+      final localizedDesc = log.localizedDescription(isAr).toLowerCase();
+      final typeLabel = log.localizedTypeLabel(isAr).toLowerCase();
+      return actorLabel.toLowerCase().contains(_searchQuery) ||
+          log.description.toLowerCase().contains(_searchQuery) ||
+          localizedDesc.contains(_searchQuery) ||
+          typeLabel.contains(_searchQuery) ||
+          log.userId.toLowerCase().contains(_searchQuery) ||
+          (log.targetId?.toLowerCase().contains(_searchQuery) ?? false) ||
+          (log.actorUid?.toLowerCase().contains(_searchQuery) ?? false);
+    }).toList()
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    return filtered;
   }
 
   Color _activityTypeColor(ActivityType type) {
@@ -298,18 +354,31 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
       case ActivityType.paymentVerified:
       case ActivityType.subscriptionAssigned:
       case ActivityType.sessionCompleted:
+      case ActivityType.userUnblocked:
+      case ActivityType.campaignCreated:
         return AppColors.statusSuccess;
       case ActivityType.userSuspended:
+      case ActivityType.userBlocked:
       case ActivityType.userDeleted:
       case ActivityType.therapistRejected:
       case ActivityType.subscriptionRevoked:
+      case ActivityType.bookingCancelled:
+      case ActivityType.campaignCancelled:
+      case ActivityType.secretRevealed:
         return AppColors.statusDanger;
+      case ActivityType.settingsChanged:
+      case ActivityType.rbacUpdated:
+      case ActivityType.apiKeysUpdated:
+      case ActivityType.roleChanged:
+        return AppColors.statusWarning;
       case ActivityType.bookingCreated:
       case ActivityType.userRegistered:
+      case ActivityType.reportGenerated:
         return AppColors.primary;
       case ActivityType.userUpdated:
       case ActivityType.moodLogged:
       case ActivityType.postCreated:
+      case ActivityType.other:
         return const Color(0xFF0D9488);
     }
   }
@@ -398,14 +467,21 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
   }
 
   Future<void> _exportAuditCsv(List<ActivityLog> logs, bool isAr) async {
-    final csv = buildAuditLogCsv(logs);
+    final csv = buildAuditLogCsv(logs, isAr: isAr);
     final stamp = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    final filename = _showAdminAuditTab
+        ? 'sanad-admin-audit-log-$stamp.csv'
+        : 'sanad-user-activity-log-$stamp.csv';
     await _exportTextFile(
       content: csv,
-      filename: 'sanad_audit_log_$stamp.csv',
+      filename: filename,
       isAr: isAr,
-      successLabelAr: 'تم تصدير سجل التدقيق (${logs.length} عملية)',
-      successLabelEn: 'Exported audit log (${logs.length} entries)',
+      successLabelAr: _showAdminAuditTab
+          ? 'تم تصدير سجل التدقيق الإداري (${logs.length} عملية)'
+          : 'تم تصدير سجل نشاط المستخدمين (${logs.length} سجل)',
+      successLabelEn: _showAdminAuditTab
+          ? 'Exported Admin Audit Log (${logs.length} entries)'
+          : 'Exported User Activity Log (${logs.length} entries)',
     );
   }
 
@@ -416,7 +492,15 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
     final isMobile = AdminResponsive.isMobile(context);
 
     final overviewAsync = ref.watch(adminDataOverviewProvider);
-    final auditAsync = ref.watch(auditLogsProvider(100));
+    final adminAuditAsync = ref.watch(adminAuditLogsProvider(150));
+    final userActivityAsync = ref.watch(endUserActivityLogsProvider(150));
+
+    final activeAsync =
+        _showAdminAuditTab ? adminAuditAsync : userActivityAsync;
+    final activeFilteredLogs = _applyAuditFilters(
+      activeAsync.valueOrNull ?? const [],
+      isAr,
+    );
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -430,7 +514,7 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
               isAr: isAr,
               isMobile: isMobile,
               overview: overviewAsync.valueOrNull,
-              logs: auditAsync.valueOrNull ?? const [],
+              filteredLogs: activeFilteredLogs,
             ),
             const SizedBox(height: 22),
 
@@ -442,17 +526,16 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
             ),
             const SizedBox(height: 22),
 
-            // 2. Roles & Permissions Matrix
-            _buildRolesPermissionsSection(
-              overviewAsync: overviewAsync,
-              isDark: isDark,
-              isAr: isAr,
+            // 2. Interactive Editable Roles & Permissions Matrix (Spec 018 #11)
+            RbacPermissionsMatrixCard(
+              roleUserCounts: overviewAsync.valueOrNull?.roleCounts ?? const {},
             ),
             const SizedBox(height: 22),
 
-            // 3. Full Searchable Audit Log Viewer
+            // 3. Separated Chronological Admin Audit Log vs User Activity Log
             _buildAuditLogSection(
-              auditAsync: auditAsync,
+              adminAuditAsync: adminAuditAsync,
+              userActivityAsync: userActivityAsync,
               isDark: isDark,
               isAr: isAr,
             ),
@@ -468,7 +551,7 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
     required bool isAr,
     required bool isMobile,
     required DataOverviewSnapshot? overview,
-    required List<ActivityLog> logs,
+    required List<ActivityLog> filteredLogs,
   }) {
     return Wrap(
       spacing: 16,
@@ -514,8 +597,8 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
               const SizedBox(height: 6),
               Text(
                 isAr
-                    ? 'إحصائيات مباشرة لمجموعات Firestore، تصدير البيانات بصيغ CSV وJSON، مصفوفة الأدوار والصلاحيات، وسجل تدقيق كامل للعمليات الإدارية.'
-                    : 'Live Firestore collection metrics, CSV/JSON data exports, role-permission overview, and searchable admin audit trail.',
+                    ? 'إحصائيات مباشرة لمجموعات Firestore، تصدير البيانات بصيغ CSV وJSON، مصفوفة صلاحيات قابلة للتعديل، وسجل تدقيق إداري منفصل زمنياً.'
+                    : 'Live Firestore collection metrics, CSV/JSON data exports, editable RBAC matrix, and separated chronological audit trail.',
                 style: TextStyle(
                   fontSize: 13.5,
                   color: AdminBento.textSecondary(isDark),
@@ -532,7 +615,8 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
             OutlinedButton.icon(
               onPressed: () {
                 ref.invalidate(adminDataOverviewProvider);
-                ref.invalidate(auditLogsProvider(100));
+                ref.invalidate(adminAuditLogsProvider(150));
+                ref.invalidate(endUserActivityLogsProvider(150));
               },
               icon: const Icon(Icons.refresh_rounded, size: 17),
               label: Text(isAr ? 'تحديث الأرقام' : 'Refresh'),
@@ -550,12 +634,18 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
               label: Text(isAr ? 'ملخص البيانات JSON' : 'Manifest JSON'),
             ),
             ElevatedButton.icon(
-              onPressed: _exporting || logs.isEmpty
+              onPressed: _exporting || filteredLogs.isEmpty
                   ? null
-                  : () => _exportAuditCsv(logs, isAr),
+                  : () => _exportAuditCsv(filteredLogs, isAr),
               icon: const Icon(Icons.download_rounded, size: 17),
               label: Text(
-                isAr ? 'تصدير سجل التدقيق CSV' : 'Export Audit CSV',
+                _showAdminAuditTab
+                    ? (isAr
+                        ? 'تصدير السجل الإداري (${filteredLogs.length})'
+                        : 'Export Admin Audit (${filteredLogs.length})')
+                    : (isAr
+                        ? 'تصدير نشاط المستخدمين (${filteredLogs.length})'
+                        : 'Export User Activity (${filteredLogs.length})'),
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
@@ -762,68 +852,48 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
     );
   }
 
-  Widget _buildRolesPermissionsSection({
-    required AsyncValue<DataOverviewSnapshot> overviewAsync,
+  Widget _buildAuditLogSection({
+    required AsyncValue<List<ActivityLog>> adminAuditAsync,
+    required AsyncValue<List<ActivityLog>> userActivityAsync,
     required bool isDark,
     required bool isAr,
   }) {
-    final roleCounts = overviewAsync.valueOrNull?.roleCounts ?? const {};
-    final roles = [
-      (
-        key: 'admin',
-        title: isAr ? 'المشرف (Admin)' : 'Admin',
-        color: AppColors.primary,
-        icon: Icons.admin_panel_settings_outlined,
-        count: roleCounts['admin'],
-        perms: isAr
-            ? [
-                'إدارة المستخدمين والأخصائيين واعتماد الحسابات',
-                'اعتماد المدفوعات وتعديل الاشتراكات وإعدادات النظام',
-                'نشر المحتوى والتحديات والإشعارات والاطلاع على رحلة المستخدم',
-              ]
-            : [
-                'Manage users, therapists, and account approvals',
-                'Verify payments, assign subscriptions, and edit system settings',
-                'Publish CMS content, notifications, and view User Journey analytics',
-              ],
-      ),
-      (
-        key: 'therapist',
-        title: isAr ? 'الأخصائي (Therapist)' : 'Therapist',
-        color: const Color(0xFF0D9488),
-        icon: Icons.medical_services_outlined,
-        count: roleCounts['therapist'],
-        perms: isAr
-            ? [
-                'إدارة الجدول والأوقات المتاحة وقبول/إتمام الجلسات',
-                'التواصل مع العملاء المعينين والاطلاع على ملخص التقييمات',
-                'مقيد ببوابة الأخصائي فقط — بدون صلاحيات إدارية عامة',
-              ]
-            : [
-                'Manage availability schedule and confirm/complete sessions',
-                'Message assigned clients and view consented clinical summaries',
-                'Scoped to Therapist Portal only — no global admin privileges',
-              ],
-      ),
-      (
-        key: 'user',
-        title: isAr ? 'المستخدم (User)' : 'User / Patient',
-        color: const Color(0xFF0EA5E9),
-        icon: Icons.person_outline_rounded,
-        count: roleCounts['user'],
-        perms: isAr
-            ? [
-                'تسجيل المزاج، التحديات اليومية، والمذكرات المشفّرة محلياً',
-                'حجز الجلسات، المحادثة مع مساعد سند، والمشاركة في المجتمع',
-                'التحكم الكامل بخصوصية بياناته وموافقة الذكاء الاصطناعي',
-              ]
-            : [
-                'Mood tracking, daily challenges, and locally encrypted journal',
-                'Book therapist sessions, Musaid Sanad AI chat, and community',
-                'Full control over privacy preferences and AI data consent',
-              ],
-      ),
-    ];
+    final activeAsync =
+        _showAdminAuditTab ? adminAuditAsync : userActivityAsync;
+    final adminCount = adminAuditAsync.valueOrNull?.length ?? 0;
+    final userCount = userActivityAsync.valueOrNull?.length ?? 0;
+
+    final categories = _showAdminAuditTab
+        ? <(String, String)>[
+            ('all', isAr ? 'الكل' : 'All'),
+            ('security', isAr ? 'الأمان والإعدادات' : 'Security & Settings'),
+            ('therapists', isAr ? 'الأخصائيون' : 'Therapists'),
+            ('users', isAr ? 'المستخدمون' : 'Users'),
+            ('billing', isAr ? 'المدفوعات والاشتراكات' : 'Billing & Plans'),
+            ('content', isAr ? 'المحتوى والإشعارات' : 'Content & Push'),
+          ]
+        : <(String, String)>[
+            ('all', isAr ? 'الكل' : 'All'),
+            ('users', isAr ? 'التسجيلات' : 'Registrations'),
+            ('sessions', isAr ? 'الجلسات والحجوزات' : 'Sessions & Bookings'),
+            ('engagement', isAr ? 'المزاج والمجتمع' : 'Mood & Community'),
+          ];
+
+    final rawLogs = activeAsync.valueOrNull ?? const <ActivityLog>[];
+    final actors = <String>{
+      for (final log in rawLogs)
+        if ((log.actorName?.isNotEmpty == true ? log.actorName! : log.userName)
+            .trim()
+            .isNotEmpty)
+          (log.actorName?.isNotEmpty == true ? log.actorName! : log.userName)
+              .trim(),
+    }.toList()
+      ..sort();
+    final effectiveSelectedActor =
+        (_selectedActor == 'all' || actors.contains(_selectedActor))
+            ? _selectedActor
+            : 'all';
+    final filtered = _applyAuditFilters(rawLogs, isAr);
 
     return Container(
       width: double.infinity,
@@ -834,7 +904,7 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
         children: [
           Wrap(
             spacing: 12,
-            runSpacing: 8,
+            runSpacing: 10,
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
@@ -843,8 +913,8 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
                 children: [
                   Text(
                     isAr
-                        ? 'مصفوفة الأدوار والصلاحيات'
-                        : 'Roles & Permissions Matrix',
+                        ? 'سجل التدقيق الإداري ونشاط المستخدمين'
+                        : 'Admin Audit Log & User Activity',
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
@@ -854,8 +924,8 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
                   const SizedBox(height: 2),
                   Text(
                     isAr
-                        ? 'توزيع الحسابات حسب الدور وصلاحيات كل فئة داخل النظام'
-                        : 'Account breakdown by role and access scope across Sanad',
+                        ? 'فصل كامل ومرتب زمنياً (الأحدث أولاً) بين عمليات الإدارة وتفاعلات المستخدمين مع تصفية متقدمة وتصدير CSV.'
+                        : 'Separated chronological feeds (newest first) for Admin Audit actions vs End-User activity with filters and CSV export.',
                     style: TextStyle(
                       fontSize: 12.5,
                       color: AdminBento.textSecondary(isDark),
@@ -863,168 +933,52 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
                   ),
                 ],
               ),
-              OutlinedButton.icon(
-                onPressed: () => context.go('/admin/users'),
-                icon: const Icon(Icons.manage_accounts_outlined, size: 17),
-                label: Text(
-                  isAr
-                      ? 'إدارة الأدوار من شاشة المستخدمين'
-                      : 'Manage Roles in Users',
-                ),
+              SegmentedButton<bool>(
+                segments: [
+                  ButtonSegment<bool>(
+                    value: true,
+                    icon: const Icon(
+                      Icons.admin_panel_settings_outlined,
+                      size: 16,
+                    ),
+                    label: Text(
+                      isAr
+                          ? 'سجل التدقيق الإداري ($adminCount)'
+                          : 'Admin Audit ($adminCount)',
+                    ),
+                  ),
+                  ButtonSegment<bool>(
+                    value: false,
+                    icon: const Icon(Icons.people_outline_rounded, size: 16),
+                    label: Text(
+                      isAr
+                          ? 'نشاط المستخدمين ($userCount)'
+                          : 'User Activity ($userCount)',
+                    ),
+                  ),
+                ],
+                selected: {_showAdminAuditTab},
+                onSelectionChanged: (selection) {
+                  if (selection.isEmpty) return;
+                  setState(() {
+                    _showAdminAuditTab = selection.first;
+                    _selectedCategory = 'all';
+                    _selectedActor = 'all';
+                  });
+                },
               ),
             ],
           ),
           const SizedBox(height: 16),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final cols = constraints.maxWidth > 960 ? 3 : 1;
-              const spacing = 14.0;
-              final itemWidth =
-                  (constraints.maxWidth - spacing * (cols - 1)) / cols;
-              return Wrap(
-                spacing: spacing,
-                runSpacing: spacing,
-                children: roles.map((r) {
-                  return SizedBox(
-                    width: itemWidth,
-                    child: Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: AdminBento.surfaceMuted(isDark),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: AdminBento.border(isDark)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: r.color.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Icon(r.icon, color: r.color, size: 18),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  r.title,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: AdminBento.textPrimary(isDark),
-                                  ),
-                                ),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: r.color.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(99),
-                                ),
-                                child: Text(
-                                  r.count != null ? '${r.count}' : '…',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w800,
-                                    color: r.color,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          ...r.perms.map(
-                            (p) => Padding(
-                              padding: const EdgeInsets.only(bottom: 6),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Icon(
-                                    Icons.check_circle_outline_rounded,
-                                    size: 15,
-                                    color: r.color,
-                                  ),
-                                  const SizedBox(width: 7),
-                                  Expanded(
-                                    child: Text(
-                                      p,
-                                      style: TextStyle(
-                                        fontSize: 12.2,
-                                        height: 1.38,
-                                        color: AdminBento.textSecondary(isDark),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }).toList(),
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
 
-  Widget _buildAuditLogSection({
-    required AsyncValue<List<ActivityLog>> auditAsync,
-    required bool isDark,
-    required bool isAr,
-  }) {
-    final categories = <(String, String)>[
-      ('all', isAr ? 'الكل' : 'All'),
-      ('therapists', isAr ? 'الأخصائيون' : 'Therapists'),
-      ('users', isAr ? 'المستخدمون' : 'Users'),
-      ('billing', isAr ? 'المدفوعات والاشتراكات' : 'Billing & Plans'),
-      ('sessions', isAr ? 'الجلسات' : 'Sessions'),
-      ('engagement', isAr ? 'التفاعل والمجتمع' : 'Engagement'),
-    ];
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: AdminBento.cardDecoration(isDark),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            isAr ? 'سجل التدقيق والعمليات الإدارية' : 'Admin Audit Log',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: AdminBento.textPrimary(isDark),
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            isAr
-                ? 'آخر 100 عملية مسجلة في النظام مع بحث فوري وتصفية حسب النوع'
-                : 'Latest 100 recorded operations with instant search and category filters',
-            style: TextStyle(
-              fontSize: 12.5,
-              color: AdminBento.textSecondary(isDark),
-            ),
-          ),
-          const SizedBox(height: 14),
+          // Search + Actor + Date Range bar
           Wrap(
-            spacing: 12,
+            spacing: 10,
             runSpacing: 10,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               SizedBox(
-                width: 300,
+                width: 280,
                 child: TextField(
                   controller: _searchController,
                   onChanged: (v) =>
@@ -1042,8 +996,8 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
                           )
                         : null,
                     hintText: isAr
-                        ? 'ابحث باسم المنفذ أو الوصف أو المعرف...'
-                        : 'Search actor, description, or UID...',
+                        ? 'ابحث بالمنفذ أو نوع العملية أو المعرف...'
+                        : 'Search actor, action, description, or ID...',
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(10),
                       borderSide: BorderSide(color: AdminBento.border(isDark)),
@@ -1051,31 +1005,135 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
                   ),
                 ),
               ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: categories.map((c) {
-                  final selected = _selectedCategory == c.$1;
-                  return ChoiceChip(
-                    label: Text(c.$2),
-                    selected: selected,
-                    onSelected: (_) =>
-                        setState(() => _selectedCategory = c.$1),
-                    selectedColor: AppColors.primary.withValues(alpha: 0.16),
-                    labelStyle: TextStyle(
-                      fontSize: 12,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                      color: selected
-                          ? AppColors.primary
-                          : AdminBento.textPrimary(isDark),
+              if (actors.isNotEmpty)
+                SizedBox(
+                  width: 210,
+                  child: DropdownButtonFormField<String>(
+                    initialValue: effectiveSelectedActor,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      labelText: isAr ? 'المنفّذ / الحساب' : 'Actor',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 10,
+                      ),
                     ),
-                  );
-                }).toList(),
+                    items: [
+                      DropdownMenuItem(
+                        value: 'all',
+                        child: Text(isAr ? 'كل الحسابات' : 'All Actors'),
+                      ),
+                      ...actors.map(
+                        (a) => DropdownMenuItem(
+                          value: a,
+                          child: Text(a, overflow: TextOverflow.ellipsis),
+                        ),
+                      ),
+                    ],
+                    onChanged: (val) =>
+                        setState(() => _selectedActor = val ?? 'all'),
+                  ),
+                ),
+              DropdownButtonHideUnderline(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AdminBento.border(isDark)),
+                  ),
+                  child: DropdownButton<_AuditDateRange>(
+                    value: _dateRange,
+                    items: [
+                      DropdownMenuItem(
+                        value: _AuditDateRange.all,
+                        child: Text(isAr ? 'كل الأوقات' : 'All Time'),
+                      ),
+                      DropdownMenuItem(
+                        value: _AuditDateRange.today,
+                        child: Text(isAr ? 'اليوم' : 'Today'),
+                      ),
+                      DropdownMenuItem(
+                        value: _AuditDateRange.last7Days,
+                        child: Text(isAr ? 'آخر 7 أيام' : 'Last 7 Days'),
+                      ),
+                      DropdownMenuItem(
+                        value: _AuditDateRange.last30Days,
+                        child: Text(isAr ? 'آخر 30 يوماً' : 'Last 30 Days'),
+                      ),
+                      DropdownMenuItem(
+                        value: _AuditDateRange.custom,
+                        child: Text(
+                          _customRange == null
+                              ? (isAr ? 'نطاق مخصص...' : 'Custom Range...')
+                              : '${DateFormat('MM/dd').format(_customRange!.start)} - ${DateFormat('MM/dd').format(_customRange!.end)}',
+                        ),
+                      ),
+                    ],
+                    onChanged: (val) async {
+                      if (val == null) return;
+                      if (val == _AuditDateRange.custom) {
+                        final picked = await showDateRangePicker(
+                          context: context,
+                          firstDate: DateTime(2024),
+                          lastDate: DateTime.now().add(const Duration(days: 1)),
+                          initialDateRange: _customRange,
+                        );
+                        if (picked != null && mounted) {
+                          setState(() {
+                            _customRange = picked;
+                            _dateRange = _AuditDateRange.custom;
+                          });
+                        }
+                      } else {
+                        setState(() => _dateRange = val);
+                      }
+                    },
+                  ),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: _exporting || filtered.isEmpty
+                    ? null
+                    : () => _exportAuditCsv(filtered, isAr),
+                icon: const Icon(Icons.download_rounded, size: 16),
+                label: Text(
+                  isAr
+                      ? 'تصدير النتائج (${filtered.length})'
+                      : 'Export Filtered (${filtered.length})',
+                ),
               ),
             ],
           ),
+          const SizedBox(height: 12),
+
+          // Category chips
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: categories.map((c) {
+              final selected = _selectedCategory == c.$1;
+              return ChoiceChip(
+                label: Text(c.$2),
+                selected: selected,
+                onSelected: (_) => setState(() => _selectedCategory = c.$1),
+                selectedColor: AppColors.primary.withValues(alpha: 0.16),
+                labelStyle: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected
+                      ? AppColors.primary
+                      : AdminBento.textPrimary(isDark),
+                ),
+              );
+            }).toList(),
+          ),
           const SizedBox(height: 16),
-          auditAsync.when(
+
+          activeAsync.when(
             loading: () => const Padding(
               padding: EdgeInsets.symmetric(vertical: 28),
               child: Center(
@@ -1083,22 +1141,10 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
               ),
             ),
             error: (e, _) => Text(
-              isAr ? 'تعذر تحميل سجل التدقيق: $e' : 'Failed to load logs: $e',
+              isAr ? 'تعذر تحميل السجل: $e' : 'Failed to load logs: $e',
               style: const TextStyle(color: AppColors.error),
             ),
-            data: (logs) {
-              final filtered = logs.where((log) {
-                if (!_matchesCategory(log.type, _selectedCategory)) {
-                  return false;
-                }
-                if (_searchQuery.isEmpty) return true;
-                return log.userName.toLowerCase().contains(_searchQuery) ||
-                    log.description.toLowerCase().contains(_searchQuery) ||
-                    log.userId.toLowerCase().contains(_searchQuery) ||
-                    (log.actorUid?.toLowerCase().contains(_searchQuery) ??
-                        false);
-              }).toList();
-
+            data: (_) {
               if (filtered.isEmpty) {
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 28),
@@ -1106,7 +1152,7 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
                     child: Text(
                       isAr
                           ? 'لا توجد عمليات مطابقة للبحث أو التصفية الحالية'
-                          : 'No audit entries match the current filter',
+                          : 'No log entries match the current filter',
                       style: TextStyle(color: AdminBento.textSecondary(isDark)),
                     ),
                   ),
@@ -1125,6 +1171,12 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
                 itemBuilder: (context, idx) {
                   final log = filtered[idx];
                   final badgeColor = _activityTypeColor(log.type);
+                  final displayActor = log.actorName?.isNotEmpty == true
+                      ? log.actorName!
+                      : log.userName;
+                  final refId = (log.targetId?.isNotEmpty == true)
+                      ? log.targetId!
+                      : (log.actorUid ?? log.userId);
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     child: Row(
@@ -1149,7 +1201,7 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   Text(
-                                    log.userName,
+                                    displayActor,
                                     style: TextStyle(
                                       fontSize: 13.5,
                                       fontWeight: FontWeight.w700,
@@ -1166,7 +1218,7 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
                                       borderRadius: BorderRadius.circular(99),
                                     ),
                                     child: Text(
-                                      _activityTypeLabel(log.type, isAr),
+                                      log.localizedTypeLabel(isAr),
                                       style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w700,
@@ -1174,21 +1226,45 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
                                       ),
                                     ),
                                   ),
+                                  if (log.actorRole != null &&
+                                      log.actorRole!.isNotEmpty)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AdminBento.surfaceMuted(isDark),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        log.actorRole == 'owner'
+                                            ? (isAr ? 'مالك' : 'Owner')
+                                            : (isAr ? 'مشرف' : 'Admin'),
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: AdminBento.textSecondary(
+                                            isDark,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                 ],
                               ),
                               const SizedBox(height: 3),
                               Text(
-                                log.description,
+                                log.localizedDescription(isAr),
                                 style: TextStyle(
                                   fontSize: 12.8,
                                   color: AdminBento.textSecondary(isDark),
                                 ),
                               ),
-                              if ((log.actorUid ?? log.userId).isNotEmpty)
+                              if (refId.isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 2),
                                   child: Text(
-                                    'UID: ${log.actorUid ?? log.userId}',
+                                    isAr ? 'المرجع: $refId' : 'Ref: $refId',
                                     style: TextStyle(
                                       fontSize: 11,
                                       fontFamily: 'monospace',
@@ -1202,12 +1278,25 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
                           ),
                         ),
                         const SizedBox(width: 10),
-                        Text(
-                          df.format(log.timestamp),
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: AdminBento.textSecondary(isDark),
-                          ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              df.format(log.timestamp),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: AdminBento.textSecondary(isDark),
+                              ),
+                            ),
+                            Text(
+                              log.localizedTimeAgo(isAr),
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: AdminBento.textSecondary(isDark)
+                                    .withValues(alpha: 0.7),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),

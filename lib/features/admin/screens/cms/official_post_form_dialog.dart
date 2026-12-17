@@ -8,6 +8,8 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../auth/providers/auth_provider.dart';
 import '../../../community/models/post.dart';
 import '../../../community/repositories/community_repository.dart';
+import '../../widgets/cms_mobile_preview.dart';
+import '../../widgets/pre_publish_media_validator.dart';
 
 /// Admin CMS dialog for creating or editing an official Sanad Therapy post.
 class OfficialPostFormDialog extends ConsumerStatefulWidget {
@@ -25,7 +27,9 @@ class _OfficialPostFormDialogState
   late final TextEditingController _contentController;
   late final TextEditingController _imageUrlController;
   late PostCategory _category;
+  bool _isPublished = true;
   bool _notifyUsers = true;
+  bool _autoCropEnabled = true;
   bool _isUploading = false;
   bool _isSaving = false;
 
@@ -38,6 +42,7 @@ class _OfficialPostFormDialogState
     _contentController = TextEditingController(text: existing?.content ?? '');
     _imageUrlController = TextEditingController(text: existing?.imageUrl ?? '');
     _category = existing?.category ?? PostCategory.general;
+    _isPublished = existing?.isPublished ?? true;
     _notifyUsers = existing == null;
   }
 
@@ -52,15 +57,23 @@ class _OfficialPostFormDialogState
     final picker = ImagePicker();
     final picked = await picker.pickImage(
       source: ImageSource.gallery,
-      maxWidth: 1600,
-      imageQuality: 84,
+      maxWidth: 1800,
+      imageQuality: 88,
     );
     if (picked == null) return;
 
     setState(() => _isUploading = true);
     try {
-      final bytes = await picked.readAsBytes();
-      final ext = picked.name.split('.').last.toLowerCase();
+      final rawBytes = await picked.readAsBytes();
+      final uploadBytes = _autoCropEnabled
+          ? await PrePublishMediaValidator.autoCropImageBytes(
+              rawBytes,
+              preset: CmsImageAspectPreset.officialPost,
+            )
+          : rawBytes;
+      final ext = _autoCropEnabled
+          ? 'png'
+          : picked.name.split('.').last.toLowerCase();
       final safeExt = (ext == 'png' || ext == 'webp') ? ext : 'jpg';
       final fileName =
           'official_${DateTime.now().millisecondsSinceEpoch}.$safeExt';
@@ -69,7 +82,7 @@ class _OfficialPostFormDialogState
           .child('community_official_images')
           .child(fileName);
       await storageRef.putData(
-        bytes,
+        uploadBytes,
         SettableMetadata(contentType: 'image/$safeExt'),
       );
       final url = await storageRef.getDownloadURL();
@@ -80,7 +93,7 @@ class _OfficialPostFormDialogState
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Image upload failed: $e')),
+          SnackBar(content: Text('فشل رفع الصورة: $e')),
         );
       }
     } finally {
@@ -88,13 +101,39 @@ class _OfficialPostFormDialogState
     }
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit({required bool publish}) async {
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
     final content = _contentController.text.trim();
-    if (content.isEmpty) return;
+    if (content.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAr ? 'يرجى كتابة محتوى المنشور أولاً' : 'Post content is required',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
+    final imageUrl = _imageUrlController.text.trim();
+    if (publish && imageUrl.isNotEmpty) {
+      final check = await PrePublishMediaValidator.checkImageUrl(imageUrl);
+      if (!check.isValid) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(check.messageAr),
+              backgroundColor: AppColors.error,
+            ),
+          );
+        }
+        return;
+      }
+    }
 
     setState(() => _isSaving = true);
     try {
-      final imageUrl = _imageUrlController.text.trim();
       final repo = ref.read(communityRepositoryProvider);
       if (_isEditing) {
         await repo.updateOfficialPost(
@@ -102,6 +141,7 @@ class _OfficialPostFormDialogState
           content: content,
           category: _category,
           imageUrl: imageUrl.isEmpty ? null : imageUrl,
+          isPublished: publish,
         );
       } else {
         final adminUid = ref.read(authProvider).user?.uid ?? 'sanad_official';
@@ -110,7 +150,8 @@ class _OfficialPostFormDialogState
           category: _category,
           adminUid: adminUid,
           imageUrl: imageUrl.isEmpty ? null : imageUrl,
-          notifyUsers: _notifyUsers,
+          notifyUsers: publish && _notifyUsers,
+          isPublished: publish,
         );
       }
       if (mounted) Navigator.pop(context);
@@ -119,8 +160,9 @@ class _OfficialPostFormDialogState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              _isEditing ? 'Failed to update: $e' : 'Failed to publish: $e',
+              isAr ? 'فشل الحفظ: $e' : 'Failed to save: $e',
             ),
+            backgroundColor: AppColors.error,
           ),
         );
       }
@@ -136,13 +178,33 @@ class _OfficialPostFormDialogState
     final previewUrl = _imageUrlController.text.trim();
 
     return AlertDialog(
-      title: Text(
-        _isEditing
-            ? (isAr ? 'تعديل المنشور الرسمي' : 'Edit Official Post')
-            : (isAr ? 'نشر منشور رسمي' : 'Publish Official Post'),
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(
+              _isEditing
+                  ? (isAr ? 'تعديل المنشور الرسمي' : 'Edit Official Post')
+                  : (isAr ? 'إنشاء منشور رسمي' : 'Create Official Post'),
+            ),
+          ),
+          TextButton.icon(
+            onPressed: () => showCmsMobilePreviewDialog(
+              context,
+              kind: CmsPreviewKind.officialPost,
+              title: isAr ? 'سند ثيرابي' : 'Sanad Therapy',
+              body: _contentController.text.trim(),
+              category: PostCategoryData.getLabel(_category, strings: strings),
+              imageUrl: previewUrl.isEmpty ? null : previewUrl,
+              author: 'سند ثيرابي',
+              isDraft: !_isPublished,
+            ),
+            icon: const Icon(Icons.phone_iphone_rounded, size: 17),
+            label: Text(isAr ? 'معاينة الهاتف' : 'Mobile Preview'),
+          ),
+        ],
       ),
       content: SizedBox(
-        width: 520,
+        width: 540,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -172,6 +234,7 @@ class _OfficialPostFormDialogState
               TextField(
                 controller: _contentController,
                 maxLines: 5,
+                onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
                   labelText: isAr ? 'محتوى المنشور' : 'Post Content',
                   border: const OutlineInputBorder(),
@@ -206,7 +269,25 @@ class _OfficialPostFormDialogState
                   ),
                 ],
               ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _autoCropEnabled,
+                activeColor: AppColors.primary,
+                onChanged: (v) => setState(() => _autoCropEnabled = v ?? true),
+                title: Text(
+                  isAr
+                      ? 'قص وتعديل أبعاد الصورة تلقائياً (${CmsImageAspectPreset.officialPost.labelAr})'
+                      : 'Auto-crop uploaded image (4:3 — 1200×900)',
+                  style: const TextStyle(fontSize: 12.5),
+                ),
+              ),
               if (previewUrl.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                PrePublishValidationBar(
+                  imageUrlController: _imageUrlController,
+                ),
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -214,12 +295,12 @@ class _OfficialPostFormDialogState
                       borderRadius: BorderRadius.circular(10),
                       child: CachedNetworkImage(
                         imageUrl: previewUrl,
-                        width: 64,
-                        height: 64,
+                        width: 84,
+                        height: 63,
                         fit: BoxFit.cover,
                         errorWidget: (_, __, ___) => Container(
-                          width: 64,
-                          height: 64,
+                          width: 84,
+                          height: 63,
                           color: Colors.black12,
                           child: const Icon(Icons.broken_image_outlined),
                         ),
@@ -244,12 +325,41 @@ class _OfficialPostFormDialogState
                   ],
                 ),
               ],
+              const SizedBox(height: 10),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _isPublished,
+                activeThumbColor: AppColors.primary,
+                onChanged: (v) => setState(() {
+                  _isPublished = v;
+                  if (!v) _notifyUsers = false;
+                }),
+                title: Text(
+                  isAr ? 'نشر المنشور للمستخدمين' : 'Published in app',
+                ),
+                subtitle: Text(
+                  _isPublished
+                      ? (isAr
+                            ? 'يظهر مباشرة في تبويب «من سند ثيرابي»'
+                            : 'Visible in Official feed')
+                      : (isAr
+                            ? 'محفوظ كمسودة — غير مرئي للمستخدمين ولا يرسل إشعارات'
+                            : 'Saved as draft — hidden from users'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: _isPublished
+                        ? AppColors.statusSuccess
+                        : AppColors.statusWarning,
+                  ),
+                ),
+              ),
               if (!_isEditing) ...[
-                const SizedBox(height: 12),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  value: _notifyUsers,
-                  onChanged: (v) => setState(() => _notifyUsers = v),
+                  value: _isPublished && _notifyUsers,
+                  onChanged: _isPublished
+                      ? (v) => setState(() => _notifyUsers = v)
+                      : null,
                   title: Text(
                     isAr
                         ? 'إرسال إشعار لجميع المستخدمين'
@@ -266,8 +376,13 @@ class _OfficialPostFormDialogState
           onPressed: _isSaving ? null : () => Navigator.pop(context),
           child: Text(isAr ? 'إلغاء' : 'Cancel'),
         ),
+        OutlinedButton.icon(
+          onPressed: _isSaving ? null : () => _submit(publish: false),
+          icon: const Icon(Icons.edit_note_rounded, size: 17),
+          label: Text(isAr ? 'حفظ كمسودة' : 'Save Draft'),
+        ),
         ElevatedButton(
-          onPressed: _isSaving ? null : _submit,
+          onPressed: _isSaving ? null : () => _submit(publish: _isPublished),
           style: ElevatedButton.styleFrom(
             backgroundColor: AppColors.primary,
             foregroundColor: Colors.white,
@@ -282,9 +397,11 @@ class _OfficialPostFormDialogState
                   ),
                 )
               : Text(
-                  _isEditing
-                      ? (isAr ? 'حفظ التعديلات' : 'Save Changes')
-                      : (isAr ? 'نشر الآن' : 'Publish'),
+                  !_isPublished
+                      ? (isAr ? 'حفظ كمسودة' : 'Save Draft')
+                      : (_isEditing
+                            ? (isAr ? 'حفظ التعديلات' : 'Save Changes')
+                            : (isAr ? 'نشر الآن' : 'Publish')),
                 ),
         ),
       ],

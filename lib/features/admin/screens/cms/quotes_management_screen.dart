@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/admin_content_provider.dart';
 import '../../models/cms_models.dart';
+import '../../widgets/cms_mobile_preview.dart';
 import '../../widgets/monthly_calendar_import_dialog.dart';
 import '../../../../core/l10n/language_provider.dart';
 import '../../../../core/providers/system_settings_provider.dart';
@@ -18,6 +19,105 @@ class QuotesManagementScreen extends ConsumerStatefulWidget {
 
 class _QuotesManagementScreenState
     extends ConsumerState<QuotesManagementScreen> {
+  final Set<String> _selectedIds = {};
+  bool _bulkWorking = false;
+
+  Future<void> _bulkToggleActive(bool active, bool isAr) async {
+    final ids = _selectedIds.toList();
+    if (ids.isEmpty) return;
+    setState(() => _bulkWorking = true);
+    try {
+      await ref
+          .read(adminContentProvider.notifier)
+          .bulkSetQuotesActive(ids, active);
+      if (!mounted) return;
+      setState(() => _selectedIds.clear());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            active
+                ? (isAr
+                      ? 'تم تفعيل ${ids.length} اقتباس'
+                      : 'Activated ${ids.length} quotes')
+                : (isAr
+                      ? 'تم إيقاف ${ids.length} اقتباس'
+                      : 'Deactivated ${ids.length} quotes'),
+          ),
+          backgroundColor: AppColors.statusSuccess,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _bulkWorking = false);
+    }
+  }
+
+  Future<void> _bulkDelete(bool isAr) async {
+    final ids = _selectedIds.toList();
+    if (ids.isEmpty) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isAr ? 'تأكيد الحذف الجماعي' : 'Confirm Bulk Delete'),
+        content: Text(
+          isAr
+              ? 'هل أنت متأكد من حذف ${ids.length} اقتباس نهائياً؟'
+              : 'Permanently delete ${ids.length} selected quotes?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(isAr ? 'إلغاء' : 'Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(isAr ? 'حذف الكل' : 'Delete All'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    setState(() => _bulkWorking = true);
+    try {
+      await ref.read(adminContentProvider.notifier).bulkDeleteQuotes(ids);
+      if (!mounted) return;
+      setState(() => _selectedIds.clear());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAr
+                ? 'تم حذف ${ids.length} اقتباس بنجاح'
+                : 'Deleted ${ids.length} quotes',
+          ),
+          backgroundColor: AppColors.statusSuccess,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _bulkWorking = false);
+    }
+  }
+
+  String _localizeQuoteCategory(String raw, bool isAr) {
+    if (!isAr) return raw;
+    switch (raw.toLowerCase()) {
+      case 'general':
+        return 'عام';
+      case 'inspirational':
+        return 'تحفيزي';
+      case 'mental health':
+        return 'صحة نفسية';
+      case 'anxiety':
+        return 'القلق';
+      case 'hope':
+        return 'الأمل';
+      default:
+        return raw;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(adminContentProvider);
@@ -26,6 +126,9 @@ class _QuotesManagementScreenState
         ref.watch(systemSettingsProvider).valueOrNull ?? const SystemSettings();
     final theme = Theme.of(context);
     final textColor = theme.textTheme.bodyLarge?.color ?? Colors.white;
+    final allSelected =
+        state.quotes.isNotEmpty &&
+        state.quotes.every((q) => _selectedIds.contains(q.id));
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -37,6 +140,29 @@ class _QuotesManagementScreenState
           style: TextStyle(color: textColor),
         ),
         actions: [
+          if (state.quotes.isNotEmpty)
+            TextButton.icon(
+              onPressed: () {
+                setState(() {
+                  if (allSelected) {
+                    _selectedIds.clear();
+                  } else {
+                    _selectedIds.addAll(state.quotes.map((q) => q.id));
+                  }
+                });
+              },
+              icon: Icon(
+                allSelected
+                    ? Icons.deselect_rounded
+                    : Icons.select_all_rounded,
+                size: 17,
+              ),
+              label: Text(
+                allSelected
+                    ? (isAr ? 'إلغاء التحديد' : 'Deselect all')
+                    : (isAr ? 'تحديد الكل' : 'Select all'),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
             child: OutlinedButton.icon(
@@ -54,6 +180,7 @@ class _QuotesManagementScreenState
           ),
           IconButton(
             icon: Icon(Icons.refresh_rounded, color: textColor),
+            tooltip: isAr ? 'تحديث' : 'Refresh',
             onPressed: () =>
                 ref.read(adminContentProvider.notifier).loadQuotes(),
           ),
@@ -130,6 +257,66 @@ class _QuotesManagementScreenState
               ),
             ),
           ),
+          if (_selectedIds.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: AppColors.primary.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      isAr
+                          ? 'تم تحديد ${_selectedIds.length} اقتباس'
+                          : '${_selectedIds.length} selected',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    ElevatedButton.icon(
+                      onPressed: _bulkWorking
+                          ? null
+                          : () => _bulkToggleActive(true, isAr),
+                      icon: const Icon(Icons.check_circle_outline, size: 16),
+                      label: Text(isAr ? 'تفعيل المحدد' : 'Activate'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _bulkWorking
+                          ? null
+                          : () => _bulkToggleActive(false, isAr),
+                      icon: const Icon(Icons.pause_circle_outline, size: 16),
+                      label: Text(isAr ? 'إيقاف المحدد' : 'Deactivate'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _bulkWorking ? null : () => _bulkDelete(isAr),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.error,
+                      ),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                      label: Text(isAr ? 'حذف المحدد' : 'Delete'),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() => _selectedIds.clear()),
+                      child: Text(isAr ? 'إلغاء التحديد' : 'Clear'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           Expanded(
             child: state.isLoading && state.quotes.isEmpty
                 ? const Center(
@@ -140,6 +327,7 @@ class _QuotesManagementScreenState
                     itemCount: state.quotes.length,
                     itemBuilder: (context, index) {
                       final quote = state.quotes[index];
+                      final isSelected = _selectedIds.contains(quote.id);
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 16),
                         child: GlassCard(
@@ -150,33 +338,109 @@ class _QuotesManagementScreenState
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.primary.withValues(
-                                        alpha: 0.1,
+                                  Row(
+                                    children: [
+                                      Checkbox(
+                                        value: isSelected,
+                                        activeColor: AppColors.primary,
+                                        onChanged: (v) {
+                                          setState(() {
+                                            if (v == true) {
+                                              _selectedIds.add(quote.id);
+                                            } else {
+                                              _selectedIds.remove(quote.id);
+                                            }
+                                          });
+                                        },
                                       ),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      quote.category.toUpperCase(),
-                                      style: const TextStyle(
-                                        color: AppColors.primary,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.primary.withValues(
+                                            alpha: 0.1,
+                                          ),
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          _localizeQuoteCategory(
+                                            quote.category,
+                                            isAr,
+                                          ),
+                                          style: const TextStyle(
+                                            color: AppColors.primary,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
                                       ),
-                                    ),
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: (quote.isActive
+                                                  ? AppColors.statusSuccess
+                                                  : AppColors.statusWarning)
+                                              .withValues(alpha: 0.14),
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                        ),
+                                        child: Text(
+                                          quote.isActive
+                                              ? (isAr ? 'مفعّل' : 'Active')
+                                              : (isAr ? 'موقوف' : 'Paused'),
+                                          style: TextStyle(
+                                            color: quote.isActive
+                                                ? AppColors.statusSuccess
+                                                : AppColors.statusWarning,
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                   Row(
                                     children: [
                                       IconButton(
+                                        tooltip: isAr
+                                            ? 'معاينة على الهاتف'
+                                            : 'Mobile Preview',
+                                        icon: Icon(
+                                          Icons.phone_iphone_rounded,
+                                          color: textColor.withValues(
+                                            alpha: 0.6,
+                                          ),
+                                          size: 20,
+                                        ),
+                                        onPressed: () =>
+                                            showCmsMobilePreviewDialog(
+                                              context,
+                                              kind: CmsPreviewKind.dailyQuote,
+                                              title: _localizeQuoteCategory(
+                                                quote.category,
+                                                isAr,
+                                              ),
+                                              body: quote.text,
+                                              author: quote.author,
+                                              category: _localizeQuoteCategory(
+                                                quote.category,
+                                                isAr,
+                                              ),
+                                              isDraft: !quote.isActive,
+                                            ),
+                                      ),
+                                      IconButton(
+                                        tooltip: isAr ? 'تعديل' : 'Edit',
                                         icon: Icon(
                                           Icons.edit_outlined,
                                           color: textColor.withValues(
-                                            alpha: 0.5,
+                                            alpha: 0.6,
                                           ),
                                           size: 20,
                                         ),
@@ -184,10 +448,11 @@ class _QuotesManagementScreenState
                                             _showQuoteDialog(quote),
                                       ),
                                       IconButton(
+                                        tooltip: isAr ? 'حذف' : 'Delete',
                                         icon: Icon(
                                           Icons.delete_outline_rounded,
                                           color: AppColors.error.withValues(
-                                            alpha: 0.5,
+                                            alpha: 0.7,
                                           ),
                                           size: 20,
                                         ),
@@ -197,19 +462,19 @@ class _QuotesManagementScreenState
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 12),
+                              const SizedBox(height: 10),
                               Text(
-                                '"${quote.text}"',
+                                '«${quote.text}»',
                                 style: TextStyle(
                                   color: textColor,
                                   fontSize: 16,
                                   fontStyle: FontStyle.italic,
-                                  height: 1.4,
+                                  height: 1.5,
                                 ),
                               ),
-                              const SizedBox(height: 12),
+                              const SizedBox(height: 10),
                               Text(
-                                '- ${quote.author}',
+                                '— ${quote.author}',
                                 style: TextStyle(
                                   color: textColor.withValues(alpha: 0.6),
                                   fontWeight: FontWeight.w600,
@@ -228,12 +493,14 @@ class _QuotesManagementScreenState
   }
 
   void _showQuoteDialog([DailyQuote? quote]) {
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
     final textController = TextEditingController(text: quote?.text);
     final textEnController = TextEditingController(text: quote?.textEn);
     final authorController = TextEditingController(text: quote?.author);
     final authorEnController = TextEditingController(text: quote?.authorEn);
     String category = quote?.category ?? 'General';
-    bool notifyUsers = true;
+    bool isActive = quote?.isActive ?? true;
+    bool notifyUsers = false;
 
     showDialog(
       context: context,
@@ -245,153 +512,217 @@ class _QuotesManagementScreenState
         final borderColor = isDark ? AppColors.adminBorder : AppColors.border;
         return StatefulBuilder(
           builder: (context, setLocal) => AlertDialog(
-        backgroundColor: dialogBg,
-        title: Text(
-          quote == null ? 'Add Quote' : 'Edit Quote',
-          style: TextStyle(color: primaryText),
-        ),
-        content: SizedBox(
-          width: 480,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+            backgroundColor: dialogBg,
+            title: Row(
               children: [
-                TextField(
-                  controller: textController,
-                  maxLines: 3,
-                  textDirection: TextDirection.rtl,
-                  style: TextStyle(color: primaryText),
-                  decoration: InputDecoration(
-                    labelText: 'Quote (Arabic) *',
-                    labelStyle: TextStyle(color: secondaryText),
-                    enabledBorder: UnderlineInputBorder(
-                      borderSide: BorderSide(color: borderColor),
-                    ),
+                Expanded(
+                  child: Text(
+                    quote == null
+                        ? (isAr ? 'إضافة اقتباس يومي' : 'Add Quote')
+                        : (isAr ? 'تعديل الاقتباس' : 'Edit Quote'),
+                    style: TextStyle(color: primaryText),
                   ),
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: textEnController,
-                  maxLines: 3,
-                  style: TextStyle(color: primaryText),
-                  decoration: InputDecoration(
-                    labelText: 'Quote (English)',
-                    labelStyle: TextStyle(color: secondaryText),
-                    enabledBorder: UnderlineInputBorder(
-                      borderSide: BorderSide(color: borderColor),
-                    ),
+                TextButton.icon(
+                  onPressed: () => showCmsMobilePreviewDialog(
+                    context,
+                    kind: CmsPreviewKind.dailyQuote,
+                    title: _localizeQuoteCategory(category, isAr),
+                    body: textController.text.trim(),
+                    author: authorController.text.trim().isEmpty
+                        ? 'سند ثيرابي'
+                        : authorController.text.trim(),
+                    category: _localizeQuoteCategory(category, isAr),
+                    isDraft: !isActive,
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: authorController,
-                  textDirection: TextDirection.rtl,
-                  style: TextStyle(color: primaryText),
-                  decoration: InputDecoration(
-                    labelText: 'Author (Arabic)',
-                    labelStyle: TextStyle(color: secondaryText),
-                    enabledBorder: UnderlineInputBorder(
-                      borderSide: BorderSide(color: borderColor),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: authorEnController,
-                  style: TextStyle(color: primaryText),
-                  decoration: InputDecoration(
-                    labelText: 'Author (English)',
-                    labelStyle: TextStyle(color: secondaryText),
-                    enabledBorder: UnderlineInputBorder(
-                      borderSide: BorderSide(color: borderColor),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-              initialValue: category,
-              dropdownColor: dialogBg,
-              style: TextStyle(color: primaryText),
-              decoration: InputDecoration(
-                labelText: 'Category',
-                labelStyle: TextStyle(color: secondaryText),
-                enabledBorder: UnderlineInputBorder(
-                  borderSide: BorderSide(color: borderColor),
-                ),
-              ),
-              items:
-                  [
-                    'General',
-                    'Inspirational',
-                    'Mental Health',
-                    'Anxiety',
-                    'Hope',
-                  ].map((c) {
-                    return DropdownMenuItem(value: c, child: Text(c));
-                  }).toList(),
-              onChanged: (v) => category = v!,
-                ),
-                const SizedBox(height: 16),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  dense: true,
-                  value: notifyUsers,
-                  activeColor: AppColors.primary,
-                  onChanged: (v) =>
-                      setLocal(() => notifyUsers = v ?? false),
-                  title: Text(
-                    'Notify all users',
-                    style: TextStyle(color: primaryText, fontSize: 14),
-                  ),
-                  subtitle: Text(
-                    'Sends a push + bell entry to every user.',
-                    style:
-                        TextStyle(color: secondaryText, fontSize: 12),
-                  ),
+                  icon: const Icon(Icons.phone_iphone_rounded, size: 17),
+                  label: Text(isAr ? 'معاينة' : 'Preview'),
                 ),
               ],
             ),
+            content: SizedBox(
+              width: 480,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: textController,
+                      maxLines: 3,
+                      textDirection: TextDirection.rtl,
+                      style: TextStyle(color: primaryText),
+                      decoration: InputDecoration(
+                        labelText: isAr
+                            ? 'نص الاقتباس (بالعربية) *'
+                            : 'Quote (Arabic) *',
+                        labelStyle: TextStyle(color: secondaryText),
+                        enabledBorder: UnderlineInputBorder(
+                          borderSide: BorderSide(color: borderColor),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: textEnController,
+                      maxLines: 3,
+                      style: TextStyle(color: primaryText),
+                      decoration: InputDecoration(
+                        labelText: isAr
+                            ? 'نص الاقتباس (بالإنجليزية)'
+                            : 'Quote (English)',
+                        labelStyle: TextStyle(color: secondaryText),
+                        enabledBorder: UnderlineInputBorder(
+                          borderSide: BorderSide(color: borderColor),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: authorController,
+                      textDirection: TextDirection.rtl,
+                      style: TextStyle(color: primaryText),
+                      decoration: InputDecoration(
+                        labelText: isAr
+                            ? 'القائل / المصدر (بالعربية)'
+                            : 'Author (Arabic)',
+                        labelStyle: TextStyle(color: secondaryText),
+                        enabledBorder: UnderlineInputBorder(
+                          borderSide: BorderSide(color: borderColor),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: authorEnController,
+                      style: TextStyle(color: primaryText),
+                      decoration: InputDecoration(
+                        labelText: isAr
+                            ? 'القائل / المصدر (بالإنجليزية)'
+                            : 'Author (English)',
+                        labelStyle: TextStyle(color: secondaryText),
+                        enabledBorder: UnderlineInputBorder(
+                          borderSide: BorderSide(color: borderColor),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    DropdownButtonFormField<String>(
+                      initialValue: category,
+                      dropdownColor: dialogBg,
+                      style: TextStyle(color: primaryText),
+                      decoration: InputDecoration(
+                        labelText: isAr ? 'التصنيف' : 'Category',
+                        labelStyle: TextStyle(color: secondaryText),
+                        enabledBorder: UnderlineInputBorder(
+                          borderSide: BorderSide(color: borderColor),
+                        ),
+                      ),
+                      items:
+                          [
+                            'General',
+                            'Inspirational',
+                            'Mental Health',
+                            'Anxiety',
+                            'Hope',
+                          ].map((c) {
+                            return DropdownMenuItem(
+                              value: c,
+                              child: Text(_localizeQuoteCategory(c, isAr)),
+                            );
+                          }).toList(),
+                      onChanged: (v) => setLocal(() => category = v!),
+                    ),
+                    const SizedBox(height: 12),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: isActive,
+                      activeThumbColor: AppColors.primary,
+                      onChanged: (v) => setLocal(() {
+                        isActive = v;
+                        if (!v) notifyUsers = false;
+                      }),
+                      title: Text(
+                        isAr ? 'مفعّل في التطبيق' : 'Active in app',
+                        style: TextStyle(color: primaryText, fontSize: 14),
+                      ),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      dense: true,
+                      value: isActive && notifyUsers,
+                      activeColor: AppColors.primary,
+                      onChanged: isActive
+                          ? (v) => setLocal(() => notifyUsers = v ?? false)
+                          : null,
+                      title: Text(
+                        isAr ? 'إشعار جميع المستخدمين' : 'Notify all users',
+                        style: TextStyle(color: primaryText, fontSize: 14),
+                      ),
+                      subtitle: Text(
+                        isAr
+                            ? 'يرسل إشعاراً وتنبيهاً داخل الجرس لكل مستخدم.'
+                            : 'Sends a push + bell entry to every user.',
+                        style: TextStyle(color: secondaryText, fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(isAr ? 'إلغاء' : 'Cancel'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () async {
+                  if (textController.text.trim().isEmpty) return;
+                  final newQuote = DailyQuote(
+                    id: quote?.id ?? '',
+                    text: textController.text.trim(),
+                    textEn: textEnController.text.trim(),
+                    author: authorController.text.trim().isEmpty
+                        ? 'سند ثيرابي'
+                        : authorController.text.trim(),
+                    authorEn: authorEnController.text.trim(),
+                    category: category,
+                    isActive: isActive,
+                    publishDate: quote?.publishDate ?? DateTime.now(),
+                  );
+                  if (quote == null) {
+                    await ref
+                        .read(adminContentProvider.notifier)
+                        .addQuote(
+                          newQuote,
+                          notifyUsers: isActive && notifyUsers,
+                        );
+                  } else {
+                    await ref
+                        .read(adminContentProvider.notifier)
+                        .updateQuote(
+                          newQuote,
+                          notifyUsers: isActive && notifyUsers,
+                        );
+                  }
+                  if (!context.mounted) return;
+                  Navigator.pop(context);
+                },
+                child: Text(isAr ? 'حفظ' : 'Save'),
+              ),
+            ],
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () async {
-              final newQuote = DailyQuote(
-                id: quote?.id ?? '',
-                text: textController.text.trim(),
-                textEn: textEnController.text.trim(),
-                author: authorController.text.trim(),
-                authorEn: authorEnController.text.trim(),
-                category: category,
-                publishDate: quote?.publishDate ?? DateTime.now(),
-              );
-              if (quote == null) {
-                await ref
-                    .read(adminContentProvider.notifier)
-                    .addQuote(newQuote, notifyUsers: notifyUsers);
-              } else {
-                await ref
-                    .read(adminContentProvider.notifier)
-                    .updateQuote(newQuote, notifyUsers: notifyUsers);
-              }
-              if (!context.mounted) return;
-              Navigator.pop(context);
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-      );
+        );
       },
     );
   }
 
   void _deleteQuote(String id) async {
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) {
@@ -400,29 +731,31 @@ class _QuotesManagementScreenState
         final primaryText = isDark ? Colors.white : AppColors.textPrimary;
         final secondaryText = isDark ? Colors.white70 : AppColors.textSecondary;
         return AlertDialog(
-        backgroundColor: dialogBg,
-        title: Text(
-          'Confirm Delete',
-          style: TextStyle(color: primaryText),
-        ),
-        content: Text(
-          'Are you sure you want to delete this quote?',
-          style: TextStyle(color: secondaryText),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+          backgroundColor: dialogBg,
+          title: Text(
+            isAr ? 'تأكيد الحذف' : 'Confirm Delete',
+            style: TextStyle(color: primaryText),
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text(
-              'Delete',
-              style: TextStyle(color: AppColors.error),
+          content: Text(
+            isAr
+                ? 'هل أنت متأكد من حذف هذا الاقتباس؟'
+                : 'Are you sure you want to delete this quote?',
+            style: TextStyle(color: secondaryText),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(isAr ? 'إلغاء' : 'Cancel'),
             ),
-          ),
-        ],
-      );
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(
+                isAr ? 'حذف' : 'Delete',
+                style: const TextStyle(color: AppColors.error),
+              ),
+            ),
+          ],
+        );
       },
     );
     if (confirm == true) {

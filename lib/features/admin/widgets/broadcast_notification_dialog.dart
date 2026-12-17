@@ -1,6 +1,8 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../services/admin_chat_service.dart';
+import '../services/duplicate_message_guard.dart';
 import 'notification_destination_picker.dart';
 
 /// Admin-only composer for sending a general announcement to every user's
@@ -59,6 +61,21 @@ class _BroadcastNotificationDialogState
       return;
     }
 
+    final dupCheck = await DuplicateMessageGuard.checkBroadcast(
+      firestore: FirebaseFirestore.instance,
+      title: title,
+      body: body,
+    );
+    if (!mounted) return;
+    if (dupCheck.isDuplicate) {
+      final proceed = await DuplicateMessageGuard.confirmDuplicateSend(
+        context,
+        result: dupCheck,
+        recipientLabel: 'جميع المستخدمين',
+      );
+      if (!proceed || !mounted) return;
+    }
+
     setState(() {
       _isSending = true;
       _error = null;
@@ -87,7 +104,7 @@ class _BroadcastNotificationDialogState
       if (!mounted) return;
       setState(() {
         _isSending = false;
-        _error = 'Send failed: $e';
+        _error = 'فشل الإرسال: $e';
       });
     }
   }
@@ -102,7 +119,7 @@ class _BroadcastNotificationDialogState
         children: [
           Icon(Icons.notifications_active_rounded, color: AppColors.primary),
           const SizedBox(width: 12),
-          const Expanded(child: Text('إرسال إشعار / Send Notification')),
+          const Expanded(child: Text('إرسال إشعار جماعي')),
         ],
       ),
       content: SizedBox(
@@ -127,7 +144,7 @@ class _BroadcastNotificationDialogState
                 maxLength: 80,
                 enabled: !_isSending,
                 decoration: InputDecoration(
-                  labelText: 'العنوان / Title',
+                  labelText: 'عنوان الإشعار',
                   hintText: 'مثلاً: ميزة جديدة متاحة الآن',
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
@@ -144,7 +161,7 @@ class _BroadcastNotificationDialogState
                 maxLength: 280,
                 enabled: !_isSending,
                 decoration: InputDecoration(
-                  labelText: 'نص الإشعار / Message',
+                  labelText: 'نص الإشعار',
                   hintText: 'اكتب نص الإشعار هنا…',
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
@@ -182,8 +199,8 @@ class _BroadcastNotificationDialogState
                 const SizedBox(height: 12),
                 _ResultBanner(
                   text: report.isSuccess
-                      ? 'Sent to ${report.sentCount} users.'
-                      : 'Sent to ${report.sentCount}, failed ${report.failedCount}.',
+                      ? 'تم الإرسال إلى ${report.sentCount} مستخدم.'
+                      : 'تم الإرسال إلى ${report.sentCount}، فشل ${report.failedCount}.',
                   color: report.isSuccess
                       ? Colors.green
                       : AppColors.statusWarning,
@@ -200,7 +217,7 @@ class _BroadcastNotificationDialogState
       actions: [
         TextButton(
           onPressed: _isSending ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: const Text('إلغاء'),
         ),
         ElevatedButton.icon(
           onPressed: _isSending ? null : _send,
@@ -214,7 +231,7 @@ class _BroadcastNotificationDialogState
                   ),
                 )
               : const Icon(Icons.campaign_rounded),
-          label: Text(_isSending ? 'Sending…' : 'Send to All'),
+          label: Text(_isSending ? 'جارٍ الإرسال...' : 'إرسال للجميع'),
           style: ElevatedButton.styleFrom(
             backgroundColor: AppColors.primary,
             foregroundColor: Colors.white,

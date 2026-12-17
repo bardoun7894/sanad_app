@@ -1,33 +1,16 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/l10n/language_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
-import '../../therapist_portal/models/therapist_profile.dart';
+import '../services/admin_global_search_service.dart';
 import 'admin_bento_ui.dart';
 import 'global_search_dropdown.dart';
 
-enum SearchResultType { patient, clinician, appointment }
-
-class SearchResult {
-  final String id;
-  final String title;
-  final String subtitle;
-  final SearchResultType type;
-  final String route;
-  final Object? extra;
-
-  SearchResult({
-    required this.id,
-    required this.title,
-    required this.subtitle,
-    required this.type,
-    required this.route,
-    this.extra,
-  });
-}
+export '../services/admin_global_search_service.dart'
+    show SearchResult, SearchResultType;
 
 class GlobalSearchBar extends ConsumerStatefulWidget {
   final double width;
@@ -48,6 +31,8 @@ class _GlobalSearchBarState extends ConsumerState<GlobalSearchBar> {
   final _focusNode = FocusNode();
   final _layerLink = LayerLink();
   OverlayEntry? _overlayEntry;
+  Timer? _debounce;
+  int _searchSeq = 0;
   List<SearchResult> _results = [];
   bool _isSearching = false;
 
@@ -59,6 +44,7 @@ class _GlobalSearchBarState extends ConsumerState<GlobalSearchBar> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _searchController.dispose();
     _focusNode.removeListener(_onFocusChange);
     _focusNode.dispose();
@@ -68,11 +54,11 @@ class _GlobalSearchBarState extends ConsumerState<GlobalSearchBar> {
 
   void _onFocusChange() {
     if (mounted) setState(() {});
-    if (_focusNode.hasFocus && _searchController.text.isNotEmpty) {
+    if (_focusNode.hasFocus && _searchController.text.trim().isNotEmpty) {
       _showOverlay();
     } else if (!_focusNode.hasFocus) {
       Future.delayed(const Duration(milliseconds: 200), () {
-        if (!_focusNode.hasFocus) {
+        if (mounted && !_focusNode.hasFocus) {
           _removeOverlay();
         }
       });
@@ -81,13 +67,15 @@ class _GlobalSearchBarState extends ConsumerState<GlobalSearchBar> {
 
   void _showOverlay() {
     _removeOverlay();
+    if (!mounted) return;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final s = S(ref.read(languageProvider).language);
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
 
     _overlayEntry = OverlayEntry(
       builder: (context) => Positioned(
-        width: 360,
+        width: 460,
         child: CompositedTransformFollower(
           link: _layerLink,
           targetAnchor: isRtl ? Alignment.bottomRight : Alignment.bottomLeft,
@@ -100,6 +88,7 @@ class _GlobalSearchBarState extends ConsumerState<GlobalSearchBar> {
               results: _results,
               isSearching: _isSearching,
               isDark: isDark,
+              isAr: isAr,
               s: s,
               onResultTap: (result) {
                 if (result.extra != null) {
@@ -126,7 +115,10 @@ class _GlobalSearchBarState extends ConsumerState<GlobalSearchBar> {
   }
 
   void _onSearchChanged(String query) {
-    if (query.isEmpty) {
+    _debounce?.cancel();
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) {
+      _searchSeq++;
       setState(() {
         _results = [];
         _isSearching = false;
@@ -135,11 +127,22 @@ class _GlobalSearchBarState extends ConsumerState<GlobalSearchBar> {
       return;
     }
 
-    setState(() => _isSearching = true);
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
+    // Show instant page matches immediately while Firestore results load.
+    final quickPages = AdminGlobalSearchService.searchPages(trimmed, isAr: isAr);
+    setState(() {
+      _results = quickPages;
+      _isSearching = true;
+    });
     _showOverlay();
 
-    _performSearch(query).then((searchResults) {
-      if (!mounted) return;
+    final seq = ++_searchSeq;
+    _debounce = Timer(const Duration(milliseconds: 260), () async {
+      final searchResults = await AdminGlobalSearchService.searchAll(
+        query: trimmed,
+        isAr: isAr,
+      );
+      if (!mounted || seq != _searchSeq) return;
       setState(() {
         _results = searchResults;
         _isSearching = false;
@@ -148,77 +151,20 @@ class _GlobalSearchBarState extends ConsumerState<GlobalSearchBar> {
     });
   }
 
-  Future<List<SearchResult>> _performSearch(String query) async {
-    final lowerQuery = query.toLowerCase();
-    final results = <SearchResult>[];
-
-    try {
-      final usersSnapshot = await FirebaseFirestore.instance
-          .collection('users')
-          .where('role', isEqualTo: 'user')
-          .limit(5)
-          .get();
-
-      for (final doc in usersSnapshot.docs) {
-        final data = doc.data();
-        final name = (data['name'] as String? ?? '').toLowerCase();
-        final email = (data['email'] as String? ?? '').toLowerCase();
-
-        if (name.contains(lowerQuery) || email.contains(lowerQuery)) {
-          results.add(
-            SearchResult(
-              id: doc.id,
-              title: data['name'] ?? 'Unknown User',
-              subtitle: data['email'] ?? 'No email',
-              type: SearchResultType.patient,
-              route: '/admin/users/${doc.id}',
-            ),
-          );
-        }
-      }
-
-      final therapistsSnapshot = await FirebaseFirestore.instance
-          .collection('therapists')
-          .limit(5)
-          .get();
-
-      for (final doc in therapistsSnapshot.docs) {
-        final data = doc.data();
-        final name = (data['name'] as String? ?? '').toLowerCase();
-        final title = (data['title'] as String? ?? '').toLowerCase();
-
-        if (name.contains(lowerQuery) || title.contains(lowerQuery)) {
-          final therapistProfile = TherapistProfile.fromFirestore(doc);
-          results.add(
-            SearchResult(
-              id: doc.id,
-              title: data['name'] ?? 'Unknown Therapist',
-              subtitle: data['title'] ?? 'Therapist',
-              type: SearchResultType.clinician,
-              route: '/admin/therapists/${doc.id}',
-              extra: therapistProfile,
-            ),
-          );
-        }
-      }
-
-      return results.take(6).toList();
-    } catch (e) {
-      debugPrint('Search error: $e');
-      return [];
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isMobile = AdminResponsive.isMobile(context);
-    final s = S(ref.watch(languageProvider).language);
+
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
+    final searchHint = isAr
+        ? 'ابحث في المستخدمين، الأخصائيين، المحتوى، الصفحات...'
+        : 'Search users, therapists, content, pages...';
 
     if (isMobile || widget.forceCompact) {
       return AdminHeaderIconButton(
         icon: Icons.search_rounded,
-        tooltip: s.searchUsersCliniciansDot,
+        tooltip: searchHint,
         onTap: () => _openMobileSearch(context),
       );
     }
@@ -254,7 +200,7 @@ class _GlobalSearchBarState extends ConsumerState<GlobalSearchBar> {
           decoration: InputDecoration(
             filled: false,
             isDense: true,
-            hintText: s.searchUsersCliniciansDot,
+            hintText: searchHint,
             hintStyle: TextStyle(
               fontSize: 12.5,
               color: AdminBento.textSecondary(isDark),
@@ -283,10 +229,13 @@ class _GlobalSearchBarState extends ConsumerState<GlobalSearchBar> {
                       minHeight: 32,
                     ),
                     onPressed: () {
+                      _debounce?.cancel();
+                      _searchSeq++;
                       _searchController.clear();
                       _removeOverlay();
                       setState(() {
                         _results = [];
+                        _isSearching = false;
                       });
                     },
                   )
@@ -306,7 +255,9 @@ class _GlobalSearchBarState extends ConsumerState<GlobalSearchBar> {
 
   void _openMobileSearch(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final s = S(ref.read(languageProvider).language);
+    final lang = ref.read(languageProvider).language;
+    final s = S(lang);
+    final isAr = lang == AppLanguage.arabic;
 
     showModalBottomSheet(
       context: context,
@@ -314,6 +265,7 @@ class _GlobalSearchBarState extends ConsumerState<GlobalSearchBar> {
       backgroundColor: Colors.transparent,
       builder: (sheetContext) => MobileSearchSheet(
         isDark: isDark,
+        isAr: isAr,
         s: s,
         onResultTap: (result) {
           Navigator.pop(sheetContext);

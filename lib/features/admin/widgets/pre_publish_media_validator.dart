@@ -25,11 +25,13 @@ enum CmsImageAspectPreset {
 
 class MediaCheckResult {
   final bool isValid;
+  final bool isWarning;
   final String messageAr;
   final int? statusCode;
 
   const MediaCheckResult({
     required this.isValid,
+    this.isWarning = false,
     required this.messageAr,
     this.statusCode,
   });
@@ -98,8 +100,16 @@ class PrePublishMediaValidator {
         statusCode: res.statusCode,
         messageAr: 'الرابط أعاد خطأ (HTTP ${res.statusCode}) — يرجى التحقق منه قبل النشر.',
       );
-    } catch (e) {
-      return MediaCheckResult(
+    } on http.ClientException {
+      // On Flutter Web, cross-origin servers without CORS headers throw ClientException
+      // even when the link is valid. Warn clearly without falsely blocking valid URLs.
+      return const MediaCheckResult(
+        isValid: true,
+        isWarning: true,
+        messageAr: 'صيغة الرابط صحيحة، لكن الخادم الخارجي يمنع الفحص التلقائي (CORS) — يُنصح بفتحه للتأكد.',
+      );
+    } catch (_) {
+      return const MediaCheckResult(
         isValid: false,
         messageAr: 'تعذر الوصول إلى الرابط (تحقق من الاتصال أو صلاحية الرابط).',
       );
@@ -147,6 +157,12 @@ class PrePublishMediaValidator {
         isValid: false,
         statusCode: res.statusCode,
         messageAr: 'الصورة غير متاحة (HTTP ${res.statusCode}).',
+      );
+    } on http.ClientException {
+      return const MediaCheckResult(
+        isValid: true,
+        isWarning: true,
+        messageAr: 'صيغة رابط الصورة صحيحة، لكن الخادم يمنع الفحص المباشر (CORS) — تحقق من المعاينة.',
       );
     } catch (_) {
       return const MediaCheckResult(

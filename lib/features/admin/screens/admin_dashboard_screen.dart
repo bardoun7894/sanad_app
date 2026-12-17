@@ -229,6 +229,7 @@ class AdminDashboardScreen extends ConsumerWidget {
                 ref.invalidate(recentActivityProvider);
                 ref.invalidate(incompleteProfilesProvider);
                 ref.invalidate(pendingHandoffsProvider);
+                ref.invalidate(adminDailyTasksProvider);
               },
               borderRadius: BorderRadius.circular(12),
               child: Container(

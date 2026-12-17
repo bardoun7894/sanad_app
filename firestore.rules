@@ -43,7 +43,21 @@ service cloud.firestore {
         request.auth.uid == 'LUAqWpsZf8S8Qf020gaWB9wRSD82' ||
         request.auth.uid == '45VN8ZuxncaU65FIjx4PN6YSGP02' ||
         // 3. Firestore document fallback (for backwards compatibility)
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'owner']
+      );
+    }
+
+    // Check if caller is the platform Owner (super-admin) — exclusively allowed
+    // to read/write sensitive API credentials and edit RBAC permission matrices.
+    function isOwnerAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.owner == true ||
+        request.auth.token.email == 'mbardouni44@gmail.com' ||
+        request.auth.token.email == 'sanadpsy@gmail.com' ||
+        request.auth.uid == 'LUAqWpsZf8S8Qf020gaWB9wRSD82' ||
+        request.auth.uid == '45VN8ZuxncaU65FIjx4PN6YSGP02' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.is_owner == true
       );
     }
 
@@ -605,9 +619,14 @@ service cloud.firestore {
     }
 
     // System Settings
-    // API keys document is admin-only (read AND write) — contains sensitive keys (OpenAI, Gemini)
+    // API keys document is owner-only (read AND write) — contains sensitive keys (OpenAI, Gemini, PayPal, Freemius)
     match /system_settings/api_keys {
-      allow read, write: if isAdmin();
+      allow read, write: if isOwnerAdmin();
+    }
+    // Editable RBAC permission matrix: readable by authenticated users/admins, editable by Owner only
+    match /system_settings/rbac_permissions {
+      allow read: if isAuthenticated();
+      allow write: if isOwnerAdmin();
     }
     // Client config: non-secret client-side keys (Zego, FCM) — readable by authenticated users
     match /system_settings/client_config {
@@ -634,11 +653,22 @@ service cloud.firestore {
       );
     }
 
-    // Activity Logs - Admin read, authenticated users can create
+    // Separated immutable Admin Audit Logs (Spec 018 #11)
+    match /admin_audit_logs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    // Activity Logs - Admin read, authenticated users can create end-user logs only (no spoofing admin scope)
     match /activity_logs/{logId} {
       allow read: if isAdmin();
-      allow create: if isAuthenticated();
-      allow update, delete: if isAdmin();
+      allow create: if isAuthenticated() && (
+        !('log_scope' in request.resource.data) ||
+        request.resource.data.log_scope != 'admin' ||
+        isAdmin()
+      );
+      allow update, delete: if false;
     }
 
     // Reviews (Spec 014) — Verified post-session ratings & public reviews.

@@ -77,7 +77,7 @@ class DuplicateMessageGuard {
     required FirebaseFirestore firestore,
     required String userId,
     required String messageText,
-    Duration window = const Duration(hours: 24),
+    Duration window = const Duration(days: 7),
   }) async {
     if (userId.trim().isEmpty || messageText.trim().isEmpty) {
       return DuplicateMessageCheckResult.none;
@@ -87,16 +87,27 @@ class DuplicateMessageGuard {
     final cutoff = DateTime.now().subtract(window);
 
     try {
-      final notifSnap = await firestore
-          .collection('notifications')
-          .where('user_id', isEqualTo: userId)
-          .orderBy('created_at', descending: true)
-          .limit(30)
-          .get()
-          .timeout(const Duration(seconds: 6));
+      QuerySnapshot<Map<String, dynamic>> notifSnap;
+      try {
+        notifSnap = await firestore
+            .collection('notifications')
+            .where('user_id', isEqualTo: userId)
+            .orderBy('created_at', descending: true)
+            .limit(30)
+            .get()
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {
+        // Fallback when composite index (user_id + created_at) is not present.
+        notifSnap = await firestore
+            .collection('notifications')
+            .where('user_id', isEqualTo: userId)
+            .limit(50)
+            .get()
+            .timeout(const Duration(seconds: 6));
+      }
       for (final doc in notifSnap.docs) {
         final data = doc.data();
-        final ts = data['created_at'];
+        final ts = data['created_at'] ?? data['timestamp'];
         final sentAt = ts is Timestamp ? ts.toDate() : DateTime.now();
         if (sentAt.isBefore(cutoff)) continue;
         final combined =
@@ -110,21 +121,43 @@ class DuplicateMessageGuard {
         }
       }
     } catch (_) {
-      // Fallback safely if index is missing.
+      // Non-fatal.
     }
 
     try {
-      final chatSnap = await firestore
-          .collection('support_chats')
-          .doc(userId)
-          .collection('messages')
-          .orderBy('created_at', descending: true)
-          .limit(20)
-          .get()
-          .timeout(const Duration(seconds: 6));
+      QuerySnapshot<Map<String, dynamic>> chatSnap;
+      try {
+        // AdminChatService writes `timestamp` on support_chats/{uid}/messages.
+        chatSnap = await firestore
+            .collection('support_chats')
+            .doc(userId)
+            .collection('messages')
+            .orderBy('timestamp', descending: true)
+            .limit(30)
+            .get()
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {
+        chatSnap = await firestore
+            .collection('support_chats')
+            .doc(userId)
+            .collection('messages')
+            .limit(30)
+            .get()
+            .timeout(const Duration(seconds: 6));
+      }
       for (final doc in chatSnap.docs) {
         final data = doc.data();
-        final ts = data['created_at'] ?? data['timestamp'];
+        // Only treat outbound admin/system messages as duplicates.
+        final senderRole = (data['sender_role'] ?? '').toString().toLowerCase();
+        final isAdminMsg =
+            data['is_admin'] == true ||
+            senderRole == 'admin' ||
+            senderRole == 'system' ||
+            (data['sender_id'] == 'admin') ||
+            (data['is_admin'] == null && senderRole.isEmpty);
+        if (!isAdminMsg) continue;
+
+        final ts = data['timestamp'] ?? data['created_at'];
         final sentAt = ts is Timestamp ? ts.toDate() : DateTime.now();
         if (sentAt.isBefore(cutoff)) continue;
         final text = (data['content'] ?? data['text'] ?? '').toString().trim();
@@ -143,17 +176,78 @@ class DuplicateMessageGuard {
     );
   }
 
+  /// Checks recent broadcast campaigns (`notification_campaigns`) to prevent
+  /// accidentally dispatching the exact same broadcast twice in a row.
+  static Future<DuplicateMessageCheckResult> checkBroadcast({
+    required FirebaseFirestore firestore,
+    required String title,
+    required String body,
+    String? audienceKey,
+    Duration window = const Duration(days: 7),
+  }) async {
+    final candidate = '$title $body'.trim();
+    if (candidate.isEmpty) return DuplicateMessageCheckResult.none;
+
+    final history = <({String text, DateTime sentAt})>[];
+    final cutoff = DateTime.now().subtract(window);
+
+    try {
+      final snap = await firestore
+          .collection('notification_campaigns')
+          .orderBy('created_at', descending: true)
+          .limit(30)
+          .get()
+          .timeout(const Duration(seconds: 6));
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        final status = (data['status'] ?? '').toString().toLowerCase();
+        if (status == 'cancelled' || status == 'failed') continue;
+        if (audienceKey != null && audienceKey.isNotEmpty) {
+          final existingAudience = (data['audience_type'] ?? data['target_group'] ?? '')
+              .toString();
+          if (existingAudience.isNotEmpty && existingAudience != audienceKey) {
+            continue;
+          }
+        }
+        final ts = data['sent_at'] ?? data['created_at'];
+        final sentAt = ts is Timestamp ? ts.toDate() : DateTime.now();
+        if (sentAt.isBefore(cutoff)) continue;
+        final combined =
+            '${data['title'] ?? ''} ${data['body'] ?? ''}'.trim();
+        if (combined.isNotEmpty) {
+          history.add((text: combined, sentAt: sentAt));
+        }
+      }
+    } catch (_) {
+      // Non-fatal.
+    }
+
+    return detectInHistory(
+      candidateText: candidate,
+      recentMessages: history,
+      window: window,
+    );
+  }
+
   /// Displays a clear Arabic warning confirmation dialog before sending a
-  /// duplicate message to the same user. Returns `true` if admin overrides.
+  /// duplicate message or broadcast. Returns `true` if admin overrides.
   static Future<bool> confirmDuplicateSend(
     BuildContext context, {
     required DuplicateMessageCheckResult result,
     String? recipientLabel,
   }) async {
     if (!result.isDuplicate) return true;
-    final hoursAgo = result.lastSentAt == null
-        ? ''
-        : ' (آخر إرسال قبل ${DateTime.now().difference(result.lastSentAt!).inMinutes < 60 ? '${DateTime.now().difference(result.lastSentAt!).inMinutes} دقيقة' : '${DateTime.now().difference(result.lastSentAt!).inHours} ساعة'})';
+    String agoLabel = '';
+    if (result.lastSentAt != null) {
+      final diff = DateTime.now().difference(result.lastSentAt!);
+      if (diff.inMinutes < 60) {
+        agoLabel = ' (آخر إرسال قبل ${diff.inMinutes} دقيقة)';
+      } else if (diff.inHours < 24) {
+        agoLabel = ' (آخر إرسال قبل ${diff.inHours} ساعة)';
+      } else {
+        agoLabel = ' (آخر إرسال قبل ${diff.inDays} يوم)';
+      }
+    }
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -165,7 +259,7 @@ class DuplicateMessageGuard {
         ),
         title: const Text('تنبيه تكرار الرسالة'),
         content: Text(
-          'تم إرسال رسالة مطابقة لنفس المستخدم${recipientLabel != null ? ' ($recipientLabel)' : ''} مسبقاً ${result.matchCount} مرة خلال آخر ٢٤ ساعة$hoursAgo.\n\nهل تريد المتابعة وإرسالها مرة أخرى؟',
+          'تم إرسال رسالة مطابقة${recipientLabel != null ? ' ($recipientLabel)' : ' لنفس المستلم'} مسبقاً ${result.matchCount} مرة خلال الفترة الأخيرة$agoLabel.\n\nهل تريد المتابعة وإرسالها مرة أخرى؟',
         ),
         actions: [
           TextButton(
