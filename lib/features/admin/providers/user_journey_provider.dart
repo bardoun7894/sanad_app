@@ -363,6 +363,7 @@ class TopActiveUser {
 
 class UserJourneyInsights {
   final String generatedAt;
+  final bool cached;
   final int windowDays;
   final String timezone;
   final JourneyTotals totals;
@@ -379,6 +380,7 @@ class UserJourneyInsights {
 
   const UserJourneyInsights({
     required this.generatedAt,
+    this.cached = false,
     required this.windowDays,
     required this.timezone,
     required this.totals,
@@ -394,9 +396,13 @@ class UserJourneyInsights {
     this.navigationFlow = const JourneyNavigationFlow(),
   });
 
+  bool get isEmptyDataset =>
+      totals.users == 0 && engagementSummary.totalVisits == 0;
+
   factory UserJourneyInsights.fromMap(Map<String, dynamic> map) =>
       UserJourneyInsights(
         generatedAt: map['generatedAt']?.toString() ?? '',
+        cached: map['cached'] == true,
         windowDays: _asInt(map['windowDays'], 30),
         timezone: map['timezone']?.toString() ?? 'Asia/Riyadh',
         totals: JourneyTotals.fromMap(_asMap(map['totals'])),
@@ -467,17 +473,46 @@ class UserJourneyAiReport {
       );
 }
 
+typedef UserJourneyFetcher = Future<Map<String, dynamic>> Function(
+  int windowDays,
+  bool forceRefresh,
+);
+
+/// Optional override for deterministic unit/widget tests.
+final userJourneyFetcherProvider = Provider<UserJourneyFetcher?>((ref) => null);
+
+final _pendingForceRefreshWindows = <int>{};
+
+/// Triggers a force-refreshed fetch (`forceRefresh: true`) for [windowDays].
+void requestUserJourneyForceRefresh(WidgetRef ref, int windowDays) {
+  _pendingForceRefreshWindows.add(windowDays);
+  ref.invalidate(userJourneyProvider(windowDays));
+}
+
 /// Fetches full User Journey analytics from `getAdminUsageInsights` for the
-/// selected window (7 / 30 / 90 / 365 days).
+/// selected window (7 / 30 / 90 / 365 days), backed by 15m Firestore cache.
 final userJourneyProvider =
     FutureProvider.family<UserJourneyInsights, int>((ref, windowDays) async {
+  final forceRefresh = _pendingForceRefreshWindows.remove(windowDays);
+  final overrideFetcher = ref.watch(userJourneyFetcherProvider);
+  if (overrideFetcher != null) {
+    final data = await overrideFetcher(
+      windowDays,
+      forceRefresh,
+    ).timeout(const Duration(seconds: 20));
+    return UserJourneyInsights.fromMap(data);
+  }
   final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
       .httpsCallable(
         'getAdminUsageInsights',
-        options: HttpsCallableOptions(timeout: const Duration(seconds: 35)),
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 18)),
       )
-      .call({'windowDays': windowDays, 'topN': 30})
-      .timeout(const Duration(seconds: 40));
+      .call({
+        'windowDays': windowDays,
+        'topN': 30,
+        'forceRefresh': forceRefresh,
+      })
+      .timeout(const Duration(seconds: 20));
   return UserJourneyInsights.fromMap(_asMap(result.data));
 });
 
@@ -528,4 +563,30 @@ String formatJourneyDuration(int seconds, {required bool isAr}) {
   final hrs = mins ~/ 60;
   final remMin = mins % 60;
   return isAr ? '$hrs س $remMin د' : '${hrs}h ${remMin}m';
+}
+
+/// Formats cache freshness timestamp into a readable Arabic/English label.
+String formatJourneyCacheFreshness(
+  String generatedAtIso, {
+  required bool isAr,
+  DateTime? now,
+}) {
+  final parsed = DateTime.tryParse(generatedAtIso);
+  if (parsed == null) {
+    return isAr ? 'آخر تحديث: غير معروف' : 'Last updated: unknown';
+  }
+  final diff = (now ?? DateTime.now().toUtc()).difference(parsed.toUtc());
+  if (diff.inSeconds < 60) {
+    return isAr ? 'آخر تحديث: الآن' : 'Updated just now';
+  }
+  if (diff.inMinutes < 60) {
+    final m = diff.inMinutes;
+    return isAr ? 'آخر تحديث: قبل $m دقيقة' : 'Updated ${m}m ago';
+  }
+  if (diff.inHours < 24) {
+    final h = diff.inHours;
+    return isAr ? 'آخر تحديث: قبل $h ساعة' : 'Updated ${h}h ago';
+  }
+  final d = diff.inDays;
+  return isAr ? 'آخر تحديث: قبل $d يوم' : 'Updated ${d}d ago';
 }

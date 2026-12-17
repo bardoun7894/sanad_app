@@ -45,9 +45,21 @@ class AdminContentState {
 }
 
 class AdminContentNotifier extends StateNotifier<AdminContentState> {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final FirebaseFirestore? _firestoreOverride;
+  final bool _isSeeded;
 
-  AdminContentNotifier() : super(const AdminContentState());
+  FirebaseFirestore get _firestore =>
+      _firestoreOverride ?? FirebaseFirestore.instance;
+
+  AdminContentNotifier({FirebaseFirestore? firestore})
+      : _firestoreOverride = firestore,
+        _isSeeded = false,
+        super(const AdminContentState());
+
+  AdminContentNotifier.seeded(AdminContentState initialState)
+      : _firestoreOverride = null,
+        _isSeeded = true,
+        super(initialState);
 
   /// Bump the shared content-revision doc so user-app listeners refetch.
   /// Best-effort — never throws upward.
@@ -87,16 +99,31 @@ class AdminContentNotifier extends StateNotifier<AdminContentState> {
   // --- Quotes ---
 
   Future<void> loadQuotes() async {
+    if (_isSeeded) return;
     state = state.copyWith(isLoading: true, error: null);
     try {
+      // Do NOT use `.orderBy('publish_date')` — Firestore silently omits docs
+      // keyed by `scheduled_date` (created by Monthly Calendar import). Fetch
+      // bounded docs and sort descending in memory by resolved date.
       final snapshot = await _firestore
           .collection('daily_quotes')
-          .orderBy('publish_date', descending: true)
-          .get();
-      final quotes = snapshot.docs
-          .map((doc) => DailyQuote.fromFirestore(doc))
-          .toList();
-      state = state.copyWith(isLoading: false, quotes: quotes);
+          .limit(200)
+          .get()
+          .timeout(const Duration(seconds: 12));
+      final quotes = <DailyQuote>[];
+      for (final doc in snapshot.docs) {
+        try {
+          quotes.add(DailyQuote.fromFirestore(doc));
+        } catch (e) {
+          debugPrint('[AdminContent] skipped malformed quote ${doc.id}: $e');
+        }
+      }
+      quotes.sort((a, b) {
+        final da = a.publishDate ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final db = b.publishDate ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return db.compareTo(da);
+      });
+      state = state.copyWith(isLoading: false, quotes: quotes, error: null);
     } catch (e) {
       state = state.copyWith(isLoading: false, error: e.toString());
     }

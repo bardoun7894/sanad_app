@@ -19,6 +19,16 @@ class QuotesManagementScreen extends ConsumerStatefulWidget {
 class _QuotesManagementScreenState
     extends ConsumerState<QuotesManagementScreen> {
   @override
+  void initState() {
+    super.initState();
+    Future.microtask(() {
+      if (mounted) {
+        ref.read(adminContentProvider.notifier).loadQuotes();
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final state = ref.watch(adminContentProvider);
     final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
@@ -130,97 +140,278 @@ class _QuotesManagementScreenState
               ),
             ),
           ),
+          if (state.isLoading && state.quotes.isNotEmpty)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 12, 24, 0),
+              child: LinearProgressIndicator(color: AppColors.primary),
+            ),
           Expanded(
             child: state.isLoading && state.quotes.isEmpty
-                ? const Center(
-                    child: CircularProgressIndicator(color: AppColors.primary),
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const CircularProgressIndicator(
+                          color: AppColors.primary,
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          isAr
+                              ? 'جارٍ تحميل الاقتباسات اليومية...'
+                              : 'Loading daily quotes...',
+                          style: TextStyle(
+                            color: textColor.withValues(alpha: 0.7),
+                            fontSize: 13.5,
+                          ),
+                        ),
+                      ],
+                    ),
                   )
-                : ListView.builder(
-                    padding: const EdgeInsets.all(24),
-                    itemCount: state.quotes.length,
-                    itemBuilder: (context, index) {
-                      final quote = state.quotes[index];
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 16),
-                        child: GlassCard(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
+                : state.error != null && state.quotes.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 460),
+                            child: GlassCard(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.primary.withValues(
-                                        alpha: 0.1,
-                                      ),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      quote.category.toUpperCase(),
-                                      style: const TextStyle(
-                                        color: AppColors.primary,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                      ),
+                                  const Icon(
+                                    Icons.error_outline_rounded,
+                                    color: AppColors.statusDanger,
+                                    size: 40,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    isAr
+                                        ? 'تعذر تحميل الاقتباسات اليومية — تحقق من الاتصال أو أعد المحاولة'
+                                        : 'Could not load daily quotes — check your connection and retry',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: textColor,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 15,
                                     ),
                                   ),
-                                  Row(
-                                    children: [
-                                      IconButton(
-                                        icon: Icon(
-                                          Icons.edit_outlined,
-                                          color: textColor.withValues(
-                                            alpha: 0.5,
-                                          ),
-                                          size: 20,
-                                        ),
-                                        onPressed: () =>
-                                            _showQuoteDialog(quote),
-                                      ),
-                                      IconButton(
-                                        icon: Icon(
-                                          Icons.delete_outline_rounded,
-                                          color: AppColors.error.withValues(
-                                            alpha: 0.5,
-                                          ),
-                                          size: 20,
-                                        ),
-                                        onPressed: () => _deleteQuote(quote.id),
-                                      ),
-                                    ],
+                                  const SizedBox(height: 16),
+                                  FilledButton.icon(
+                                    onPressed: () => ref
+                                        .read(adminContentProvider.notifier)
+                                        .loadQuotes(),
+                                    icon: const Icon(Icons.refresh_rounded),
+                                    label: Text(
+                                      isAr ? 'إعادة المحاولة' : 'Retry',
+                                    ),
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 12),
-                              Text(
-                                '"${quote.text}"',
-                                style: TextStyle(
-                                  color: textColor,
-                                  fontSize: 16,
-                                  fontStyle: FontStyle.italic,
-                                  height: 1.4,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                '- ${quote.author}',
-                                style: TextStyle(
-                                  color: textColor.withValues(alpha: 0.6),
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
                         ),
-                      );
-                    },
-                  ),
+                      )
+                    : state.quotes.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 460),
+                                child: GlassCard(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.format_quote_rounded,
+                                        size: 48,
+                                        color: AppColors.primary
+                                            .withValues(alpha: 0.65),
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Text(
+                                        isAr
+                                            ? 'لا توجد اقتباسات يومية حالياً'
+                                            : 'No daily quotes yet',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          color: textColor,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 16,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        isAr
+                                            ? 'أضف أول اقتباس يومي أو استورد جدول الشهر كاملاً بضغطة واحدة.'
+                                            : 'Add your first daily quote or import a monthly calendar.',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          color:
+                                              textColor.withValues(alpha: 0.65),
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 16),
+                                      Wrap(
+                                        spacing: 10,
+                                        runSpacing: 10,
+                                        alignment: WrapAlignment.center,
+                                        children: [
+                                          FilledButton.icon(
+                                            onPressed: () => _showQuoteDialog(),
+                                            icon: const Icon(Icons.add_rounded),
+                                            label: Text(
+                                              isAr
+                                                  ? 'إضافة اقتباس'
+                                                  : 'Add Quote',
+                                            ),
+                                          ),
+                                          OutlinedButton.icon(
+                                            onPressed: () =>
+                                                showMonthlyCalendarAndImportDialog(
+                                              context,
+                                              isAr: isAr,
+                                              onImported: () => ref
+                                                  .read(
+                                                    adminContentProvider
+                                                        .notifier,
+                                                  )
+                                                  .loadQuotes(),
+                                            ),
+                                            icon: const Icon(
+                                              Icons.calendar_month_rounded,
+                                              size: 18,
+                                            ),
+                                            label: Text(
+                                              isAr
+                                                  ? 'استيراد تقويم الشهر'
+                                                  : 'Import Calendar',
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        : ListView.builder(
+                            padding: const EdgeInsets.all(24),
+                            itemCount: state.quotes.length,
+                            itemBuilder: (context, index) {
+                              final quote = state.quotes[index];
+                              final dateLabel = quote.publishDate != null
+                                  ? '${quote.publishDate!.year}-${quote.publishDate!.month.toString().padLeft(2, '0')}-${quote.publishDate!.day.toString().padLeft(2, '0')}'
+                                  : null;
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 16),
+                                child: GlassCard(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Wrap(
+                                            spacing: 8,
+                                            runSpacing: 6,
+                                            crossAxisAlignment:
+                                                WrapCrossAlignment.center,
+                                            children: [
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 10,
+                                                  vertical: 4,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: AppColors.primary
+                                                      .withValues(alpha: 0.1),
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                ),
+                                                child: Text(
+                                                  quote.category.toUpperCase(),
+                                                  style: const TextStyle(
+                                                    color: AppColors.primary,
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (dateLabel != null)
+                                                Directionality(
+                                                  textDirection:
+                                                      TextDirection.ltr,
+                                                  child: Text(
+                                                    dateLabel,
+                                                    style: TextStyle(
+                                                      color: textColor
+                                                          .withValues(
+                                                              alpha: 0.6),
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                          Row(
+                                            children: [
+                                              IconButton(
+                                                icon: Icon(
+                                                  Icons.edit_outlined,
+                                                  color: textColor.withValues(
+                                                    alpha: 0.5,
+                                                  ),
+                                                  size: 20,
+                                                ),
+                                                onPressed: () =>
+                                                    _showQuoteDialog(quote),
+                                              ),
+                                              IconButton(
+                                                icon: Icon(
+                                                  Icons.delete_outline_rounded,
+                                                  color: AppColors.error
+                                                      .withValues(alpha: 0.5),
+                                                  size: 20,
+                                                ),
+                                                onPressed: () =>
+                                                    _deleteQuote(quote.id),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Text(
+                                        '"${quote.text}"',
+                                        style: TextStyle(
+                                          color: textColor,
+                                          fontSize: 16,
+                                          fontStyle: FontStyle.italic,
+                                          height: 1.4,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Text(
+                                        '- ${quote.author}',
+                                        style: TextStyle(
+                                          color:
+                                              textColor.withValues(alpha: 0.6),
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
           ),
         ],
       ),
