@@ -1,5 +1,22 @@
 import '../../routes/app_routes.dart';
 
+/// Normalizes an incoming notification `action_route` so legacy aliases and
+/// minor formatting differences never hit GoRouter's unknown-route error page.
+String? normalizeNotificationRoute(String? raw) {
+  if (raw == null) return null;
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return null;
+  final withSlash = trimmed.startsWith('/') ? trimmed : '/$trimmed';
+  switch (withSlash) {
+    case '/home':
+      return AppRoutes.home;
+    case '/support-chat':
+      return AppRoutes.userSupportChat;
+    default:
+      return withSlash;
+  }
+}
+
 /// Booking notification types sent to a therapist (recipientRole == 'therapist').
 const _therapistBookingTypes = {
   'new_booking',

@@ -171,6 +171,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     navigatorKey: navigatorKey,
     initialLocation: AppRoutes.splash,
     refreshListenable: refreshListenable,
+    errorBuilder: (context, state) =>
+        RouteNotFoundFallbackScreen(attemptedPath: state.uri.path),
     redirect: (context, state) {
       final authState = ref.read(authProvider);
       final currentLocation = state.uri.path;

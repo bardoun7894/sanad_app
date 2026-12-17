@@ -1,10 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/l10n/language_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/loading_state_widget.dart';
+import '../../../routes/app_routes.dart';
 import '../models/content_models.dart';
 import '../models/psychological_test.dart';
 import 'content_detail_screen.dart';
@@ -34,9 +36,11 @@ class _ContentItemByIdScreenState extends ConsumerState<ContentItemByIdScreen> {
   }
 
   Future<ContentItem?> _load() async {
+    final id = widget.contentId.trim();
+    if (id.isEmpty) return null;
     final doc = await FirebaseFirestore.instance
         .collection('content')
-        .doc(widget.contentId)
+        .doc(id)
         .get();
     if (!doc.exists || doc.data() == null) return null;
     final data = Map<String, dynamic>.from(doc.data()!);
@@ -103,9 +107,11 @@ class _PsychTestByIdScreenState extends ConsumerState<PsychTestByIdScreen> {
   }
 
   Future<PsychologicalTest?> _load() async {
+    final id = widget.testId.trim();
+    if (id.isEmpty) return null;
     final doc = await FirebaseFirestore.instance
         .collection('psychological_tests')
-        .doc(widget.testId)
+        .doc(id)
         .get();
     if (!doc.exists) return null;
     return PsychologicalTest.fromFirestore(doc);
@@ -145,6 +151,99 @@ class _PsychTestByIdScreenState extends ConsumerState<PsychTestByIdScreen> {
   }
 }
 
+/// Friendly localized fallback for GoRouter's `errorBuilder` so users never
+/// see GoRouter's raw English `GoException: no routes for location` screen.
+class RouteNotFoundFallbackScreen extends ConsumerWidget {
+  final String attemptedPath;
+
+  const RouteNotFoundFallbackScreen({
+    super.key,
+    required this.attemptedPath,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isAr = ref.watch(languageProvider).language == AppLanguage.arabic;
+    final normalized = attemptedPath.trim();
+    final isContentLike =
+        normalized.startsWith('/content') || normalized.startsWith('/article');
+    final isTestLike = normalized.startsWith('/psychological-tests');
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(isAr ? 'سند' : 'Sanad'),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new_rounded),
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go(AppRoutes.home);
+            }
+          },
+        ),
+      ),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.explore_off_rounded,
+                size: 52,
+                color: AppColors.primary,
+              ),
+              const SizedBox(height: 16),
+              Text(
+                isAr ? 'تعذر فتح هذه الصفحة' : 'Unable to open this page',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                isAr
+                    ? 'قد يتطلب هذا الرابط تحديث التطبيق لأحدث إصدار أو أن المحتوى لم يعد متوفراً.'
+                    : 'This link may require updating the app to the latest version, or the item is no longer available.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 14, height: 1.5),
+              ),
+              const SizedBox(height: 20),
+              if (isContentLike) ...[
+                ElevatedButton.icon(
+                  onPressed: () => context.go(AppRoutes.blog),
+                  icon: const Icon(Icons.article_rounded, size: 18),
+                  label: Text(
+                    isAr ? 'تصفح المقالات والمحتوى' : 'Browse Articles & Content',
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ] else if (isTestLike) ...[
+                ElevatedButton.icon(
+                  onPressed: () => context.go(AppRoutes.psychologicalTests),
+                  icon: const Icon(Icons.quiz_rounded, size: 18),
+                  label: Text(
+                    isAr ? 'تصفح الاختبارات النفسية' : 'Browse Psychological Tests',
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              OutlinedButton.icon(
+                onPressed: () => context.go(AppRoutes.home),
+                icon: const Icon(Icons.home_rounded, size: 18),
+                label: Text(isAr ? 'العودة للرئيسية' : 'Back to Home'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _DeepLinkFallbackScaffold extends StatelessWidget {
   final String message;
   final VoidCallback? onRetry;
@@ -159,7 +258,19 @@ class _DeepLinkFallbackScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(isAr ? 'سند' : 'Sanad')),
+      appBar: AppBar(
+        title: Text(isAr ? 'سند' : 'Sanad'),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new_rounded),
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go(AppRoutes.home);
+            }
+          },
+        ),
+      ),
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -184,6 +295,11 @@ class _DeepLinkFallbackScaffold extends StatelessWidget {
                   child: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
                 ),
               ],
+              const SizedBox(height: 10),
+              TextButton(
+                onPressed: () => context.go(AppRoutes.home),
+                child: Text(isAr ? 'العودة للرئيسية' : 'Back to Home'),
+              ),
             ],
           ),
         ),

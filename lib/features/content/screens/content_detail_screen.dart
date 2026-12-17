@@ -64,7 +64,13 @@ class _ContentDetailScreenState extends ConsumerState<ContentDetailScreen> {
                 Icons.arrow_back,
                 color: isDark ? Colors.white : AppColors.textPrimary,
               ),
-              onPressed: () => Navigator.pop(context),
+              onPressed: () {
+                if (Navigator.of(context).canPop()) {
+                  Navigator.of(context).pop();
+                } else {
+                  context.go(AppRoutes.home);
+                }
+              },
             ),
             actions: [
               IconButton(

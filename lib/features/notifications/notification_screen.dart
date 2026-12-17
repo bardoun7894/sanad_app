@@ -13,6 +13,7 @@ import '../../core/widgets/sanad_glass_background.dart';
 import '../../core/widgets/loading_state_widget.dart';
 import '../../core/widgets/empty_state_widget.dart';
 import '../../core/utils/link_text_parser.dart';
+import '../../core/services/notification_routing.dart';
 
 class NotificationScreen extends ConsumerWidget {
   const NotificationScreen({super.key});
@@ -148,8 +149,8 @@ class NotificationScreen extends ConsumerWidget {
       return;
     }
 
-    final route = notification.resolvedRoute;
-    if (route.isEmpty || route == '/notifications') return;
+    final route = normalizeNotificationRoute(notification.resolvedRoute);
+    if (route == null || route.isEmpty || route == '/notifications') return;
 
     if (route == '/') {
       context.go('/');

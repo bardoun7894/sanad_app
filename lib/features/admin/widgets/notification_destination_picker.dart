@@ -858,6 +858,44 @@ class _NotificationDestinationSectionState
                 .toList(),
             onChanged: widget.enabled ? widget.onRouteChanged : null,
           ),
+        const SizedBox(height: 10),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: AppColors.statusWarning.withValues(
+              alpha: isDark ? 0.16 : 0.1,
+            ),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: AppColors.statusWarning.withValues(alpha: 0.4),
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: Icon(
+                  Icons.system_update_rounded,
+                  size: 16,
+                  color: AppColors.statusWarning,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'ملاحظة توافق: فتح مقال أو تمرين أو اختبار محدد مباشرة يتطلب إصدار التطبيق v1.2.1 فأحدث. الأجهزة على الإصدار v1.2.0 ستظهر لها رسالة «الصفحة غير موجودة» حتى نشر تحديث المتجر؛ للعمل الفوري على جميع الإصدارات اختر «صفحة داخل التطبيق» (المدونة / التمارين / الاختبارات).',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.45,
+                    color: isDark ? Colors.white : AppColors.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }

@@ -100,7 +100,7 @@ class ContentItem {
       isPublished: json['is_published'] ?? true,
       moodTags: List<String>.from(json['mood_tags'] ?? []),
       createdAt: (json['created_at'] as Timestamp?)?.toDate(),
-      durationMinutes: json['duration_minutes'] as int?,
+      durationMinutes: (json['duration_minutes'] as num?)?.toInt(),
     );
   }
 
