@@ -100,13 +100,19 @@ test('verifyPaypalOAuth returns ok when token endpoint returns access_token', as
   assert.deepEqual(res, { ok: true });
 });
 
-test('resolveCallerRole distinguishes owner admin from regular admin', async () => {
+test('resolveCallerRole distinguishes owner admin from regular admin and rejects client-writable is_owner', async () => {
+  const userDocs = {
+    regular_admin: { role: 'admin' },
+    role_owner: { role: 'owner' },
+    forged_is_owner: { role: 'user', is_owner: true },
+    admin_with_forged_is_owner: { role: 'admin', is_owner: true },
+  };
   const fakeDb = {
     collection: () => ({
       doc: (uid) => ({
         get: async () => ({
-          exists: true,
-          data: () => ({ role: uid === 'regular_admin' ? 'admin' : 'user' }),
+          exists: Boolean(userDocs[uid]),
+          data: () => userDocs[uid] || { role: 'user' },
         }),
       }),
     }),
@@ -118,9 +124,27 @@ test('resolveCallerRole distinguishes owner admin from regular admin', async () 
   assert.equal(owner.isOwner, true);
   assert.equal(owner.isAdmin, true);
 
+  const roleOwner = await resolveCallerRole(fakeDb, {
+    auth: { uid: 'role_owner', token: { email: 'coowner@sanad.com' } },
+  });
+  assert.equal(roleOwner.isOwner, true);
+  assert.equal(roleOwner.isAdmin, true);
+
   const regularAdmin = await resolveCallerRole(fakeDb, {
     auth: { uid: 'regular_admin', token: { email: 'staff@sanad.com', admin: true } },
   });
   assert.equal(regularAdmin.isOwner, false);
   assert.equal(regularAdmin.isAdmin, true);
+
+  const forgedUser = await resolveCallerRole(fakeDb, {
+    auth: { uid: 'forged_is_owner', token: { email: 'attacker@example.com' } },
+  });
+  assert.equal(forgedUser.isOwner, false);
+  assert.equal(forgedUser.isAdmin, false);
+
+  const forgedAdmin = await resolveCallerRole(fakeDb, {
+    auth: { uid: 'admin_with_forged_is_owner', token: { email: 'staff2@sanad.com', admin: true } },
+  });
+  assert.equal(forgedAdmin.isOwner, false);
+  assert.equal(forgedAdmin.isAdmin, true);
 });

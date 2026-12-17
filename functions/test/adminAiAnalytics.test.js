@@ -17,9 +17,11 @@ test('clampPageSize defaults to 50 and clamps to 1..100', () => {
   assert.equal(clampPageSize(25), 25);
 });
 
-test('isAdminCaller accepts custom claim admin===true OR users/{uid}.role==="admin" and rejects non-admins', async () => {
+test('isAdminCaller accepts admin/owner claims, super-admin allowlist, or role admin/owner and rejects non-admins', async () => {
   const userDocs = {
     adminRoleUid: { role: 'admin' },
+    ownerRoleUid: { role: 'owner' },
+    forgedIsOwnerUid: { role: 'user', is_owner: true },
     regularUid: { role: 'user' },
   };
   const db = {
@@ -38,7 +40,11 @@ test('isAdminCaller accepts custom claim admin===true OR users/{uid}.role==="adm
   };
 
   assert.equal(await isAdminCaller(db, { auth: { uid: 'x', token: { admin: true } } }), true);
+  assert.equal(await isAdminCaller(db, { auth: { uid: 'y', token: { owner: true } } }), true);
+  assert.equal(await isAdminCaller(db, { auth: { uid: 'z', token: { email: 'sanadpsy@gmail.com' } } }), true);
   assert.equal(await isAdminCaller(db, { auth: { uid: 'adminRoleUid', token: {} } }), true);
+  assert.equal(await isAdminCaller(db, { auth: { uid: 'ownerRoleUid', token: {} } }), true);
+  assert.equal(await isAdminCaller(db, { auth: { uid: 'forgedIsOwnerUid', token: {} } }), false);
   assert.equal(await isAdminCaller(db, { auth: { uid: 'regularUid', token: {} } }), false);
   assert.equal(await isAdminCaller(db, { auth: null }), false);
 });
