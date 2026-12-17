@@ -36,14 +36,16 @@ service cloud.firestore {
     function isAdmin() {
       return isAuthenticated() && (
         // 1. Check custom claims first (most secure and fastest)
-        request.auth.token.admin == true ||
+        request.auth.token.get('admin', false) == true ||
+        request.auth.token.get('owner', false) == true ||
         // 2. Super admin email fallback
-        request.auth.token.email == 'mbardouni44@gmail.com' ||
-        request.auth.token.email == 'sanadpsy@gmail.com' ||
+        request.auth.token.get('email', '') == 'mbardouni44@gmail.com' ||
+        request.auth.token.get('email', '') == 'sanadpsy@gmail.com' ||
         request.auth.uid == 'LUAqWpsZf8S8Qf020gaWB9wRSD82' ||
         request.auth.uid == '45VN8ZuxncaU65FIjx4PN6YSGP02' ||
         // 3. Firestore document fallback (for backwards compatibility)
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'owner']
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') in ['admin', 'owner'])
       );
     }
 
@@ -51,13 +53,13 @@ service cloud.firestore {
     // to read/write sensitive API credentials and edit RBAC permission matrices.
     function isOwnerAdmin() {
       return isAuthenticated() && (
-        request.auth.token.owner == true ||
-        request.auth.token.email == 'mbardouni44@gmail.com' ||
-        request.auth.token.email == 'sanadpsy@gmail.com' ||
+        request.auth.token.get('owner', false) == true ||
+        request.auth.token.get('email', '') == 'mbardouni44@gmail.com' ||
+        request.auth.token.get('email', '') == 'sanadpsy@gmail.com' ||
         request.auth.uid == 'LUAqWpsZf8S8Qf020gaWB9wRSD82' ||
         request.auth.uid == '45VN8ZuxncaU65FIjx4PN6YSGP02' ||
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner' ||
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.is_owner == true
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'owner')
       );
     }
 
@@ -91,19 +93,25 @@ service cloud.firestore {
       // Authenticated users can read any profile (needed for community/chat)
       // Owner and Admin can write
       allow get: if isAuthenticated();
-      // Consent and earned badge frames are written only by Cloud Functions via Admin SDK.
+      // Consent, earned badge frames, and legacy is_owner flag are server-owned only.
       allow create: if !request.resource.data.keys().hasAny([
-          'ai_privacy_consent', 'equipped_badge_tier', 'equipped_badge_month'
+          'ai_privacy_consent', 'equipped_badge_tier', 'equipped_badge_month', 'is_owner'
         ]) &&
-        (isAdmin() || (isOwner(userId) &&
+        ((isAdmin() && (request.resource.data.get('role', 'user') != 'owner' || isOwnerAdmin())) ||
+        (isOwner(userId) &&
         request.resource.data.get('role', 'user') in ['user', 'therapist'] &&
         !request.resource.data.keys().hasAny(['app_store_original_transaction_id', 'app_store_environment', 'app_store_purchase_date']) &&
         request.resource.data.get('payment_gateway', '') != 'app_store'));
-      // Apple entitlements and equipped badges are written by the Admin SDK after server verification.
+      // Apple entitlements, equipped badges, and is_owner are server-owned;
+      // only platform Owners may assign role == 'owner' or alter existing owner docs.
       allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-          'ai_privacy_consent', 'equipped_badge_tier', 'equipped_badge_month'
+          'ai_privacy_consent', 'equipped_badge_tier', 'equipped_badge_month', 'is_owner'
         ]) &&
-        (isAdmin() || (isOwner(userId) && hasSafeRoleChange() &&
+        ((isAdmin() && (
+          isOwnerAdmin() ||
+          (request.resource.data.get('role', '') != 'owner' &&
+           resource.data.get('role', '') != 'owner')
+        )) || (isOwner(userId) && hasSafeRoleChange() &&
         !request.resource.data.diff(resource.data).affectedKeys()
           .hasAny(['app_store_original_transaction_id', 'app_store_environment', 'app_store_purchase_date']) &&
         request.resource.data.get('payment_gateway', '') != 'app_store' &&
@@ -114,7 +122,7 @@ service cloud.firestore {
            'subscription_end_date', 'payment_gateway', 'is_premium', 'auto_renew',
            'app_store_original_transaction_id', 'app_store_environment', 'app_store_purchase_date'
          ])));
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() && (isOwnerAdmin() || resource.data.get('role', '') != 'owner');
 
       // Mood Entries Subcollection
       match /mood_entries/{entryId} {
@@ -652,10 +660,10 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow write: if isAdmin();
     }
-    // Other system settings are public read, admin write
+    // Other system settings are public read, admin write (excluding restricted docs above)
     match /system_settings/{docId} {
-      allow read: if true;
-      allow create, update, delete: if isAdmin();
+      allow read: if !(docId in ['api_keys', 'rbac_permissions', 'client_config']);
+      allow create, update, delete: if !(docId in ['api_keys', 'rbac_permissions', 'client_config']) && isAdmin();
     }
 
     // User Profiles (for Google Sign-In sync / legacy)

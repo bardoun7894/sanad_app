@@ -65,7 +65,7 @@ async function resolveCallerRole(db, context) {
       const userDoc = await db.collection('users').doc(uid).get();
       if (userDoc.exists) {
         const d = userDoc.data() || {};
-        if (d.role === 'owner' || d.is_owner === true) {
+        if (d.role === 'owner') {
           isOwner = true;
           isAdmin = true;
         } else if (d.role === 'admin') {

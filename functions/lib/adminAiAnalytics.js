@@ -50,17 +50,38 @@ async function runWithConcurrency(items, limit, fn) {
   return results;
 }
 
+const SUPER_ADMIN_EMAILS = new Set([
+  'mbardouni44@gmail.com',
+  'sanadpsy@gmail.com',
+]);
+
+const SUPER_ADMIN_UIDS = new Set([
+  'LUAqWpsZf8S8Qf020gaWB9wRSD82',
+  '45VN8ZuxncaU65FIjx4PN6YSGP02',
+]);
+
 /**
- * Canonical admin authorization check supporting both custom claim
- * `token.admin === true` and Firestore `users/{uid}.role === 'admin'`.
+ * Canonical admin authorization check supporting custom claims
+ * (`token.admin === true` / `token.owner === true`), super-admin allowlist,
+ * and Firestore `users/{uid}.role` in `['admin', 'owner']`.
  */
 async function isAdminCaller(db, context) {
   if (!context || !context.auth || !context.auth.uid) return false;
-  if (context.auth.token && context.auth.token.admin === true) return true;
-  const callerDoc = await db.collection('users').doc(context.auth.uid).get();
+  const uid = context.auth.uid;
+  const token = context.auth.token || {};
+  const email = String(token.email || '').toLowerCase();
+  if (
+    token.admin === true ||
+    token.owner === true ||
+    SUPER_ADMIN_EMAILS.has(email) ||
+    SUPER_ADMIN_UIDS.has(uid)
+  ) {
+    return true;
+  }
+  const callerDoc = await db.collection('users').doc(uid).get();
   if (!callerDoc || !callerDoc.exists) return false;
   const data = callerDoc.data() || {};
-  return data.role === 'admin';
+  return data.role === 'admin' || data.role === 'owner';
 }
 
 /**
