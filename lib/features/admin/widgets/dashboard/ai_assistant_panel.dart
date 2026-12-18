@@ -2,11 +2,11 @@ import '../../../chat/services/ai_privacy_consent_service.dart';
 import '../../../chat/widgets/ai_privacy_consent_dialog.dart';
 import 'risk_alerts_panel.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/l10n/language_provider.dart';
-import '../../../../core/services/app_config.dart';
 import '../../../../core/services/gemini_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../auth/providers/auth_provider.dart';
@@ -64,8 +64,14 @@ class _AdminChatMessage {
 class AiAssistantPanel extends ConsumerStatefulWidget {
   final FirebaseFirestore? firestore;
   final GeminiService? aiService;
+  final FirebaseFunctions? functions;
 
-  const AiAssistantPanel({super.key, this.firestore, this.aiService});
+  const AiAssistantPanel({
+    super.key,
+    this.firestore,
+    this.aiService,
+    this.functions,
+  });
 
   @override
   ConsumerState<AiAssistantPanel> createState() => _AiAssistantPanelState();
@@ -76,8 +82,6 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
   final _scrollController = ScrollController();
   late final _firestore = widget.firestore ?? FirebaseFirestore.instance;
 
-  GeminiService? _aiService;
-  String? _lastKnownKey;
   String? _historyAdminId;
   bool _isTyping = false;
   bool _isLoadingHistory = true;
@@ -117,17 +121,43 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
     }
   }
 
-  // ── GeminiService (lazy, key-aware) ────────────────────────────────────
+  // ── Server-side Admin AI invoker (falls back to injected aiService in tests)
 
-  GeminiService? _getAiService() {
-    if (widget.aiService != null) return widget.aiService;
-    final key = AppConfig.geminiApiKey;
-    if (key.isEmpty) return null;
-    if (_aiService == null || _lastKnownKey != key) {
-      _aiService = GeminiService(apiKey: key);
-      _lastKnownKey = key;
+  Future<String> _invokeAdminAi({
+    required String adminId,
+    required Set<String> subjectUserIds,
+    required List<GeminiChatMessage> messages,
+    required String systemPrompt,
+  }) async {
+    if (widget.aiService != null) {
+      final response = await widget.aiService!.sendMessage(
+        userId: adminId,
+        subjectUserIds: subjectUserIds,
+        messages: messages,
+        systemPrompt: systemPrompt,
+      );
+      return response.content;
     }
-    return _aiService;
+
+    final functions =
+        widget.functions ??
+        FirebaseFunctions.instanceFor(region: 'us-central1');
+    final callable = functions.httpsCallable(
+      'adminAiChat',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 60)),
+    );
+    final result = await callable.call<Map<String, dynamic>>({
+      'messages': messages
+          .map((m) => {'role': m.role, 'content': m.content})
+          .toList(),
+      'systemPrompt': systemPrompt,
+    });
+    final data = Map<String, dynamic>.from(result.data);
+    final reply = (data['content'] as String? ?? '').trim();
+    if (reply.isEmpty) {
+      throw Exception('Empty response from adminAiChat');
+    }
+    return reply;
   }
 
   // ── Firestore helpers ──────────────────────────────────────────────────
@@ -315,10 +345,9 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
   // ── Send message flow ──────────────────────────────────────────────────
 
   Future<void> _sendMessage(String content, {bool isAutoPrompt = false}) async {
-    final aiService = _getAiService();
     final adminId = _adminId;
 
-    if (aiService == null || adminId == null) {
+    if (adminId == null) {
       final s = S(ref.read(languageProvider).language);
       _addBotMessage('${s.aiNotConfigured}\n${s.aiConfigureHint}');
       return;
@@ -423,10 +452,10 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
       userMsg,
     ].map((m) => GeminiChatMessage(role: m.role, content: m.content)).toList();
 
-    // 3. Call Gemini
+    // 3. Call Gemini (server-side adminAiChat in production, injected aiService in tests)
     try {
-      final response = await aiService.sendMessage(
-        userId: adminId,
+      final replyText = await _invokeAdminAi(
+        adminId: adminId,
         subjectUserIds: subjectUserIds,
         messages: geminiHistory,
         systemPrompt: _buildStatsContext(alerts, insights, consentingAlertIds),
@@ -437,7 +466,7 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
       // 4. Add bot response
       final botMsg = _AdminChatMessage(
         id: (DateTime.now().millisecondsSinceEpoch + 1).toString(),
-        content: response.content,
+        content: replyText,
         subjectUserIds: subjectUserIds,
         role: 'model',
         timestamp: DateTime.now(),
@@ -454,12 +483,16 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
       if (!mounted || _adminId != adminId) return;
       setState(() => _isTyping = false);
       final strings = S(ref.read(languageProvider).language);
+      final isPrecondition =
+          e is FirebaseFunctionsException && e.code == 'failed-precondition';
       _addBotMessage(
         isAiConsentRequiredError(e)
             ? strings.aiConsentRequired
-            : isAiBillingExhaustedError(e)
-                ? strings.aiCreditDepleted
-                : strings.error,
+            : isPrecondition
+                ? '${strings.aiNotConfigured}\n${strings.aiConfigureHint}'
+                : isAiBillingExhaustedError(e)
+                    ? strings.aiCreditDepleted
+                    : strings.error,
       );
     }
   }

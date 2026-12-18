@@ -432,6 +432,12 @@ class FCMService {
       }
     }
 
+    if (data.containsKey('author_id') &&
+        _currentUserId != null &&
+        data['author_id'] == _currentUserId) {
+      return true;
+    }
+
     // This would be set by the chat screen when active
     // For now, return false to always show
     return false;

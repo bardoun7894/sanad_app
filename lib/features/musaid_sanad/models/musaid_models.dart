@@ -483,6 +483,8 @@ class MusaidConfig {
   final List<String> homeSuggestionIds;
   final int freeDailyAiLimit;
   final int premiumDailyAiLimit;
+  final int freeDailyChatLimit;
+  final int premiumDailyChatLimit;
   final double monthlyCostCapUsd;
   final String classifierModel;
   final bool enabled;
@@ -503,8 +505,8 @@ class MusaidConfig {
     this.titleEn = 'Sanad Assistant',
     this.questionAr = 'شنو محتاج هسي؟ اكتب إحساسك',
     this.questionEn = 'What do you need right now? Write how you feel',
-    this.placeholderAr = 'مثال: قلقان وما قادر أنوم...',
-    this.placeholderEn = "Example: I'm anxious and can't sleep...",
+    this.placeholderAr = 'اكتب إحساسك أو اسألني عن أي شيء في بالك...',
+    this.placeholderEn = 'Write how you feel or ask me anything on your mind...',
     this.privacyLineAr = 'كلامك ما بيتنشر ولا بيظهر باسمك',
     this.privacyLineEn = 'Your words are never posted or shown with your name',
     this.homeSuggestionIds = const [
@@ -515,8 +517,10 @@ class MusaidConfig {
     ],
     this.freeDailyAiLimit = 1,
     this.premiumDailyAiLimit = 5,
+    this.freeDailyChatLimit = 5,
+    this.premiumDailyChatLimit = 20,
     this.monthlyCostCapUsd = 50.0,
-    this.classifierModel = 'gemini-2.5-flash-lite',
+    this.classifierModel = 'gemini-2.5-flash',
     this.enabled = true,
     this.postMoodEnabled = true,
     this.nextDayFollowUpEnabled = true,
@@ -613,6 +617,8 @@ class MusaidConfig {
     List<String>? homeSuggestionIds,
     int? freeDailyAiLimit,
     int? premiumDailyAiLimit,
+    int? freeDailyChatLimit,
+    int? premiumDailyChatLimit,
     double? monthlyCostCapUsd,
     String? classifierModel,
     bool? enabled,
@@ -638,6 +644,9 @@ class MusaidConfig {
       homeSuggestionIds: homeSuggestionIds ?? this.homeSuggestionIds,
       freeDailyAiLimit: freeDailyAiLimit ?? this.freeDailyAiLimit,
       premiumDailyAiLimit: premiumDailyAiLimit ?? this.premiumDailyAiLimit,
+      freeDailyChatLimit: freeDailyChatLimit ?? this.freeDailyChatLimit,
+      premiumDailyChatLimit:
+          premiumDailyChatLimit ?? this.premiumDailyChatLimit,
       monthlyCostCapUsd: monthlyCostCapUsd ?? this.monthlyCostCapUsd,
       classifierModel: classifierModel ?? this.classifierModel,
       enabled: enabled ?? this.enabled,
@@ -667,6 +676,8 @@ class MusaidConfig {
     'home_suggestion_ids': homeSuggestionIds,
     'free_daily_ai_limit': freeDailyAiLimit,
     'premium_daily_ai_limit': premiumDailyAiLimit,
+    'free_daily_chat_limit': freeDailyChatLimit,
+    'premium_daily_chat_limit': premiumDailyChatLimit,
     'monthly_cost_cap_usd': monthlyCostCapUsd,
     'classifier_model': classifierModel,
     'enabled': enabled,
@@ -730,10 +741,14 @@ class MusaidConfig {
       freeDailyAiLimit: (map['free_daily_ai_limit'] as num?)?.toInt() ?? 1,
       premiumDailyAiLimit:
           (map['premium_daily_ai_limit'] as num?)?.toInt() ?? 5,
+      freeDailyChatLimit:
+          (map['free_daily_chat_limit'] as num?)?.toInt() ?? 5,
+      premiumDailyChatLimit:
+          (map['premium_daily_chat_limit'] as num?)?.toInt() ?? 20,
       monthlyCostCapUsd:
           (map['monthly_cost_cap_usd'] as num?)?.toDouble() ?? 50.0,
       classifierModel:
-          (map['classifier_model'] as String?) ?? 'gemini-2.5-flash-lite',
+          (map['classifier_model'] as String?) ?? 'gemini-2.5-flash',
       enabled: (map['enabled'] as bool?) ?? true,
       postMoodEnabled: (map['post_mood_enabled'] as bool?) ?? true,
       nextDayFollowUpEnabled:
@@ -1057,3 +1072,48 @@ class MusaidDashboardStats {
     this.conversionsVariantB = 0,
   });
 }
+
+/// A single turn in the Musaid Sanad free-text AI conversation.
+class MusaidChatMessage {
+  final String role; // 'user' | 'assistant'
+  final String content;
+  final DateTime timestamp;
+  final bool isError;
+
+  const MusaidChatMessage({
+    required this.role,
+    required this.content,
+    required this.timestamp,
+    this.isError = false,
+  });
+
+  bool get isUser => role == 'user';
+}
+
+/// Server-resolved result from `chatWithMusaidSanad`.
+class MusaidChatTurnResult {
+  final String reply;
+  final bool isDanger;
+  final bool quotaExceeded;
+  final bool monthlyCapReached;
+  final int usedToday;
+  final int dailyLimit;
+  final int remainingToday;
+  final String? model;
+  final bool awardedFirstUseCoin;
+  final String? errorMessage;
+
+  const MusaidChatTurnResult({
+    this.reply = '',
+    this.isDanger = false,
+    this.quotaExceeded = false,
+    this.monthlyCapReached = false,
+    this.usedToday = 0,
+    this.dailyLimit = 5,
+    this.remainingToday = 0,
+    this.model,
+    this.awardedFirstUseCoin = false,
+    this.errorMessage,
+  });
+}
+

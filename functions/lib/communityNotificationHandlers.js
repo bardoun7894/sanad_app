@@ -10,6 +10,8 @@ const {
   shouldNotifyOnReaction,
   buildReactionNotification,
   buildOfficialPostNotification,
+  shouldBroadcastCommunityPost,
+  buildCommunityPostNotification,
 } = require('./communityNotifications');
 
 const {
@@ -240,34 +242,102 @@ function createCommunityNotificationHandlers(db) {
       return null;
     });
 
+async function broadcastCommunityPostFcm(db, { postId, authorId, payload }) {
+  try {
+    const snap = await db.collection('user_fcm_tokens').get();
+    if (!snap || snap.empty) return { sentBatches: 0, tokenCount: 0 };
+
+    const tokenSet = new Set();
+    for (const doc of snap.docs) {
+      if (authorId && doc.id === authorId) continue;
+      const data = doc.data() || {};
+      const settings = data.notification_settings || {};
+      if (settings.community_enabled === false) continue;
+      const tokens = extractUserFcmTokens(data, null);
+      for (const token of tokens) {
+        if (token) tokenSet.add(token);
+      }
+    }
+
+    const allTokens = Array.from(tokenSet);
+    if (allTokens.length === 0) return { sentBatches: 0, tokenCount: 0 };
+
+    const baseMessage = {
+      notification: { title: payload.title, body: payload.body },
+      data: {
+        type: String(payload.type || 'community'),
+        subtype: String(payload.subtype || 'community_new_post'),
+        action_route: String(payload.route || `/community?postId=${postId}`),
+        route: String(payload.route || `/community?postId=${postId}`),
+        post_id: String(postId || ''),
+        author_id: String(authorId || ''),
+      },
+      ...HIGH_PRIORITY_DELIVERY_OPTIONS,
+    };
+
+    const BATCH_SIZE = 500;
+    let sentBatches = 0;
+    for (let i = 0; i < allTokens.length; i += BATCH_SIZE) {
+      const chunk = allTokens.slice(i, i + BATCH_SIZE);
+      await admin.messaging().sendEachForMulticast({
+        tokens: chunk,
+        ...baseMessage,
+      });
+      sentBatches += 1;
+    }
+    return { sentBatches, tokenCount: allTokens.length };
+  } catch (err) {
+    console.warn('broadcastCommunityPostFcm skipped:', err.message);
+    return { sentBatches: 0, tokenCount: 0 };
+  }
+}
+
   const onOfficialSanadPostCreated = functions.firestore
     .document('posts/{postId}')
     .onCreate(async (snap, context) => {
       const post = snap.data() || {};
-      if (post.post_source !== 'sanad_official') return null;
       if (post.notify_users === false) return null;
 
       const postId = context.params.postId;
-      const payload = buildOfficialPostNotification({
+
+      if (post.post_source === 'sanad_official') {
+        const payload = buildOfficialPostNotification({
+          postId,
+          content: post.content,
+        });
+
+        try {
+          await admin.messaging().send({
+            topic: 'official_sanad_posts',
+            notification: { title: payload.title, body: payload.body },
+            data: {
+              type: payload.type,
+              action_route: payload.route,
+              route: payload.route,
+              post_id: postId,
+            },
+            ...HIGH_PRIORITY_DELIVERY_OPTIONS,
+          });
+        } catch (err) {
+          console.warn('onOfficialSanadPostCreated topic FCM skipped:', err.message);
+        }
+
+        return null;
+      }
+
+      // Regular community post: notify all users (excluding author) so they can
+      // be the first to comment and tap directly into the post.
+      if (!shouldBroadcastCommunityPost(post)) return null;
+
+      const payload = buildCommunityPostNotification({
         postId,
         content: post.content,
       });
-
-      try {
-        await admin.messaging().send({
-          topic: 'official_sanad_posts',
-          notification: { title: payload.title, body: payload.body },
-          data: {
-            type: payload.type,
-            action_route: payload.route,
-            route: payload.route,
-            post_id: postId,
-          },
-          ...HIGH_PRIORITY_DELIVERY_OPTIONS,
-        });
-      } catch (err) {
-        console.warn('onOfficialSanadPostCreated topic FCM skipped:', err.message);
-      }
+      await broadcastCommunityPostFcm(db, {
+        postId,
+        authorId: String(post.author_id || ''),
+        payload,
+      });
 
       return null;
     });

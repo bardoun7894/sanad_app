@@ -116,6 +116,30 @@ function buildOfficialPostNotification({ postId, content }) {
   };
 }
 
+function shouldBroadcastCommunityPost(post) {
+  if (!post || typeof post !== 'object') return false;
+  if (post.notify_users === false) return false;
+  if (post.is_hidden === true || post.is_deleted === true) return false;
+  const status = String(post.status || '').trim().toLowerCase();
+  if (status === 'draft' || status === 'hidden' || status === 'deleted') {
+    return false;
+  }
+  return true;
+}
+
+function buildCommunityPostNotification({ postId, content }) {
+  const snippet = String(content || '').replace(/\s+/g, ' ').trim();
+  const preview = snippet.length > 85 ? `${snippet.slice(0, 85)}...` : snippet;
+  return {
+    title: 'منشور جديد في المجتمع.. كن أول من يترك تعليقاً',
+    body: preview || 'انضم للنقاش وشارك بدعمك في مجتمع سند ثيرابي.',
+    // Keep type='community' so currently installed mobile builds route directly to postId
+    type: 'community',
+    subtype: 'community_new_post',
+    route: `/community?postId=${postId}`,
+  };
+}
+
 module.exports = {
   REACTION_DIGEST_COOLDOWN_MS,
   shouldNotifyOnComment,
@@ -126,4 +150,6 @@ module.exports = {
   shouldSendReactionDigest,
   buildReactionNotification,
   buildOfficialPostNotification,
+  shouldBroadcastCommunityPost,
+  buildCommunityPostNotification,
 };

@@ -29,6 +29,8 @@ class _MusaidSanadAdminScreenState
     extends ConsumerState<MusaidSanadAdminScreen> {
   final TextEditingController _freeLimitCtrl = TextEditingController();
   final TextEditingController _premiumLimitCtrl = TextEditingController();
+  final TextEditingController _freeChatLimitCtrl = TextEditingController();
+  final TextEditingController _premiumChatLimitCtrl = TextEditingController();
   final TextEditingController _monthlyCapCtrl = TextEditingController();
   bool _quotasSynced = false;
   bool _savingQuotas = false;
@@ -37,6 +39,8 @@ class _MusaidSanadAdminScreenState
   void dispose() {
     _freeLimitCtrl.dispose();
     _premiumLimitCtrl.dispose();
+    _freeChatLimitCtrl.dispose();
+    _premiumChatLimitCtrl.dispose();
     _monthlyCapCtrl.dispose();
     super.dispose();
   }
@@ -45,6 +49,8 @@ class _MusaidSanadAdminScreenState
     if (_quotasSynced) return;
     _freeLimitCtrl.text = config.freeDailyAiLimit.toString();
     _premiumLimitCtrl.text = config.premiumDailyAiLimit.toString();
+    _freeChatLimitCtrl.text = config.freeDailyChatLimit.toString();
+    _premiumChatLimitCtrl.text = config.premiumDailyChatLimit.toString();
     _monthlyCapCtrl.text = config.monthlyCostCapUsd.toStringAsFixed(0);
     _quotasSynced = true;
   }
@@ -54,11 +60,16 @@ class _MusaidSanadAdminScreenState
     try {
       final freeLimit = int.tryParse(_freeLimitCtrl.text.trim()) ?? 1;
       final premiumLimit = int.tryParse(_premiumLimitCtrl.text.trim()) ?? 5;
+      final freeChatLimit = int.tryParse(_freeChatLimitCtrl.text.trim()) ?? 5;
+      final premiumChatLimit =
+          int.tryParse(_premiumChatLimitCtrl.text.trim()) ?? 20;
       final capUsd = double.tryParse(_monthlyCapCtrl.text.trim()) ?? 50.0;
       await ref.read(musaidServiceProvider).saveConfig(
         config.copyWith(
-          freeDailyAiLimit: freeLimit.clamp(0, 20),
-          premiumDailyAiLimit: premiumLimit.clamp(1, 50),
+          freeDailyAiLimit: freeLimit.clamp(0, 50),
+          premiumDailyAiLimit: premiumLimit.clamp(1, 200),
+          freeDailyChatLimit: freeChatLimit.clamp(0, 100),
+          premiumDailyChatLimit: premiumChatLimit.clamp(1, 500),
           monthlyCostCapUsd: capUsd.clamp(5.0, 5000.0),
         ),
       );
@@ -560,7 +571,7 @@ class _MusaidSanadAdminScreenState
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'البطاقات الجاهزة = 0 تكلفة AI · الكتابة الحرة مصنّفة بحد أقصى 80 توكن فقط',
+                    'البطاقات الجاهزة = 0 تكلفة AI وبلا حدود · الكتابة الحرة = محادثة ذكية حقيقية عبر Gemini بحد يومي قابل للتعديل',
                     style: TextStyle(
                       fontSize: 13,
                       color: isDark ? Colors.grey[400] : Colors.grey[600],
@@ -914,23 +925,23 @@ class _MusaidSanadAdminScreenState
               runSpacing: 14,
               children: [
                 SizedBox(
-                  width: 220,
+                  width: 245,
                   child: TextField(
-                    controller: _freeLimitCtrl,
+                    controller: _freeChatLimitCtrl,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
-                      labelText: 'الحد اليومي للمجاني (افتراضي 1)',
+                      labelText: 'حد رسائل AI اليومي للمجاني (افتراضي 5)',
                       border: OutlineInputBorder(),
                     ),
                   ),
                 ),
                 SizedBox(
-                  width: 220,
+                  width: 245,
                   child: TextField(
-                    controller: _premiumLimitCtrl,
+                    controller: _premiumChatLimitCtrl,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
-                      labelText: 'الحد اليومي لبريميوم (افتراضي 5)',
+                      labelText: 'حد رسائل AI اليومي لبريميوم (افتراضي 20)',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -947,13 +958,13 @@ class _MusaidSanadAdminScreenState
                   ),
                 ),
                 SizedBox(
-                  width: 260,
+                  width: 240,
                   child: InputDecorator(
                     decoration: const InputDecoration(
-                      labelText: 'موديل التصنيف (JSON 80 tokens max)',
+                      labelText: 'موديل محادثة مساعد سند (AI)',
                       border: OutlineInputBorder(),
                     ),
-                    child: Text(config.classifierModel),
+                    child: const Text('gemini-2.5-flash'),
                   ),
                 ),
               ],

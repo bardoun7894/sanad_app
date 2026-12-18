@@ -958,6 +958,11 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow write: if false;
     }
+    match /musaid_chat_daily_usage/{docId} {
+      allow read: if isAdmin() ||
+        (isAuthenticated() && resource != null && resource.data.user_id == request.auth.uid);
+      allow write: if false;
+    }
     match /musaid_monthly_usage/{docId} {
       allow read: if isAdmin();
       allow write: if false;

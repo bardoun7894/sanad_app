@@ -206,6 +206,74 @@ function getDateKeys(now = new Date()) {
   };
 }
 
+const MAX_CHAT_MESSAGE_CHARS = 600;
+const MAX_CHAT_HISTORY_TURNS = 16;
+const DEFAULT_FREE_DAILY_CHAT_LIMIT = 5;
+const DEFAULT_PREMIUM_DAILY_CHAT_LIMIT = 20;
+const ESTIMATED_COST_PER_CHAT_USD = 0.0005;
+const MUSAID_CHAT_MODELS = Object.freeze([
+  'gemini-2.5-flash',
+  'gemini-3.8-flash',
+]);
+
+function sanitizeChatMessage(raw) {
+  const cleaned = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (cleaned.length <= MAX_CHAT_MESSAGE_CHARS) return cleaned;
+  return cleaned.slice(0, MAX_CHAT_MESSAGE_CHARS);
+}
+
+function normalizeMusaidChatHistory(rawHistory) {
+  if (!Array.isArray(rawHistory) || rawHistory.length === 0) return [];
+  const normalized = [];
+  for (const item of rawHistory.slice(-MAX_CHAT_HISTORY_TURNS)) {
+    if (!item || typeof item !== 'object') continue;
+    const roleRaw = String(item.role || 'user').trim().toLowerCase();
+    const role =
+      roleRaw === 'model' || roleRaw === 'assistant' || roleRaw === 'bot'
+        ? 'model'
+        : 'user';
+    const text = sanitizeChatMessage(item.content || '');
+    if (!text) continue;
+    normalized.push({ role, parts: [{ text }] });
+  }
+  while (normalized.length > 0 && normalized[0].role !== 'user') {
+    normalized.shift();
+  }
+  return normalized;
+}
+
+function buildMusaidChatSystemPrompt({ locale = 'ar', userName = '' } = {}) {
+  const safeName = String(userName || '').trim();
+  const isEn = String(locale || 'ar').toLowerCase().startsWith('en');
+
+  if (isEn) {
+    return (
+      'You are **Musaid Sanad** (مساعد سند), the warm, empathetic AI companion inside the **Sanad Therapy** wellbeing app.\n' +
+      (safeName ? `The user's name is "${safeName}". Address them warmly when natural.\n` : '') +
+      'Your role:\n' +
+      '- Respond directly, naturally, and compassionately to whatever the user writes (if they greet you or ask to talk, welcome them warmly and invite them to share).\n' +
+      '- Validate feelings, ask gentle follow-up questions, and offer practical calming steps (breathing, grounding, journaling).\n' +
+      '- Naturally encourage exploring helpful Sanad app sections when relevant: Articles, Guided Exercises, Psychological Tests, Supportive Community, Booking a Licensed Therapist, or Sanad Premium.\n' +
+      '- Keep replies concise (2–3 short paragraphs, warm and human).\n' +
+      '- NEVER diagnose medical/psychological conditions or prescribe medication.\n' +
+      '- Reply in English unless the user writes in Arabic (then reply in warm, clear Arabic).'
+    );
+  }
+
+  return (
+    'أنت **مساعد سند**، الرفيق الذكي الدافئ والمتعاطف داخل تطبيق **سند ثيرابي (Sanad Therapy)** للدعم النفسي والرفاهية.\n' +
+    (safeName ? `اسم العميل: "${safeName}". خاطبه بلطف وتقدير عند المناسبة.\n` : '') +
+    'دورك وأسلوبك:\n' +
+    '- أجب مباشرة وبشكل طبيعي وإنساني على ما يكتبه المستخدم (مثلاً إن سألك "ممكن أتكلم معاك؟" رحّب به بدفء وطمئنه أنك هنا لتسمعه واسأله عمّا يشغل باله).\n' +
+    '- تفهّم اللهجات العربية المختلفة (السودانية، الخليجية، المصرية، الشامية، والفصحى) وردّ بعربية دافئة، واضحة، قريبة من القلب وسلسة.\n' +
+    '- قدّم دعماً عاطفياً حقيقياً وخطوات عملية بسيطة ومطمئنة (مثل تمارين التنفس، التدوين في مذكرتي، أو خطوات التهدئة).\n' +
+    '- شجّع المستخدم بلطف وبشكل طبيعي عند الحاجة على الاستفادة من خدمات تطبيق سند: المقالات التوعوية، التمارين الموجهة، الاختبارات النفسية، مجتمع سند، حجز جلسة مع أخصائي معتمد، أو باقة بريميوم لمزايا أوسع.\n' +
+    '- اجعل ردودك مركزة ودافئة (فقرتين إلى 3 فقرات قصيرة، بدون إطالة مملة).\n' +
+    '- لا تقدّم تشخيصاً طبياً ولا تصف أي أدوية أبداً؛ وفي حالات الأزمات وجّه للتواصل الفوري مع الدعم أو أخصائي.\n' +
+    '- إذا كتب المستخدم بالإنجليزية، ردّ عليه بالإنجليزية الدافئة.'
+  );
+}
+
 function createMusaidSanadHandlers({
   db,
   admin,
@@ -213,8 +281,21 @@ function createMusaidSanadHandlers({
   GoogleGenerativeAI,
   sendNotificationToUser,
 }) {
+  async function resolveMusaidApiKey() {
+    let apiKey = process.env.GEMINI_API_KEY || null;
+    try {
+      const keyDoc = await db.collection('system_settings').doc('api_keys').get();
+      if (keyDoc.exists && keyDoc.data().gemini_api_key) {
+        apiKey = keyDoc.data().gemini_api_key;
+      }
+    } catch (err) {
+      console.warn('[musaidSanad] Failed reading api_keys:', err.message);
+    }
+    return apiKey;
+  }
+
   /**
-   * 1. classifyMusaidInput — Last-resort closed-set JSON classifier.
+   * 1. classifyMusaidInput — Last-resort closed-set JSON classifier (legacy fallback).
    */
   const classifyMusaidInput = functions
     .runWith({ timeoutSeconds: 30, memory: '256MB' })
@@ -255,9 +336,11 @@ function createMusaidSanadHandlers({
           ? Number(cfg.premium_daily_ai_limit)
           : DEFAULT_PREMIUM_DAILY_LIMIT;
       const monthlyBudgetUsd =
-        Number(cfg.monthly_budget_usd) > 0
-          ? Number(cfg.monthly_budget_usd)
-          : DEFAULT_MONTHLY_BUDGET_USD;
+        Number(cfg.monthly_cost_cap_usd) > 0
+          ? Number(cfg.monthly_cost_cap_usd)
+          : Number(cfg.monthly_budget_usd) > 0
+            ? Number(cfg.monthly_budget_usd)
+            : DEFAULT_MONTHLY_BUDGET_USD;
 
       const userData = userSnap.exists ? userSnap.data() || {} : {};
       const isPremium =
@@ -320,40 +403,27 @@ function createMusaidSanadHandlers({
         return { category: 'other', quotaExceeded: true, aiUsed: false };
       }
 
-      // Resolve Gemini API key from system_settings/api_keys or env
-      let apiKey = process.env.GEMINI_API_KEY || null;
-      try {
-        const keyDoc = await db.collection('system_settings').doc('api_keys').get();
-        if (keyDoc.exists && keyDoc.data().gemini_api_key) {
-          apiKey = keyDoc.data().gemini_api_key;
-        }
-      } catch (err) {
-        console.warn('[classifyMusaidInput] Failed reading api_keys:', err.message);
-      }
-
+      const apiKey = await resolveMusaidApiKey();
       if (!apiKey || !GoogleGenerativeAI) {
         return { category: 'unsure', aiUsed: false };
       }
 
       const genAI = new GoogleGenerativeAI(apiKey);
       const prompt = buildClassifierPrompt(sanitized);
-      const modelsToTry = [
-        'gemini-2.5-flash-lite',
-        'gemini-2.0-flash-lite',
-        'gemini-3.8-flash',
-      ];
+      const modelsToTry = ['gemini-2.5-flash', 'gemini-3.8-flash'];
 
       for (const modelName of modelsToTry) {
         try {
           const model = genAI.getGenerativeModel({
             model: modelName,
             generationConfig: {
-              maxOutputTokens: 80,
+              maxOutputTokens: 256,
               temperature: 0.0,
             },
           });
           const result = await model.generateContent(prompt);
           const text = result && result.response ? result.response.text() : '';
+          if (!String(text || '').trim()) continue;
           const category = parseClassifierJson(text);
           return {
             category,
@@ -368,6 +438,241 @@ function createMusaidSanadHandlers({
       }
 
       return { category: 'unsure', aiUsed: false };
+    });
+
+  /**
+   * 1b. chatWithMusaidSanad — Real multi-turn Gemini AI conversation for free-text
+   * input inside Musaid Sanad, with server-enforced Free/Premium daily limits,
+   * monthly budget guard, and privacy-safe crisis protection.
+   */
+  const chatWithMusaidSanad = functions
+    .runWith({ timeoutSeconds: 45, memory: '256MB' })
+    .https.onCall(async (data, context) => {
+      if (!context || !context.auth || !context.auth.uid) {
+        throw new functions.https.HttpsError(
+          'unauthenticated',
+          'Authentication required'
+        );
+      }
+
+      const uid = context.auth.uid;
+      const message = sanitizeChatMessage(data && data.message);
+      if (!message) {
+        throw new functions.https.HttpsError(
+          'invalid-argument',
+          'message is required'
+        );
+      }
+
+      const locale = String((data && data.locale) || 'ar')
+        .toLowerCase()
+        .startsWith('en')
+        ? 'en'
+        : 'ar';
+
+      // Load config + authoritative user profile/subscription status
+      const [configSnap, userSnap] = await Promise.all([
+        db.collection('musaid_config').doc('default').get(),
+        db.collection('users').doc(uid).get(),
+      ]);
+
+      const cfg = configSnap.exists ? configSnap.data() || {} : {};
+      const userData = userSnap.exists ? userSnap.data() || {} : {};
+      const resolvedUserName = String(
+        (data && data.userName) ||
+          userData.display_name ||
+          userData.name ||
+          userData.full_name ||
+          ''
+      ).trim();
+
+      // Crisis pre-check BEFORE touching quotas or AI
+      if (detectLocalCrisis(message)) {
+        try {
+          await db.collection('musaid_risk_alerts').add({
+            user_id: uid,
+            user_name: resolvedUserName || 'مستخدم',
+            status: 'new',
+            created_at: admin.firestore.FieldValue.serverTimestamp(),
+            updated_at: admin.firestore.FieldValue.serverTimestamp(),
+          });
+        } catch (err) {
+          console.warn('[chatWithMusaidSanad] risk alert write failed:', err.message);
+        }
+        return {
+          isDanger: true,
+          aiUsed: false,
+          quotaExceeded: false,
+          monthlyCapReached: false,
+        };
+      }
+
+      const freeLimit =
+        Number(cfg.free_daily_chat_limit) > 0
+          ? Number(cfg.free_daily_chat_limit)
+          : DEFAULT_FREE_DAILY_CHAT_LIMIT;
+      const premiumLimit =
+        Number(cfg.premium_daily_chat_limit) > 0
+          ? Number(cfg.premium_daily_chat_limit)
+          : DEFAULT_PREMIUM_DAILY_CHAT_LIMIT;
+      const monthlyBudgetUsd =
+        Number(cfg.monthly_cost_cap_usd) > 0
+          ? Number(cfg.monthly_cost_cap_usd)
+          : Number(cfg.monthly_budget_usd) > 0
+            ? Number(cfg.monthly_budget_usd)
+            : DEFAULT_MONTHLY_BUDGET_USD;
+
+      const isPremium =
+        userData.is_premium === true || userData.subscription_status === 'active';
+      const dailyLimit = isPremium ? premiumLimit : freeLimit;
+
+      const { dateKey, monthKey } = getDateKeys(new Date());
+      const dailyRef = db
+        .collection('musaid_chat_daily_usage')
+        .doc(`${uid}_${dateKey}`);
+      const monthlyRef = db.collection('musaid_monthly_usage').doc(monthKey);
+
+      const gate = await db.runTransaction(async (tx) => {
+        const [dailySnap, monthlySnap] = await Promise.all([
+          tx.get(dailyRef),
+          tx.get(monthlyRef),
+        ]);
+
+        const usedToday = dailySnap.exists
+          ? Number(dailySnap.data().count || 0)
+          : 0;
+        if (usedToday >= dailyLimit) {
+          return {
+            allowed: false,
+            reason: 'quota_exceeded',
+            usedToday,
+            dailyLimit,
+          };
+        }
+
+        const spentMonth = monthlySnap.exists
+          ? Number(monthlySnap.data().estimated_cost_usd || 0)
+          : 0;
+        if (spentMonth + ESTIMATED_COST_PER_CHAT_USD > monthlyBudgetUsd) {
+          return {
+            allowed: false,
+            reason: 'monthly_cap',
+            usedToday,
+            dailyLimit,
+          };
+        }
+
+        tx.set(
+          dailyRef,
+          {
+            user_id: uid,
+            date_key: dateKey,
+            count: usedToday + 1,
+            updated_at: admin.firestore.FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+        tx.set(
+          monthlyRef,
+          {
+            month_key: monthKey,
+            ai_calls: admin.firestore.FieldValue.increment(1),
+            estimated_cost_usd: Number(
+              (spentMonth + ESTIMATED_COST_PER_CHAT_USD).toFixed(6)
+            ),
+            updated_at: admin.firestore.FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+        return {
+          allowed: true,
+          usedToday: usedToday + 1,
+          dailyLimit,
+        };
+      });
+
+      if (!gate.allowed) {
+        return {
+          reply: '',
+          aiUsed: false,
+          isDanger: false,
+          quotaExceeded: gate.reason === 'quota_exceeded',
+          monthlyCapReached: gate.reason === 'monthly_cap',
+          usedToday: gate.usedToday,
+          dailyLimit: gate.dailyLimit,
+          remainingToday: Math.max(0, gate.dailyLimit - gate.usedToday),
+        };
+      }
+
+      const apiKey = await resolveMusaidApiKey();
+      if (!apiKey || !GoogleGenerativeAI) {
+        // Refund quota credit if AI is not configured
+        try {
+          await dailyRef.set(
+            { count: Math.max(0, gate.usedToday - 1) },
+            { merge: true }
+          );
+        } catch (_) {}
+        throw new functions.https.HttpsError(
+          'failed-precondition',
+          'AI Service temporarily unavailable'
+        );
+      }
+
+      const genAI = new GoogleGenerativeAI(apiKey);
+      const systemPrompt = buildMusaidChatSystemPrompt({
+        locale,
+        userName: resolvedUserName,
+      });
+      const history = normalizeMusaidChatHistory(data && data.history);
+
+      for (const modelName of MUSAID_CHAT_MODELS) {
+        try {
+          const model = genAI.getGenerativeModel({
+            model: modelName,
+            systemInstruction: systemPrompt,
+          });
+          const chat = model.startChat({
+            history,
+            generationConfig: {
+              maxOutputTokens: 700,
+              temperature: 0.7,
+            },
+          });
+          const result = await chat.sendMessage(message);
+          const response = await result.response;
+          const reply = String(response.text() || '').trim();
+          if (!reply) continue;
+          return {
+            reply,
+            aiUsed: true,
+            model: modelName,
+            isDanger: false,
+            quotaExceeded: false,
+            monthlyCapReached: false,
+            usedToday: gate.usedToday,
+            dailyLimit: gate.dailyLimit,
+            remainingToday: Math.max(0, gate.dailyLimit - gate.usedToday),
+          };
+        } catch (err) {
+          console.warn(
+            `[chatWithMusaidSanad] ${modelName} failed: ${err && (err.status || err.message)}`
+          );
+        }
+      }
+
+      // Refund daily count on transient AI failure so user does not lose a message
+      try {
+        await dailyRef.set(
+          { count: Math.max(0, gate.usedToday - 1) },
+          { merge: true }
+        );
+      } catch (_) {}
+
+      throw new functions.https.HttpsError(
+        'internal',
+        'Musaid Sanad AI chat temporarily unavailable'
+      );
     });
 
   /**
@@ -496,7 +801,7 @@ function createMusaidSanadHandlers({
   );
 
   /**
-   * 3. onMusaidRiskAlertCreated — Immediately notifies all admins (name + time ONLY).
+   * 3. onMusaidRiskAlertCreated — Immediately notifies all admins & owners (name + time ONLY).
    */
   const onMusaidRiskAlertCreated = functions.firestore
     .document('musaid_risk_alerts/{alertId}')
@@ -507,7 +812,7 @@ function createMusaidSanadHandlers({
 
       const adminsSnap = await db
         .collection('users')
-        .where('role', '==', 'admin')
+        .where('role', 'in', ['admin', 'owner'])
         .get();
       if (adminsSnap.empty) return null;
 
@@ -577,6 +882,7 @@ function createMusaidSanadHandlers({
 
   return {
     classifyMusaidInput,
+    chatWithMusaidSanad,
     awardMusaidFirstUseCoin,
     onMusaidRiskAlertCreated,
     sendMusaidNextDayFollowUps,
@@ -586,9 +892,17 @@ function createMusaidSanadHandlers({
 module.exports = {
   ALLOWED_CATEGORIES,
   MAX_INPUT_CHARS,
+  MAX_CHAT_MESSAGE_CHARS,
+  DEFAULT_FREE_DAILY_CHAT_LIMIT,
+  DEFAULT_PREMIUM_DAILY_CHAT_LIMIT,
   ESTIMATED_COST_PER_CLASSIFY_USD,
+  ESTIMATED_COST_PER_CHAT_USD,
+  MUSAID_CHAT_MODELS,
   normalizeArabicText,
   sanitizeInput,
+  sanitizeChatMessage,
+  normalizeMusaidChatHistory,
+  buildMusaidChatSystemPrompt,
   detectLocalCrisis,
   parseClassifierJson,
   buildClassifierPrompt,

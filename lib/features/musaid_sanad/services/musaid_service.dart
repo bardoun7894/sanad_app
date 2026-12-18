@@ -381,6 +381,143 @@ class MusaidService {
     );
   }
 
+  /// Sends a free-text message to the real Gemini-powered `chatWithMusaidSanad`
+  /// Cloud Function with server-enforced daily limits and crisis protection.
+  Future<MusaidChatTurnResult> sendFreeTextChatMessage({
+    required String rawInput,
+    required List<MusaidChatMessage> history,
+    required MusaidConfig config,
+    required String? userId,
+    required String userName,
+    required bool isPremium,
+    required bool isArabic,
+  }) async {
+    final cleaned = rawInput.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final message = cleaned.length <= 600 ? cleaned : cleaned.substring(0, 600);
+    final dailyLimit = isPremium
+        ? config.premiumDailyChatLimit
+        : config.freeDailyChatLimit;
+
+    if (message.isEmpty) {
+      return MusaidChatTurnResult(
+        dailyLimit: dailyLimit,
+        errorMessage: isArabic ? 'اكتب رسالتك أولاً.' : 'Write your message first.',
+      );
+    }
+
+    // 1. Local crisis pre-check BEFORE touching quotas or AI (0 tokens, privacy-safe)
+    if (MusaidLocalMatcher.isCrisisOrDanger(message)) {
+      await _triggerRiskAlert(userId: userId, userName: userName);
+      return MusaidChatTurnResult(isDanger: true, dailyLimit: dailyLimit);
+    }
+
+    try {
+      final callable = _functions.httpsCallable(
+        'chatWithMusaidSanad',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 45)),
+      );
+      final response = await callable.call<Map<String, dynamic>>({
+        'message': message,
+        'history': history
+            .map((m) => {'role': m.role, 'content': m.content})
+            .toList(),
+        'locale': isArabic ? 'ar' : 'en',
+        'userName': userName,
+      });
+      final data = Map<String, dynamic>.from(response.data);
+
+      if (data['isDanger'] == true) {
+        return MusaidChatTurnResult(isDanger: true, dailyLimit: dailyLimit);
+      }
+
+      final usedToday = (data['usedToday'] as num?)?.toInt() ?? 0;
+      final serverLimit = (data['dailyLimit'] as num?)?.toInt() ?? dailyLimit;
+      final remaining =
+          (data['remainingToday'] as num?)?.toInt() ??
+          (serverLimit - usedToday).clamp(0, serverLimit);
+
+      await _setDailyChatUsageCache(userId, usedToday);
+
+      if (data['quotaExceeded'] == true) {
+        return MusaidChatTurnResult(
+          quotaExceeded: true,
+          usedToday: usedToday,
+          dailyLimit: serverLimit,
+          remainingToday: 0,
+        );
+      }
+
+      if (data['monthlyCapReached'] == true) {
+        return MusaidChatTurnResult(
+          monthlyCapReached: true,
+          usedToday: usedToday,
+          dailyLimit: serverLimit,
+          remainingToday: 0,
+        );
+      }
+
+      final reply = (data['reply'] as String? ?? '').trim();
+      final awardedCoin = await _maybeAwardFirstUseCoin(userId, config);
+      await _logAnonymousEvent(
+        type: 'free_text_ai',
+        category: MusaidCategory.other,
+      );
+
+      return MusaidChatTurnResult(
+        reply: reply,
+        usedToday: usedToday,
+        dailyLimit: serverLimit,
+        remainingToday: remaining,
+        model: data['model'] as String?,
+        awardedFirstUseCoin: awardedCoin,
+      );
+    } catch (e) {
+      debugPrint('MusaidService chatWithMusaidSanad error: $e');
+      return MusaidChatTurnResult(
+        dailyLimit: dailyLimit,
+        errorMessage: isArabic
+            ? 'تعذّر الوصول لمساعد سند الذكي الآن. جرب مرة أخرى أو استخدم البطاقات الجاهزة مجاناً.'
+            : 'Could not reach Musaid Sanad AI right now. Please try again or use the free quick cards.',
+      );
+    }
+  }
+
+  Future<int> getDailyChatUsageCount(String? userId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'musaid_chat_uses_${userId ?? 'guest'}_${_todayKey()}';
+    var count = prefs.getInt(key) ?? 0;
+
+    if (userId != null && userId.isNotEmpty) {
+      try {
+        final nowUtc = DateTime.now().toUtc();
+        final utcKey =
+            '${nowUtc.year}-${nowUtc.month.toString().padLeft(2, '0')}-${nowUtc.day.toString().padLeft(2, '0')}';
+        final snap = await _firestore
+            .collection('musaid_chat_daily_usage')
+            .doc('${userId}_$utcKey')
+            .get();
+        if (snap.exists) {
+          final serverCount = (snap.data()?['count'] as num?)?.toInt() ?? 0;
+          if (serverCount > count) {
+            count = serverCount;
+            await prefs.setInt(key, count);
+          }
+        }
+      } catch (_) {
+        // Non-fatal fallback to local cache
+      }
+    }
+    return count;
+  }
+
+  Future<void> _setDailyChatUsageCache(String? userId, int count) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key = 'musaid_chat_uses_${userId ?? 'guest'}_${_todayKey()}';
+      await prefs.setInt(key, count);
+    } catch (_) {}
+  }
+
   Future<int> getDailyAiUsageCount(String? userId) async {
     final prefs = await SharedPreferences.getInstance();
     final storageName = 'musaid_ai_uses_${userId ?? 'guest'}_${_todayKey()}';

@@ -282,11 +282,13 @@ function createUserJourneyAiHandler({ db, GoogleGenerativeAI, functions }) {
       const callerEmail = String(context.auth.token.email || '').toLowerCase();
       let isAdmin =
         context.auth.token.admin === true ||
+        context.auth.token.owner === true ||
         callerEmail === 'mbardouni44@gmail.com' ||
         callerEmail === 'sanadpsy@gmail.com';
       if (!isAdmin) {
         const callerDoc = await db.collection('users').doc(context.auth.uid).get();
-        isAdmin = callerDoc.exists && callerDoc.data().role === 'admin';
+        const role = callerDoc.exists ? callerDoc.data().role : null;
+        isAdmin = role === 'admin' || role === 'owner';
       }
       if (!isAdmin) {
         throw new functions.https.HttpsError('permission-denied', 'Admins only');
@@ -326,7 +328,7 @@ function createUserJourneyAiHandler({ db, GoogleGenerativeAI, functions }) {
       }
 
       const genAI = new GoogleGenerativeAI(apiKey);
-      const modelsToTry = ['gemini-4-hydrogen', 'gemini-3.8-flash'];
+      const modelsToTry = ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-4-hydrogen'];
       for (const modelName of modelsToTry) {
         try {
           const model = genAI.getGenerativeModel({

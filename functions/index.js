@@ -1362,7 +1362,7 @@ const { getCachedPatterns } = require('./lib/patternAnalyzer');
 const { matchContent } = require('./lib/contentMatcher');
 const { buildSystemPrompt, PERSONAS } = require('./lib/promptTemplates');
 
-const CHAT_MODEL = 'gemini-4-hydrogen';
+const CHAT_MODEL = 'gemini-2.5-flash';
 const DAILY_TOKEN_CAP = 100_000;
 const { detectCrisis, isDuplicateAlert, contactOf, buildCrisisAdminMessage } = require('./lib/crisisDetect');
 
@@ -1849,7 +1849,10 @@ exports.generateUserReport = functions
   }
 
   const callerUid = context.auth.uid;
-  const isAdmin = context.auth.token.admin === true;
+  const isAdmin =
+    typeof isAdminCaller === 'function'
+      ? await isAdminCaller(db, context)
+      : context.auth.token.admin === true || context.auth.token.owner === true;
 
   if (!isAdmin) {
     const therapistBookingSnap = await db.collection('bookings')
@@ -1949,17 +1952,17 @@ Use only "## " and "### " headings, "- " bullets, plain paragraphs and **bold**.
 Do not include the client's name. If a section has no data, say so in one sentence.`;
 
     const genAI = new GoogleGenerativeAI(apiKey);
-    let usedModel = 'gemini-4-hydrogen';
+    let usedModel = 'gemini-2.5-flash';
     await assertAiPrivacyConsent(db, userId, functions.https.HttpsError);
     let result;
     try {
       const flashModel = genAI.getGenerativeModel({
-        model: 'gemini-4-hydrogen',
+        model: 'gemini-2.5-flash',
         generationConfig: { maxOutputTokens: 4000, temperature: 0.3 },
       });
       result = await flashModel.generateContent(reportPrompt);
     } catch (err) {
-      console.warn(`[generateUserReport] gemini-4-hydrogen failed (${err.status || err.message}); falling back to gemini-3.8-flash`);
+      console.warn(`[generateUserReport] gemini-2.5-flash failed (${err.status || err.message}); falling back to gemini-3.8-flash`);
       usedModel = 'gemini-3.8-flash';
       const fallback = genAI.getGenerativeModel({
         model: 'gemini-3.8-flash',
@@ -3857,10 +3860,23 @@ const musaidSanadHandlers = createMusaidSanadHandlers({
   sendNotificationToUser,
 });
 exports.classifyMusaidInput = musaidSanadHandlers.classifyMusaidInput;
+exports.chatWithMusaidSanad = musaidSanadHandlers.chatWithMusaidSanad;
 exports.awardMusaidFirstUseCoin = musaidSanadHandlers.awardMusaidFirstUseCoin;
 exports.onMusaidRiskAlertCreated = musaidSanadHandlers.onMusaidRiskAlertCreated;
 exports.sendMusaidNextDayFollowUps =
   musaidSanadHandlers.sendMusaidNextDayFollowUps;
+
+// ============================================================================
+// Admin Dashboard AI Assistant — Server-side Gemini Chat (no browser API key)
+// ============================================================================
+const { createAdminAiChatHandler } = require('./lib/adminAiChat');
+exports.adminAiChat = createAdminAiChatHandler({
+  db,
+  functions,
+  GoogleGenerativeAI,
+  resolveGeminiKey,
+  isAdminCaller,
+});
 
 // ============================================================================
 // Spec 014 — Therapist Ratings & Verified Reviews Authoritative Aggregation

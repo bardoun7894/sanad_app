@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -13,7 +14,6 @@ import '../../profile/providers/profile_provider.dart';
 import '../../subscription/providers/subscription_provider.dart';
 import '../models/musaid_models.dart';
 import '../providers/musaid_provider.dart';
-import '../services/musaid_local_matcher.dart';
 import '../widgets/musaid_mascot.dart';
 import '../widgets/musaid_safety_view.dart';
 
@@ -23,13 +23,15 @@ enum _MusaidStage {
   guidance,
   celebration,
   safety,
+  aiChat,
 }
 
-/// Full 5-stage Musaid Sanad («مساعد سند») guided assistant screen.
-/// Zero-waste AI architecture:
-/// - Pre-built cards & local JSON keyword matching cost 0 AI tokens & are unlimited.
-/// - Free text is capped at 300 chars and invokes the lightweight classifier
-///   only as a last resort within daily user quota & monthly USD cap.
+/// Full Musaid Sanad («مساعد سند») guided assistant screen.
+/// Hybrid architecture:
+/// - Pre-built cards cost 0 AI tokens & are unlimited for everyone.
+/// - Free-text input opens a dedicated real Gemini AI chat view with the
+///   animated Musaid mascot, server-enforced Free/Premium daily limits,
+///   and privacy-safe crisis interception.
 /// - Voice input is intentionally omitted (locked off per client spec).
 class MusaidSanadScreen extends ConsumerStatefulWidget {
   final String? initialSuggestionId;
@@ -47,12 +49,23 @@ class MusaidSanadScreen extends ConsumerStatefulWidget {
 
 class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
   final TextEditingController _inputController = TextEditingController();
+  final TextEditingController _chatInputController = TextEditingController();
+  final ScrollController _chatScrollController = ScrollController();
+
   _MusaidStage _stage = _MusaidStage.listening;
   MusaidGuidanceResult? _result;
   bool? _helpfulVote;
   String? _postExerciseOutcome;
   int _usedAiToday = 0;
+  int? _serverDailyLimit;
   bool _initialHandled = false;
+
+  // Real Gemini multi-turn chat state
+  final List<MusaidChatMessage> _chatMessages = [];
+  bool _isAiChatTyping = false;
+  bool _chatQuotaExceeded = false;
+  bool _chatMonthlyCapReached = false;
+  bool _chatAwardedFirstUseCoin = false;
 
   @override
   void initState() {
@@ -64,17 +77,38 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
   @override
   void dispose() {
     _inputController.dispose();
+    _chatInputController.dispose();
+    _chatScrollController.dispose();
     super.dispose();
   }
 
   Future<void> _loadDailyUsage() async {
     final userId = ref.read(authProvider).user?.uid;
-    final count = await ref.read(musaidServiceProvider).getDailyAiUsageCount(
-      userId,
-    );
+    final count = await ref
+        .read(musaidServiceProvider)
+        .getDailyChatUsageCount(userId);
     if (mounted) {
       setState(() => _usedAiToday = count);
     }
+  }
+
+  String _resolveDisplayUserName(bool isAr) {
+    final profile = ref.read(profileProvider).user;
+    final auth = ref.read(authProvider);
+    final candidate = (profile?.name ?? auth.user?.displayName ?? '').trim();
+    if (candidate.isNotEmpty) return candidate;
+    return isAr ? 'أنت' : 'You';
+  }
+
+  void _scrollChatToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_chatScrollController.hasClients) return;
+      _chatScrollController.animateTo(
+        _chatScrollController.position.maxScrollExtent + 120,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOut,
+      );
+    });
   }
 
   Future<void> _handleInitialArgs() async {
@@ -127,41 +161,101 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
     });
   }
 
-  Future<void> _onSubmitFreeText() async {
-    final raw = _inputController.text.trim();
-    if (raw.isEmpty) return;
+  Future<void> _onSubmitFreeText({String? overrideText}) async {
+    final raw = (overrideText ?? _inputController.text).trim();
+    if (raw.isEmpty || _isAiChatTyping) return;
 
     final config =
         ref.read(musaidConfigProvider).valueOrNull ?? MusaidConfig.defaults();
     final auth = ref.read(authProvider);
-    final profile = ref.read(profileProvider).user;
     final isPremium = ref.read(isPremiumProvider);
-    final userName =
-        profile?.name ?? auth.user?.displayName ?? auth.user?.email ?? 'مستخدم';
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
+    final userName = _resolveDisplayUserName(isAr);
+
+    // Snapshot previous conversation history before appending the new turn
+    final previousHistory = _chatMessages
+        .where((m) => !m.isError)
+        .toList(growable: false);
+
+    if (overrideText == null) {
+      _inputController.clear();
+    } else {
+      _chatInputController.clear();
+    }
 
     setState(() {
-      _stage = _MusaidStage.searching;
-      _helpfulVote = null;
-      _postExerciseOutcome = null;
+      _stage = _MusaidStage.aiChat;
+      _isAiChatTyping = true;
+      _chatQuotaExceeded = false;
+      _chatMonthlyCapReached = false;
+      _chatMessages.add(
+        MusaidChatMessage(
+          role: 'user',
+          content: raw,
+          timestamp: DateTime.now(),
+        ),
+      );
     });
+    _scrollChatToBottom();
 
-    await Future<void>.delayed(const Duration(milliseconds: 420));
-    final result = await ref
+    final turn = await ref
         .read(musaidServiceProvider)
-        .resolveFreeText(
+        .sendFreeTextChatMessage(
           rawInput: raw,
+          history: previousHistory,
           config: config,
           userId: auth.user?.uid,
           userName: userName,
           isPremium: isPremium,
+          isArabic: isAr,
         );
 
-    await _loadDailyUsage();
     if (!mounted) return;
+
+    if (turn.isDanger) {
+      setState(() {
+        _isAiChatTyping = false;
+        _stage = _MusaidStage.safety;
+      });
+      return;
+    }
+
     setState(() {
-      _result = result;
-      _stage = result.isDanger ? _MusaidStage.safety : _MusaidStage.guidance;
+      _isAiChatTyping = false;
+      if (turn.usedToday > 0 || turn.quotaExceeded) {
+        _usedAiToday = turn.usedToday;
+      }
+      if (turn.dailyLimit > 0) {
+        _serverDailyLimit = turn.dailyLimit;
+      }
+      if (turn.awardedFirstUseCoin) {
+        _chatAwardedFirstUseCoin = true;
+      }
+
+      if (turn.quotaExceeded) {
+        _chatQuotaExceeded = true;
+      } else if (turn.monthlyCapReached) {
+        _chatMonthlyCapReached = true;
+      } else if (turn.errorMessage != null && turn.errorMessage!.isNotEmpty) {
+        _chatMessages.add(
+          MusaidChatMessage(
+            role: 'assistant',
+            content: turn.errorMessage!,
+            timestamp: DateTime.now(),
+            isError: true,
+          ),
+        );
+      } else if (turn.reply.isNotEmpty) {
+        _chatMessages.add(
+          MusaidChatMessage(
+            role: 'assistant',
+            content: turn.reply,
+            timestamp: DateTime.now(),
+          ),
+        );
+      }
     });
+    _scrollChatToBottom();
   }
 
   Future<void> _openStep(MusaidStepAction step) async {
@@ -189,7 +283,12 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
       _result = null;
       _helpfulVote = null;
       _postExerciseOutcome = null;
+      _isAiChatTyping = false;
+      _chatQuotaExceeded = false;
+      _chatMonthlyCapReached = false;
+      _chatMessages.clear();
       _inputController.clear();
+      _chatInputController.clear();
     });
   }
 
@@ -203,9 +302,10 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
     final gender = ref.watch(profileProvider).user?.gender;
     final tokens = SoftGlassTokens.of(context);
 
-    final dailyLimit = isPremium
-        ? config.premiumDailyAiLimit
-        : config.freeDailyAiLimit;
+    final configDailyLimit = isPremium
+        ? config.premiumDailyChatLimit
+        : config.freeDailyChatLimit;
+    final dailyLimit = _serverDailyLimit ?? configDailyLimit;
     final remainingAi = (dailyLimit - _usedAiToday).clamp(0, dailyLimit);
 
     return Scaffold(
@@ -227,7 +327,9 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
             TextButton(
               onPressed: _resetToListening,
               child: Text(
-                isAr ? 'سؤال جديد' : 'New',
+                _stage == _MusaidStage.aiChat
+                    ? (isAr ? 'البطاقات الجاهزة' : 'Quick cards')
+                    : (isAr ? 'سؤال جديد' : 'New'),
                 style: const TextStyle(
                   color: AppColors.primary,
                   fontWeight: FontWeight.w700,
@@ -272,6 +374,15 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                 gender: gender,
               ),
               _MusaidStage.safety => MusaidSafetyView(isArabic: isAr),
+              _MusaidStage.aiChat => _buildAiChatStage(
+                context,
+                config: config,
+                isAr: isAr,
+                isDark: isDark,
+                remainingAi: remainingAi,
+                dailyLimit: dailyLimit,
+                isPremium: isPremium,
+              ),
             },
           ),
         ),
@@ -349,7 +460,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
 
           const SizedBox(height: 18),
 
-          // Free-text input box (max 300 chars, NO voice mic button)
+          // Free-text AI chat input box (max 600 chars, NO voice mic button)
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -376,7 +487,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                   controller: _inputController,
                   maxLines: 3,
                   minLines: 2,
-                  maxLength: MusaidLocalMatcher.maxInputChars,
+                  maxLength: 600,
                   textInputAction: TextInputAction.send,
                   onSubmitted: (_) => _onSubmitFreeText(),
                   decoration: InputDecoration(
@@ -405,7 +516,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                   child: Row(
                     children: [
                       const Icon(
-                        Icons.all_inclusive_rounded,
+                        Icons.auto_awesome_rounded,
                         size: 15,
                         color: Color(0xFF0EA5A4),
                       ),
@@ -413,8 +524,8 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                       Expanded(
                         child: Text(
                           isAr
-                              ? 'البطاقات والاقتراحات الجاهزة بلا حدود للجميع · النص الحر بالذكاء الاصطناعي: ${config.freeDailyAiLimit} مرة يومياً للمجاني وحتى ${config.premiumDailyAiLimit} مرات يومياً لبريميوم (متبقي اليوم: $remainingAi من $dailyLimit)'
-                              : 'Pre-built cards & suggestions are unlimited for everyone · AI free-text: ${config.freeDailyAiLimit}/day Free, up to ${config.premiumDailyAiLimit}/day Premium ($remainingAi/$dailyLimit left today)',
+                              ? 'البطاقات الجاهزة مجانية وبلا حدود · المحادثة الذكية المباشرة: ${config.freeDailyChatLimit} رسائل يومياً للمجاني وحتى ${config.premiumDailyChatLimit} رسالة لبريميوم (متبقي اليوم: $remainingAi من $dailyLimit)'
+                              : 'Pre-built cards are always free & unlimited · Live AI chat: ${config.freeDailyChatLimit}/day Free, up to ${config.premiumDailyChatLimit}/day Premium ($remainingAi/$dailyLimit left today)',
                           style: TextStyle(
                             fontSize: 11,
                             height: 1.35,
@@ -436,7 +547,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                       key: const ValueKey('musaid_send_button'),
                       onPressed: _onSubmitFreeText,
                       icon: const Icon(Icons.arrow_upward_rounded, size: 17),
-                      label: Text(isAr ? 'وجّهني' : 'Guide me'),
+                      label: Text(isAr ? 'اسأل مساعد سند' : 'Ask Musaid'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,
                         foregroundColor: Colors.white,
@@ -553,8 +664,8 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                   Expanded(
                     child: Text(
                       isAr
-                          ? 'تقدر تستخدم البطاقات فوق بلا حدود، أو تشترك في بريميوم لـ ${config.premiumDailyAiLimit} محاولات كتابة ذكية يومياً.'
-                          : 'Use all cards above freely, or upgrade to Premium for ${config.premiumDailyAiLimit} smart free-text uses/day.',
+                          ? 'تقدر تستخدم البطاقات فوق بلا حدود، أو تشترك في بريميوم لـ ${config.premiumDailyChatLimit} رسائل ذكية يومياً.'
+                          : 'Use all cards above freely, or upgrade to Premium for ${config.premiumDailyChatLimit} AI chat messages/day.',
                       style: const TextStyle(fontSize: 12.5, height: 1.4),
                     ),
                   ),
@@ -1515,4 +1626,521 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
       ),
     );
   }
+
+  // ── Stage 6: Real Gemini AI Chat (Free Text) ──────────────────────────────
+
+  Widget _buildAiChatStage(
+    BuildContext context, {
+    required MusaidConfig config,
+    required bool isAr,
+    required bool isDark,
+    required int remainingAi,
+    required int dailyLimit,
+    required bool isPremium,
+  }) {
+    final userName = _resolveDisplayUserName(isAr);
+    final assistantLabel = config.title(isAr);
+    final hasAssistantReply = _chatMessages.any((m) => !m.isUser && !m.isError);
+    final mascotState = _isAiChatTyping
+        ? MusaidMascotState.searching
+        : (hasAssistantReply
+              ? MusaidMascotState.guidance
+              : MusaidMascotState.listening);
+    final inputBlocked =
+        _isAiChatTyping || _chatQuotaExceeded || _chatMonthlyCapReached;
+
+    return Column(
+      key: const ValueKey('stage_ai_chat'),
+      children: [
+        // Compact animated mascot header + remaining messages pill
+        Container(
+          margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF15242C) : Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isDark
+                  ? const Color(0xFF28434A)
+                  : const Color(0xFFCDE6E5),
+            ),
+          ),
+          child: Row(
+            children: [
+              MusaidMascot(state: mascotState, size: 64),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      assistantLabel,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _isAiChatTyping
+                          ? (isAr
+                                ? 'يفكر ويكتب ردك الآن...'
+                                : 'Thinking and writing your reply...')
+                          : (isAr
+                                ? 'محادثة خاصة بالذكاء الاصطناعي · خصوصيتك محفوظة'
+                                : 'Private AI chat · Your privacy is protected'),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: _isAiChatTyping
+                            ? const Color(0xFF0EA5A4)
+                            : (isDark
+                                  ? const Color(0xFF94A3B8)
+                                  : const Color(0xFF64748B)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                key: const ValueKey('musaid_chat_quota_pill'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0EA5A4).withValues(
+                    alpha: isDark ? 0.18 : 0.10,
+                  ),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  isAr ? '$remainingAi/$dailyLimit' : '$remainingAi/$dailyLimit',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: isDark
+                        ? const Color(0xFF99F6E4)
+                        : const Color(0xFF0F766E),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        if (_chatAwardedFirstUseCoin)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: const Color(0xFFF59E0B)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.monetization_on_rounded,
+                    size: 16,
+                    color: Color(0xFFD97706),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    isAr
+                        ? 'مكافأة أول استخدام: +1 عملة ذهبية!'
+                        : 'First-use reward: +1 gold coin!',
+                    style: const TextStyle(
+                      color: Color(0xFF92400E),
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+        // Chat message list
+        Expanded(
+          child: ListView.builder(
+            controller: _chatScrollController,
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            itemCount: _chatMessages.length + (_isAiChatTyping ? 1 : 0),
+            itemBuilder: (context, index) {
+              if (_isAiChatTyping && index == _chatMessages.length) {
+                return _buildAiTypingBubble(
+                  assistantLabel: assistantLabel,
+                  isAr: isAr,
+                  isDark: isDark,
+                );
+              }
+              final msg = _chatMessages[index];
+              return _buildAiChatBubble(
+                message: msg,
+                senderLabel: msg.isUser ? userName : assistantLabel,
+                isDark: isDark,
+              );
+            },
+          ),
+        ),
+
+        // Quota exceeded or monthly cap banner
+        if (_chatQuotaExceeded || _chatMonthlyCapReached)
+          _buildAiQuotaBanner(
+            context,
+            config: config,
+            isAr: isAr,
+            isDark: isDark,
+            isPremium: isPremium,
+            monthlyCapReached: _chatMonthlyCapReached,
+          ),
+
+        // Multi-turn composer bar
+        Container(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF121D26) : Colors.white,
+            border: Border(
+              top: BorderSide(
+                color: isDark
+                    ? const Color(0xFF223442)
+                    : const Color(0xFFE2E8F0),
+              ),
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('musaid_chat_input_field'),
+                  controller: _chatInputController,
+                  enabled: !inputBlocked,
+                  minLines: 1,
+                  maxLines: 4,
+                  maxLength: 600,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (val) => _onSubmitFreeText(overrideText: val),
+                  decoration: InputDecoration(
+                    counterText: '',
+                    hintText: _chatQuotaExceeded
+                        ? (isAr
+                              ? 'استنفدت رسائل اليوم — جرب البطاقات الجاهزة مجاناً'
+                              : 'Daily limit reached — try free quick cards')
+                        : (isAr
+                              ? 'اكتب ردك لمساعد سند...'
+                              : 'Reply to Musaid Sanad...'),
+                    filled: true,
+                    fillColor: isDark
+                        ? const Color(0xFF1A2934)
+                        : const Color(0xFFF8FAFC),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      borderSide: BorderSide(
+                        color: isDark
+                            ? const Color(0xFF28434A)
+                            : const Color(0xFFCDE6E5),
+                      ),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      borderSide: BorderSide(
+                        color: isDark
+                            ? const Color(0xFF28434A)
+                            : const Color(0xFFCDE6E5),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 46,
+                width: 46,
+                child: ElevatedButton(
+                  key: const ValueKey('musaid_chat_send_button'),
+                  onPressed: inputBlocked
+                      ? null
+                      : () => _onSubmitFreeText(
+                          overrideText: _chatInputController.text,
+                        ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    disabledBackgroundColor: isDark
+                        ? const Color(0xFF263845)
+                        : const Color(0xFFCBD5E1),
+                    padding: EdgeInsets.zero,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                  child: const Icon(Icons.arrow_upward_rounded, size: 22),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAiChatBubble({
+    required MusaidChatMessage message,
+    required String senderLabel,
+    required bool isDark,
+  }) {
+    final isUser = message.isUser;
+    final bubbleColor = isUser
+        ? AppColors.primary
+        : (message.isError
+              ? (isDark ? const Color(0xFF3A1D22) : const Color(0xFFFEF2F2))
+              : (isDark ? const Color(0xFF15242C) : Colors.white));
+    final textColor = isUser
+        ? Colors.white
+        : (isDark ? Colors.white : const Color(0xFF0F172A));
+    final headerColor = isUser
+        ? Colors.white.withValues(alpha: 0.85)
+        : (message.isError
+              ? const Color(0xFFEF4444)
+              : const Color(0xFF0EA5A4));
+
+    return Align(
+      alignment: isUser
+          ? AlignmentDirectional.centerEnd
+          : AlignmentDirectional.centerStart,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 340),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+          decoration: BoxDecoration(
+            color: bubbleColor,
+            borderRadius: BorderRadiusDirectional.only(
+              topStart: const Radius.circular(18),
+              topEnd: const Radius.circular(18),
+              bottomStart: Radius.circular(isUser ? 18 : 6),
+              bottomEnd: Radius.circular(isUser ? 6 : 18),
+            ),
+            border: isUser
+                ? null
+                : Border.all(
+                    color: message.isError
+                        ? const Color(0xFFFCA5A5)
+                        : (isDark
+                              ? const Color(0xFF28434A)
+                              : const Color(0xFFCDE6E5)),
+                  ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.16 : 0.04),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    isUser
+                        ? Icons.person_outline_rounded
+                        : Icons.auto_awesome_rounded,
+                    size: 13,
+                    color: headerColor,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    senderLabel,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: headerColor,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              if (isUser || message.isError)
+                Text(
+                  message.content,
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    height: 1.55,
+                    color: textColor,
+                    fontWeight: FontWeight.w500,
+                  ),
+                )
+              else
+                MarkdownBody(
+                  data: message.content,
+                  selectable: true,
+                  styleSheet: MarkdownStyleSheet(
+                    p: TextStyle(
+                      fontSize: 14.5,
+                      height: 1.65,
+                      color: textColor,
+                    ),
+                    listBullet: TextStyle(
+                      fontSize: 14.5,
+                      height: 1.6,
+                      color: textColor,
+                    ),
+                    strong: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: textColor,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAiTypingBubble({
+    required String assistantLabel,
+    required bool isAr,
+    required bool isDark,
+  }) {
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Container(
+        key: const ValueKey('musaid_chat_typing_indicator'),
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF15242C) : Colors.white,
+          borderRadius: const BorderRadiusDirectional.only(
+            topStart: Radius.circular(18),
+            topEnd: Radius.circular(18),
+            bottomEnd: Radius.circular(18),
+            bottomStart: Radius.circular(6),
+          ),
+          border: Border.all(
+            color: isDark ? const Color(0xFF28434A) : const Color(0xFFCDE6E5),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.2,
+                color: Color(0xFF0EA5A4),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              isAr
+                  ? '$assistantLabel يكتب الآن...'
+                  : '$assistantLabel is typing...',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: isDark
+                    ? const Color(0xFF99F6E4)
+                    : const Color(0xFF0F766E),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAiQuotaBanner(
+    BuildContext context, {
+    required MusaidConfig config,
+    required bool isAr,
+    required bool isDark,
+    required bool isPremium,
+    required bool monthlyCapReached,
+  }) {
+    final text = monthlyCapReached
+        ? (isAr
+              ? 'وصلت المحادثة الذكية لسقفها الشهري مؤقتاً. يمكنك دائماً استخدام البطاقات الجاهزة مجاناً وبلا حدود.'
+              : 'AI chat reached its temporary monthly cap. You can always use the quick cards for free without limits.')
+        : (isPremium
+              ? (isAr
+                    ? 'وصلت لحدك اليومي من المحادثة الذكية (${config.premiumDailyChatLimit} رسائل/اليوم). تتجدد غداً، والبطاقات الجاهزة متاحة بلا حدود.'
+                    : 'You reached today\'s AI chat limit (${config.premiumDailyChatLimit} messages/day). It resets tomorrow, and quick cards remain unlimited.')
+              : (isAr
+                    ? 'استخدمت رسائلك اليومية المجانية (${config.freeDailyChatLimit} رسائل). يمكنك ترقية حسابك لبريميوم للحصول على ${config.premiumDailyChatLimit} رسالة يومياً أو استخدام البطاقات الجاهزة مجاناً.'
+                    : 'You used today\'s free AI messages (${config.freeDailyChatLimit}/day). Upgrade to Premium for ${config.premiumDailyChatLimit}/day or use quick cards for free.'));
+
+    return Container(
+      key: const ValueKey('musaid_chat_quota_banner'),
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0EA5A4).withValues(alpha: isDark ? 0.16 : 0.1),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: const Color(0xFF0EA5A4).withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            text,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.45,
+              fontWeight: FontWeight.w600,
+              color: isDark ? Colors.white : const Color(0xFF0F172A),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _resetToListening,
+                icon: const Icon(Icons.grid_view_rounded, size: 16),
+                label: Text(
+                  isAr ? 'البطاقات الجاهزة مجاناً' : 'Free quick cards',
+                ),
+              ),
+              if (!isPremium && !monthlyCapReached)
+                ElevatedButton.icon(
+                  onPressed: () {
+                    ref
+                        .read(musaidServiceProvider)
+                        .logConversionClick('subscription');
+                    context.push(AppRoutes.subscription);
+                  },
+                  icon: const Icon(Icons.workspace_premium_rounded, size: 16),
+                  label: Text(isAr ? 'ترقية لبريميوم' : 'Upgrade to Premium'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
+

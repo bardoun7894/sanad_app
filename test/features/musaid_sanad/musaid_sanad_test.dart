@@ -3,14 +3,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sanad_app/core/l10n/language_provider.dart';
 import 'package:sanad_app/core/providers/system_settings_provider.dart';
+import 'package:sanad_app/features/auth/models/auth_user.dart';
+import 'package:sanad_app/features/auth/providers/auth_provider.dart';
 import 'package:sanad_app/features/musaid_sanad/models/musaid_models.dart';
 import 'package:sanad_app/features/musaid_sanad/providers/musaid_provider.dart';
+import 'package:sanad_app/features/musaid_sanad/screens/musaid_sanad_screen.dart';
 import 'package:sanad_app/features/musaid_sanad/services/musaid_local_matcher.dart';
+import 'package:sanad_app/features/musaid_sanad/services/musaid_service.dart';
 import 'package:sanad_app/features/musaid_sanad/widgets/musaid_home_card.dart';
 import 'package:sanad_app/features/musaid_sanad/widgets/musaid_mascot.dart';
 import 'package:sanad_app/features/musaid_sanad/widgets/musaid_safety_view.dart';
 import 'package:sanad_app/features/profile/models/user_profile.dart';
 import 'package:sanad_app/features/profile/providers/profile_provider.dart';
+import 'package:sanad_app/features/subscription/providers/subscription_provider.dart';
 
 class _TestLanguageNotifier extends StateNotifier<LanguageState>
     implements LanguageNotifier {
@@ -259,4 +264,184 @@ void main() {
       expect(stat.helpfulRate, 75.0);
     });
   });
+
+  group('Musaid Sanad Real AI Free-Text Chat', () {
+    test('MusaidConfig defaults and round-trips free/premium daily chat limits and gemini-2.5-flash', () {
+      final defaults = MusaidConfig.defaults();
+      expect(defaults.freeDailyChatLimit, 5);
+      expect(defaults.premiumDailyChatLimit, 20);
+      expect(defaults.classifierModel, 'gemini-2.5-flash');
+
+      final serialized = defaults
+          .copyWith(freeDailyChatLimit: 7, premiumDailyChatLimit: 30)
+          .toMap();
+      expect(serialized['free_daily_chat_limit'], 7);
+      expect(serialized['premium_daily_chat_limit'], 30);
+
+      final parsed = MusaidConfig.fromMap(serialized);
+      expect(parsed.freeDailyChatLimit, 7);
+      expect(parsed.premiumDailyChatLimit, 30);
+    });
+
+    testWidgets('Free-text submit opens real AI chat with user name, Musaid Sanad label, and mascot', (
+      tester,
+    ) async {
+      final fakeService = _FakeMusaidService(
+        nextResult: const MusaidChatTurnResult(
+          reply: 'أهلاً يا أحمد، أنا هنا أسمعك بهدوء. خذ نفساً عميقاً.',
+          usedToday: 1,
+          dailyLimit: 5,
+          remainingToday: 4,
+          model: 'gemini-2.5-flash',
+        ),
+      );
+      final user = AuthUser(
+        uid: 'u_ahmed',
+        email: 'ahmed@example.com',
+        displayName: 'أحمد',
+        createdAt: DateTime(2026, 12, 18),
+        provider: AuthProvider.email,
+      );
+      final profile = UserProfile(
+        id: 'u_ahmed',
+        name: 'أحمد',
+        email: 'ahmed@example.com',
+        createdAt: DateTime(2026, 12, 18),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            languageProvider.overrideWith(
+              (ref) => _TestLanguageNotifier(LanguageState.arabic()),
+            ),
+            authProvider.overrideWith(
+              (ref) => _TestAuthNotifier(
+                AuthState(status: AuthStatus.authenticated, user: user),
+              ),
+            ),
+            profileProvider.overrideWith(
+              (ref) => _TestProfileNotifier(ProfileState(user: profile)),
+            ),
+            isPremiumProvider.overrideWithValue(false),
+            musaidConfigProvider.overrideWith(
+              (ref) => Stream.value(MusaidConfig.defaults()),
+            ),
+            musaidServiceProvider.overrideWithValue(fakeService),
+          ],
+          child: const MaterialApp(home: MusaidSanadScreen()),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      await tester.enterText(
+        find.byKey(const ValueKey('musaid_free_text_field')),
+        'كيف أتغلب على التوتر قبل الامتحان؟',
+      );
+      await tester.tap(find.byKey(const ValueKey('musaid_send_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(find.byKey(const ValueKey('stage_ai_chat')), findsOneWidget);
+      expect(find.byType(MusaidMascot), findsOneWidget);
+      expect(find.text('أحمد'), findsOneWidget);
+      expect(find.text('مساعد سند'), findsAtLeastNWidgets(2));
+      expect(
+        find.text('كيف أتغلب على التوتر قبل الامتحان؟'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('أهلاً يا أحمد'),
+        findsOneWidget,
+      );
+      expect(find.text('4/5'), findsOneWidget);
+    });
+
+    testWidgets('Quota exceeded renders quota banner with free quick cards CTA', (
+      tester,
+    ) async {
+      final fakeService = _FakeMusaidService(
+        nextResult: const MusaidChatTurnResult(
+          quotaExceeded: true,
+          usedToday: 5,
+          dailyLimit: 5,
+          remainingToday: 0,
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            languageProvider.overrideWith(
+              (ref) => _TestLanguageNotifier(LanguageState.arabic()),
+            ),
+            authProvider.overrideWith(
+              (ref) => _TestAuthNotifier(const AuthState()),
+            ),
+            profileProvider.overrideWith(
+              (ref) => _TestProfileNotifier(const ProfileState()),
+            ),
+            isPremiumProvider.overrideWithValue(false),
+            musaidConfigProvider.overrideWith(
+              (ref) => Stream.value(MusaidConfig.defaults()),
+            ),
+            musaidServiceProvider.overrideWithValue(fakeService),
+          ],
+          child: const MaterialApp(home: MusaidSanadScreen()),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      await tester.enterText(
+        find.byKey(const ValueKey('musaid_free_text_field')),
+        'مرحبا',
+      );
+      await tester.tap(find.byKey(const ValueKey('musaid_send_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(
+        find.byKey(const ValueKey('musaid_chat_quota_banner')),
+        findsOneWidget,
+      );
+      expect(find.text('البطاقات الجاهزة مجاناً'), findsOneWidget);
+      expect(find.text('ترقية لبريميوم'), findsOneWidget);
+    });
+  });
 }
+
+class _TestAuthNotifier extends StateNotifier<AuthState>
+    implements AuthNotifier {
+  _TestAuthNotifier(super.state);
+
+  @override
+  noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeMusaidService implements MusaidService {
+  final MusaidChatTurnResult nextResult;
+
+  _FakeMusaidService({required this.nextResult});
+
+  @override
+  Future<int> getDailyChatUsageCount(String? userId) async => 0;
+
+  @override
+  Future<MusaidChatTurnResult> sendFreeTextChatMessage({
+    required String rawInput,
+    required List<MusaidChatMessage> history,
+    required MusaidConfig config,
+    required String? userId,
+    required String userName,
+    required bool isPremium,
+    required bool isArabic,
+  }) async {
+    return nextResult;
+  }
+
+  @override
+  noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+

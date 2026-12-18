@@ -32,13 +32,20 @@ void main() {
       );
     });
 
-    test('builds community route from postId fallback for reactions', () {
+    test('builds community route from postId fallback for reactions and new posts', () {
       expect(
         communityNotificationRoute({
           'type': 'community_reaction',
           'post_id': 'p_55',
         }),
         '/community?postId=p_55',
+      );
+      expect(
+        communityNotificationRoute({
+          'type': 'community_new_post',
+          'postId': 'p_88',
+        }),
+        '/community?postId=p_88',
       );
     });
 

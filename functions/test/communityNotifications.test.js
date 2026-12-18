@@ -164,3 +164,29 @@ test('buildCoCommentNotification names the commenter and routes to the post', ()
   const official = buildCoCommentNotification({ postId: 'p1', isOfficialReply: true });
   assert.match(official.body, /فريق سند ثيرابي/);
 });
+
+test('shouldBroadcastCommunityPost filters drafts, hidden, deleted, and muted posts', () => {
+  const { shouldBroadcastCommunityPost } = require('../lib/communityNotifications');
+  assert.equal(shouldBroadcastCommunityPost({ content: 'أهلاً بالجميع' }), true);
+  assert.equal(shouldBroadcastCommunityPost({ notify_users: false }), false);
+  assert.equal(shouldBroadcastCommunityPost({ is_hidden: true }), false);
+  assert.equal(shouldBroadcastCommunityPost({ is_deleted: true }), false);
+  assert.equal(shouldBroadcastCommunityPost({ status: 'draft' }), false);
+  assert.equal(shouldBroadcastCommunityPost(null), false);
+});
+
+test('buildCommunityPostNotification produces Arabic invite title, snippet, and deep link', () => {
+  const { buildCommunityPostNotification } = require('../lib/communityNotifications');
+  const n = buildCommunityPostNotification({
+    postId: 'post_777',
+    content: 'أشارككم تجربتي اليوم مع تمارين التنفس العميق وكيف ساعدتني أهدأ قبل النوم',
+  });
+  assert.equal(n.title, 'منشور جديد في المجتمع.. كن أول من يترك تعليقاً');
+  assert.equal(n.type, 'community');
+  assert.equal(n.subtype, 'community_new_post');
+  assert.equal(n.route, '/community?postId=post_777');
+  assert.match(n.body, /تمارين التنفس/);
+
+  const fallback = buildCommunityPostNotification({ postId: 'post_778', content: '   ' });
+  assert.ok(fallback.body.length > 0);
+});

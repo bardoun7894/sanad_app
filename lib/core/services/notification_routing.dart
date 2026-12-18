@@ -44,6 +44,7 @@ const _communityNotificationTypes = {
   'community_official_reply',
   'community_reaction',
   'community_official_post',
+  'community_new_post',
   'official_sanad_post',
   'community',
 };
