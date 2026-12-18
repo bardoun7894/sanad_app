@@ -239,11 +239,11 @@ class MusaidService {
         category: MusaidCategory.other,
         source: MusaidResolutionSource.quotaExceeded,
         summaryAr: isPremium
-            ? 'وصلت لحد الكتابة الحرة الذكية اليوم ($dailyLimit مرات). البطاقات والاقتراحات الجاهزة شغالة معاك بدون أي قيود.'
-            : 'استخدمت محاولة الكتابة الحرة المجانية اليوم. البطاقات والاقتراحات الجاهزة متاحة ليك دايماً بدون قيود، أو اشترك في بريميوم لرفع حصتك لـ ${config.premiumDailyAiLimit} مرات يومياً.',
+            ? 'وصلت لحد الاستخدام اليومي للمحادثة الذكية. البطاقات والاقتراحات الجاهزة شغالة معاك بدون أي قيود.'
+            : 'وصلت لحد الاستخدام اليومي للمحادثة الذكية. البطاقات والاقتراحات الجاهزة متاحة ليك دايماً بدون قيود، أو اشترك في بريميوم لمساحة أكبر.',
         summaryEn: isPremium
-            ? "You reached today's smart free-text limit ($dailyLimit uses). Pre-built cards and suggestions remain unlimited."
-            : "You've used today's free smart free-text credit. All pre-built cards remain unlimited, or upgrade to Premium for ${config.premiumDailyAiLimit}/day.",
+            ? "You reached today's AI chat usage limit. Pre-built cards and suggestions remain unlimited."
+            : "You've reached today's AI chat usage limit. All pre-built cards remain unlimited, or upgrade to Premium for more.",
         primaryStep: MusaidStepLibrary.breathing3Min(),
         alternatives: [
           MusaidStepLibrary.writeInJournal(),

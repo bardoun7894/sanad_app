@@ -136,7 +136,7 @@ $userBlock
       case 'ar':
         return '''
 # LANGUAGE INSTRUCTION
-You MUST respond ONLY in Arabic (العربية). Use Modern Standard Arabic mixed with accessible Gulf Arabic expressions when appropriate. Be warm and culturally sensitive to Arab/Saudi users. Use Arabic punctuation. Never switch to English unless the user explicitly writes in English.
+You MUST respond ONLY in Arabic (العربية). Speak in warm, natural, accessible Sudanese Arabic dialect (اللهجة السودانية الدافئة والمفهومة) as much as possible, blended gently with clear Arabic when needed (e.g., هسي، شنو، دا/دي، برضو، كويس، ما براك، شديد — warm and respectful without exaggerated slang, and avoid Egyptian dialect). Understand all Arabic dialects and be culturally sensitive to Sudanese and Arab users. Use Arabic punctuation. Never switch to English unless the user explicitly writes in English.
 ''';
       case 'fr':
         return '''

@@ -196,7 +196,7 @@ class MusaidPostMoodCard extends ConsumerWidget {
         accent: const Color(0xFF10B981),
       ),
       MoodType.calm => _PostMoodCopy(
-        title: isAr ? 'الهدوء ده نعمة ✨' : 'That calm energy is wonderful ✨',
+        title: isAr ? 'الهدوء دا نعمة ✨' : 'That calm energy is wonderful ✨',
         subtitle: isAr
             ? 'استمتع بهدوءك اليوم، ولو حبيت توثّق إحساسك في مذكرتي بابها مفتوح.'
             : 'Enjoy this calm moment — you can capture it in your journal anytime.',

@@ -253,7 +253,7 @@ void main() {
         isArabic: true,
         gender: 'female',
       );
-      expect(copyA, contains('عايزة'));
+      expect(copyA, contains('دايرة'));
       expect(copyB, isNot(equals(copyA)));
       expect(
         MusaidConversionCopy.ctaLabel(variant: 'A', isArabic: true),
@@ -421,10 +421,17 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('musaid_send_button')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 450));
 
+      expect(find.byKey(const ValueKey('musaid_ai_chat_window')), findsOneWidget);
       expect(find.byKey(const ValueKey('stage_ai_chat')), findsOneWidget);
-      expect(find.byType(MusaidMascot), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('musaid_ai_chat_window')),
+          matching: find.byType(MusaidMascot),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('أحمد'), findsOneWidget);
       expect(find.text('مساعد سند'), findsAtLeastNWidgets(2));
       expect(
@@ -436,6 +443,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('6/7'), findsOneWidget);
+      expect(find.text('الرجوع للرئيسية'), findsOneWidget);
     });
 
     testWidgets('Quota exceeded renders clickable apology card that opens Sanad Support chat', (
@@ -495,17 +503,26 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('musaid_send_button')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 450));
 
-      expect(
-        find.byKey(const ValueKey('musaid_chat_quota_banner')),
-        findsOneWidget,
-      );
+      final quotaBanner = find.byKey(const ValueKey('musaid_chat_quota_banner'));
+      expect(quotaBanner, findsOneWidget);
       expect(
         find.textContaining('فريق دعم سند ثيرابي'),
         findsAtLeastNWidgets(1),
       );
-      expect(find.text('البطاقات الجاهزة مجاناً'), findsOneWidget);
+      // Client #108658 item 3: button text changed to «الرجوع للرئيسية»
+      expect(find.text('الرجوع للرئيسية'), findsAtLeastNWidgets(1));
+      expect(find.text('البطاقات الجاهزة مجاناً'), findsNothing);
+      // Client #108659: quota banner copy must NOT print hardcoded limit numbers (7 / 15)
+      expect(
+        find.descendant(of: quotaBanner, matching: find.textContaining('7')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: quotaBanner, matching: find.textContaining('15')),
+        findsNothing,
+      );
 
       // Tapping the apology card opens Sanad Support chat directly.
       await tester.tap(find.byKey(const ValueKey('musaid_quota_support_card')));
@@ -594,47 +611,77 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      // Fixed exits exist on Level 1
+      // Fixed exits are pinned at the bottom on Level 1
+      expect(
+        find.byKey(const ValueKey('musaid_pinned_fixed_exits_bar')),
+        findsOneWidget,
+      );
       expect(find.byKey(const ValueKey('musaid_exit_write_myself')), findsOneWidget);
       expect(find.byKey(const ValueKey('musaid_exit_talk_support')), findsOneWidget);
 
       // Tap Level 1 -> Level 2
-      await tester.tap(find.byKey(const ValueKey('musaid_suggestion_anxiety')));
+      final l1Card = find.byKey(const ValueKey('musaid_suggestion_anxiety'));
+      await tester.ensureVisible(l1Card);
+      await tester.pump();
+      await tester.tap(l1Card);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byKey(const ValueKey('stage_subcards_level_2')), findsOneWidget);
       expect(find.text('تفكير متواصل في المستقبل'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('musaid_pinned_fixed_exits_bar')),
+        findsOneWidget,
+      );
       expect(find.byKey(const ValueKey('musaid_exit_write_myself')), findsOneWidget);
       expect(find.byKey(const ValueKey('musaid_exit_talk_support')), findsOneWidget);
 
       // Tap Level 2 -> Level 3
-      await tester.tap(find.byKey(const ValueKey('musaid_subcard_l2_1')));
+      final l2Card = find.byKey(const ValueKey('musaid_subcard_l2_1'));
+      await tester.ensureVisible(l2Card);
+      await tester.pump();
+      await tester.tap(l2Card);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byKey(const ValueKey('stage_subcards_level_3')), findsOneWidget);
       expect(find.text('أشعر بضيق في الصدر الآن'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('musaid_pinned_fixed_exits_bar')),
+        findsOneWidget,
+      );
       expect(find.byKey(const ValueKey('musaid_exit_write_myself')), findsOneWidget);
       expect(find.byKey(const ValueKey('musaid_exit_talk_support')), findsOneWidget);
 
       // Tap Level 3 -> Final Explanation Card + Next Step
-      await tester.tap(find.byKey(const ValueKey('musaid_subcard_l3_1')));
+      final l3Card = find.byKey(const ValueKey('musaid_subcard_l3_1'));
+      await tester.ensureVisible(l3Card);
+      await tester.pump();
+      await tester.tap(l3Card);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.byKey(const ValueKey('stage_guidance')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('musaid_pinned_fixed_exits_bar')),
+        findsOneWidget,
+      );
       expect(
         find.textContaining('هذا الشرح الموسّع المحفوظ للمستوى الثالث'),
         findsOneWidget,
       );
       expect(fakeService.aiChatCalls, 0);
 
-      // Fixed exit «أكتب بنفسي» opens dedicated AI Chat view
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('musaid_exit_write_myself')),
-      );
+      // Fixed exit «أكتب بنفسي» opens dedicated AI Chat in a NEW WINDOW
       await tester.tap(find.byKey(const ValueKey('musaid_exit_write_myself')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(find.byKey(const ValueKey('musaid_ai_chat_window')), findsOneWidget);
       expect(find.byKey(const ValueKey('stage_ai_chat')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('musaid_ai_chat_window')),
+          matching: find.byType(MusaidMascot),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('Admin quota fields wait for Firestore stream and show persisted values after reload', (
@@ -785,6 +832,9 @@ class _FakeMusaidService implements MusaidService {
 
   @override
   Future<int> getDailyChatUsageCount(String? userId) async => 0;
+
+  @override
+  Future<void> logConversionClick(String target) async {}
 
   @override
   Future<MusaidGuidanceResult> resolveSubCardLeaf({

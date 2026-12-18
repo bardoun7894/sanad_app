@@ -82,7 +82,7 @@ test('buildSystemPrompt: includes recommended content section', () => {
   );
 });
 
-test('buildSystemPrompt: AR locale includes Arabic footer instruction', () => {
+test('buildSystemPrompt: AR locale includes Sudanese Arabic dialect instruction', () => {
   const prompt = buildSystemPrompt({
     briefing: sampleBriefing,
     patterns: samplePatterns,
@@ -90,6 +90,7 @@ test('buildSystemPrompt: AR locale includes Arabic footer instruction', () => {
     locale: 'ar',
   });
   assert.ok(prompt.includes('أجب') || prompt.includes('Arabic') || prompt.includes('العربية'), 'AR locale should include Arabic instruction');
+  assert.ok(prompt.includes('Sudanese') && prompt.includes('السودانية'), 'AR locale should guide Sudanese Arabic dialect');
 });
 
 test('buildSystemPrompt: EN locale includes English footer instruction', () => {

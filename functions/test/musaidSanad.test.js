@@ -72,11 +72,12 @@ test('buildNextDayFollowUpPayload returns zero-AI template routed to /musaid-san
   assert.ok(generic.title.length > 0);
 });
 
-test('buildMusaidChatSystemPrompt addresses user warmly and promotes Sanad services without diagnosing', () => {
+test('buildMusaidChatSystemPrompt addresses user warmly in Sudanese Arabic and promotes Sanad services without diagnosing', () => {
   const { buildMusaidChatSystemPrompt } = require('../lib/musaidSanad');
   const arPrompt = buildMusaidChatSystemPrompt({ locale: 'ar', userName: 'مهند' });
   assert.ok(arPrompt.includes('مساعد سند'));
   assert.ok(arPrompt.includes('مهند'));
+  assert.ok(arPrompt.includes('سودانية'));
   assert.ok(arPrompt.includes('المقالات'));
   assert.ok(arPrompt.includes('أخصائي'));
 

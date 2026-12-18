@@ -1010,7 +1010,7 @@ class MusaidConfig {
             'Constant pressure wears anyone down. Let us take 3 minutes to reset before your next task.',
         responseVariantsAr: const [
           'كثرة المسؤوليات بتستنزف طاقتك — وقفة قصيرة الآن بترجع ليك تركيزك وتوازنك.',
-          'خذ استراحة سريعة لنفسك؛ دقيقة وعي وتأريض بتفرق كتير وسط زحمة اليوم.',
+          'خذ استراحة سريعة لنفسك؛ دقيقة وعي وتأريض بتفرق شديد وسط زحمة اليوم.',
         ],
         responseVariantsEn: const [
           'Carrying too much drains your energy — a short reset right now helps restore clarity.',
@@ -1031,7 +1031,7 @@ class MusaidConfig {
         iconName: 'cloud',
         scheduleWindow: 'all_day',
         summaryAr:
-            'مرات الحزن بيجي تقيل من غير سبب واضح، وده طبيعي يحصل. خلينا نطلع الجواك بلطف بدون ضغط.',
+            'مرات الحزن بيجي تقيل من غير سبب واضح، ودا طبيعي يحصل. خلينا نطلع الجواك بلطف بدون ضغط.',
         summaryEn:
             'Sometimes heaviness arrives without an obvious reason, and that is okay. Let us take one gentle step.',
         primaryStep: MusaidStepLibrary.writeInJournal(),
@@ -1085,7 +1085,7 @@ class MusaidConfig {
         iconName: 'home',
         scheduleWindow: 'all_day',
         summaryAr:
-            'شيل هم الأهل والمسؤولية الكبيرة بيحتاج نفس طويل ودعم ليك إنت كمان.',
+            'شيل هم الأهل والمسؤولية الكبيرة بيحتاج نفس طويل ودعم ليك إنت برضو.',
         summaryEn:
             'Carrying heavy family responsibilities means you deserve care and breathing room too.',
         primaryStep: MusaidStepLibrary.talkToSupport(),

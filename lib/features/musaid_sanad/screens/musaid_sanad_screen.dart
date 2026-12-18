@@ -16,6 +16,7 @@ import '../models/musaid_models.dart';
 import '../providers/musaid_provider.dart';
 import '../widgets/musaid_mascot.dart';
 import '../widgets/musaid_safety_view.dart';
+import 'musaid_ai_chat_screen.dart';
 
 enum _MusaidStage {
   listening,
@@ -279,46 +280,37 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
     }
   }
 
-  /// Opens the dedicated AI free-text chat window («أكتب بنفسي»).
-  void _openAiChatView() {
-    final config =
-        ref.read(musaidConfigProvider).valueOrNull ?? MusaidConfig.defaults();
-    final isPremium = ref.read(isPremiumProvider);
-    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
-    final limit = _serverDailyLimit ??
-        (isPremium ? config.premiumDailyChatLimit : config.freeDailyChatLimit);
-    final reachedQuota = _usedAiToday >= limit;
-
-    setState(() {
-      _stage = _MusaidStage.aiChat;
-      _chatQuotaExceeded = reachedQuota;
-      if (_chatMessages.isEmpty) {
-        _chatMessages.add(
-          MusaidChatMessage(
-            role: 'assistant',
-            content: isAr
-                ? 'أهلاً بك 🌿 أنا هنا أسمعك بخصوصية تامة. اكتب لي أي شيء في بالك الآن، وخلينا نفكر معاً بهدوء.'
-                : 'Welcome 🌿 I am here to listen in complete privacy. Share whatever is on your mind right now.',
-            timestamp: DateTime.now(),
-          ),
-        );
-      }
-    });
-    _scrollChatToBottom();
-    if (!reachedQuota) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _chatFocusNode.requestFocus();
-      });
+  /// Opens the dedicated AI free-text chat in a NEW WINDOW («أكتب بنفسي»).
+  /// Preserves the user's current card level underneath when pressing Back,
+  /// and resets to Level 1 if the user taps «الرجوع للرئيسية».
+  Future<void> _openAiChatView({String? initialPrompt}) async {
+    final resetToHome = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => MusaidAiChatScreen(initialPrompt: initialPrompt),
+      ),
+    );
+    if (!mounted) return;
+    await _loadDailyUsage();
+    if (!mounted) return;
+    if (resetToHome == true) {
+      _resetToListening();
     }
   }
 
   void _openSanadSupport() {
+    ref.read(musaidServiceProvider).logConversionClick('support_chat');
     context.push(AppRoutes.userSupportChat);
   }
 
   Future<void> _onSubmitFreeText({String? overrideText}) async {
     final raw = (overrideText ?? _inputController.text).trim();
     if (raw.isEmpty || _isAiChatTyping) return;
+
+    if (overrideText == null) {
+      _inputController.clear();
+      await _openAiChatView(initialPrompt: raw);
+      return;
+    }
 
     final config =
         ref.read(musaidConfigProvider).valueOrNull ?? MusaidConfig.defaults();
@@ -332,11 +324,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
         .where((m) => !m.isError)
         .toList(growable: false);
 
-    if (overrideText == null) {
-      _inputController.clear();
-    } else {
-      _chatInputController.clear();
-    }
+    _chatInputController.clear();
 
     setState(() {
       _stage = _MusaidStage.aiChat;
@@ -485,9 +473,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
             TextButton(
               onPressed: _resetToListening,
               child: Text(
-                _stage == _MusaidStage.aiChat
-                    ? (isAr ? 'البطاقات الجاهزة' : 'Quick cards')
-                    : (isAr ? 'البداية' : 'Start'),
+                isAr ? 'الرجوع للرئيسية' : 'Back to Home',
                 style: const TextStyle(
                   color: AppColors.primary,
                   fontWeight: FontWeight.w700,
@@ -498,56 +484,73 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
       ),
       body: SanadGlassBackground(
         child: SafeArea(
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 260),
-            child: switch (_stage) {
-              _MusaidStage.listening => _buildListeningStage(
-                context,
-                config: config,
-                isAr: isAr,
-                isDark: isDark,
-                remainingAi: remainingAi,
-                dailyLimit: dailyLimit,
-                isPremium: isPremium,
-                gender: gender,
+          bottom: !(_stage == _MusaidStage.listening ||
+              _stage == _MusaidStage.subCards ||
+              _stage == _MusaidStage.guidance),
+          child: Column(
+            children: [
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 260),
+                  child: switch (_stage) {
+                    _MusaidStage.listening => _buildListeningStage(
+                      context,
+                      config: config,
+                      isAr: isAr,
+                      isDark: isDark,
+                      remainingAi: remainingAi,
+                      dailyLimit: dailyLimit,
+                      isPremium: isPremium,
+                      gender: gender,
+                    ),
+                    _MusaidStage.subCards => _buildSubCardsStage(
+                      context,
+                      isAr: isAr,
+                      isDark: isDark,
+                      gender: gender,
+                    ),
+                    _MusaidStage.searching => _buildSearchingStage(
+                      isAr,
+                      isDark,
+                      gender,
+                    ),
+                    _MusaidStage.guidance => _buildGuidanceStage(
+                      context,
+                      isAr: isAr,
+                      isDark: isDark,
+                      isPremium: isPremium,
+                      gender: gender,
+                    ),
+                    _MusaidStage.celebration => _buildCelebrationStage(
+                      context,
+                      config: config,
+                      isAr: isAr,
+                      isDark: isDark,
+                      isPremium: isPremium,
+                      gender: gender,
+                    ),
+                    _MusaidStage.safety => MusaidSafetyView(isArabic: isAr),
+                    _MusaidStage.aiChat => _buildAiChatStage(
+                      context,
+                      config: config,
+                      isAr: isAr,
+                      isDark: isDark,
+                      remainingAi: remainingAi,
+                      dailyLimit: dailyLimit,
+                      isPremium: isPremium,
+                    ),
+                  },
+                ),
               ),
-              _MusaidStage.subCards => _buildSubCardsStage(
-                context,
-                isAr: isAr,
-                isDark: isDark,
-                gender: gender,
-              ),
-              _MusaidStage.searching => _buildSearchingStage(
-                isAr,
-                isDark,
-                gender,
-              ),
-              _MusaidStage.guidance => _buildGuidanceStage(
-                context,
-                isAr: isAr,
-                isDark: isDark,
-                isPremium: isPremium,
-                gender: gender,
-              ),
-              _MusaidStage.celebration => _buildCelebrationStage(
-                context,
-                config: config,
-                isAr: isAr,
-                isDark: isDark,
-                isPremium: isPremium,
-                gender: gender,
-              ),
-              _MusaidStage.safety => MusaidSafetyView(isArabic: isAr),
-              _MusaidStage.aiChat => _buildAiChatStage(
-                context,
-                config: config,
-                isAr: isAr,
-                isDark: isDark,
-                remainingAi: remainingAi,
-                dailyLimit: dailyLimit,
-                isPremium: isPremium,
-              ),
-            },
+              if (_stage == _MusaidStage.listening ||
+                  _stage == _MusaidStage.subCards ||
+                  _stage == _MusaidStage.guidance)
+                _buildPinnedFixedExitsBar(
+                  context,
+                  isAr: isAr,
+                  isDark: isDark,
+                ),
+            ],
           ),
         ),
       ),
@@ -688,8 +691,8 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                       Expanded(
                         child: Text(
                           isAr
-                              ? 'البطاقات الجاهزة مجانية وبلا حدود · المحادثة الذكية المباشرة: ${config.freeDailyChatLimit} رسائل يومياً للمجاني وحتى ${config.premiumDailyChatLimit} رسالة لبريميوم (متبقي اليوم: $remainingAi من $dailyLimit)'
-                              : 'Pre-built cards are always free & unlimited · Live AI chat: ${config.freeDailyChatLimit}/day Free, up to ${config.premiumDailyChatLimit}/day Premium ($remainingAi/$dailyLimit left today)',
+                              ? 'البطاقات الجاهزة مجانية وبلا حدود · المحادثة الذكية المباشرة متاحة ضمن حدك اليومي'
+                              : 'Pre-built cards are always free & unlimited · Live AI chat is available within your daily usage limit',
                           style: TextStyle(
                             fontSize: 11,
                             height: 1.35,
@@ -807,13 +810,6 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
             }).toList(),
           ),
 
-          const SizedBox(height: 18),
-          _buildFixedExitsSection(
-            context,
-            isAr: isAr,
-            isDark: isDark,
-          ),
-
           if (remainingAi == 0) ...[
             const SizedBox(height: 18),
             _buildAiQuotaBanner(
@@ -827,6 +823,47 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  /// Pinned bottom container housing the two fixed exits at EVERY level
+  /// (Level 1, Level 2, Level 3, and Final Guidance card) so they never
+  /// scroll off-screen.
+  Widget _buildPinnedFixedExitsBar(
+    BuildContext context, {
+    required bool isAr,
+    required bool isDark,
+  }) {
+    return Container(
+      key: const ValueKey('musaid_pinned_fixed_exits_bar'),
+      decoration: BoxDecoration(
+        color: isDark
+            ? const Color(0xFF0E1821).withValues(alpha: 0.96)
+            : Colors.white.withValues(alpha: 0.96),
+        border: Border(
+          top: BorderSide(
+            color: isDark
+                ? const Color(0xFF223442)
+                : const Color(0xFFD6E9E8),
+          ),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.06),
+            blurRadius: 14,
+            offset: const Offset(0, -4),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+        child: _buildFixedExitsSection(
+          context,
+          isAr: isAr,
+          isDark: isDark,
+        ),
       ),
     );
   }
@@ -1053,10 +1090,12 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                             ),
                           ),
                           if (isLevel3) ...[
-                            const Icon(
-                              Icons.chevron_right_rounded,
+                            Icon(
+                              isAr
+                                  ? Icons.chevron_left_rounded
+                                  : Icons.chevron_right_rounded,
                               size: 14,
-                              color: Color(0xFF0EA5A4),
+                              color: const Color(0xFF0EA5A4),
                             ),
                             Text(
                               _adapt(l2.title(isAr), isAr, gender),
@@ -1073,7 +1112,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                       Text(
                         isLevel3
                             ? (isAr
-                                  ? 'اختار الأقرب ليك عشان نعرض لك الشرح والخطوة الأنسب:'
+                                  ? 'اختار الأقرب ليك عشان نعرض ليك الشرح والخطوة الأنسب:'
                                   : 'Pick what fits best to view your tailored guide:')
                             : (isAr
                                   ? 'حدّد أكتر عشان أوجهك بدقة (مجاني وفوري):'
@@ -1145,7 +1184,9 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                           child: Icon(
                             isLevel3
                                 ? Icons.auto_stories_rounded
-                                : Icons.subdirectory_arrow_left_rounded,
+                                : (isAr
+                                      ? Icons.subdirectory_arrow_left_rounded
+                                      : Icons.subdirectory_arrow_right_rounded),
                             size: 18,
                             color: const Color(0xFF0EA5A4),
                           ),
@@ -1179,14 +1220,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
             );
           }),
 
-          const SizedBox(height: 12),
-
-          // Fixed exits available at EVERY level
-          _buildFixedExitsSection(
-            context,
-            isAr: isAr,
-            isDark: isDark,
-          ),
+          const SizedBox(height: 8),
         ],
       ),
     );
@@ -1588,7 +1622,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                         Text(
                           _adapt(
                             isAr
-                                ? 'لاحظنا إن الإحساس ده تكرر معاك الأسبوع ده. جلسة قصيرة ممكن تفرق معاك كتير.'
+                                ? 'لاحظنا إن الإحساس دا تكرر معاك الأسبوع دا. جلسة قصيرة ممكن تفرق معاك شديد.'
                                 : 'We noticed this came up several times this week. A short session can make a real difference.',
                             isAr,
                             gender,
@@ -1639,13 +1673,6 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
               ),
             ),
           ],
-
-          const SizedBox(height: 16),
-          _buildFixedExitsSection(
-            context,
-            isAr: isAr,
-            isDark: isDark,
-          ),
 
           const SizedBox(height: 16),
 
@@ -1741,7 +1768,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
           const SizedBox(height: 12),
           Text(
             _adapt(
-              isAr ? 'عاش عليك! خطوة ممتازة 🌿' : 'Well done! Great step 🌿',
+              isAr ? 'أحسنت! خطوة ممتازة 🌿' : 'Well done! Great step 🌿',
               isAr,
               gender,
             ),
@@ -1982,7 +2009,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                 borderRadius: BorderRadius.circular(14),
               ),
             ),
-            child: Text(isAr ? 'العودة للرئيسية' : 'Back to Home'),
+            child: Text(isAr ? 'الرجوع للرئيسية' : 'Back to Home'),
           ),
         ],
       ),
@@ -2381,8 +2408,8 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                     counterText: '',
                     hintText: _chatQuotaExceeded
                         ? (isAr
-                              ? 'استنفدت رسائل اليوم — جرب البطاقات الجاهزة مجاناً'
-                              : 'Daily limit reached — try free quick cards')
+                              ? 'وصلت لحد الاستخدام اليومي — يمكنك التواصل مع فريق الدعم'
+                              : 'Daily usage limit reached — continue with Support')
                         : (isAr
                               ? 'اكتب ردك لمساعد سند...'
                               : 'Reply to Musaid Sanad...'),
@@ -2600,7 +2627,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
             const SizedBox(width: 10),
             Text(
               isAr
-                  ? '$assistantLabel يكتب الآن...'
+                  ? '$assistantLabel بيكتب هسي...'
                   : '$assistantLabel is typing...',
               style: TextStyle(
                 fontSize: 13,
@@ -2627,23 +2654,19 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
   }) {
     final headline = monthlyCapReached
         ? (isAr
-              ? 'نعتذر، المحادثة الذكية متوقفة مؤقتاً هذا الشهر 🌿'
-              : 'Sorry, AI chat is temporarily paused this month 🌿')
+              ? 'نعتذر، المحادثة الذكية متوقفة مؤقتاً هسي 🌿'
+              : 'Sorry, AI chat is temporarily paused right now 🌿')
         : (isAr
-              ? 'نعتذر منك، وصلت لحدك اليومي من محادثات الذكاء الاصطناعي 🌿'
-              : 'We’re sorry — you’ve reached today’s AI chat limit 🌿');
+              ? 'نعتذر منك، وصلت لحد الاستخدام اليومي لمحادثات الذكاء الاصطناعي 🌿'
+              : 'We’re sorry — you’ve reached today’s AI chat usage limit 🌿');
 
     final body = monthlyCapReached
         ? (isAr
-              ? 'يسعدنا نكمل معاك الحديث مباشرة مع فريق دعم سند ثيرابي — اضغط على هذه البطاقة لفتح الدردشة مع الفريق الآن.'
+              ? 'يسعدنا نكمل معاك الحديث مباشرة مع فريق دعم سند ثيرابي — اضغط على البطاقة دي لفتح الدردشة مع الفريق هسي.'
               : 'You can continue directly with the Sanad Therapy Support team — tap this card to open support chat right now.')
-        : (isPremium
-              ? (isAr
-                    ? 'وصلت لحدك اليومي (${config.premiumDailyChatLimit} رسالة/اليوم). يسعدنا نكمل معاك الحديث الآن مع فريق دعم سند ثيرابي — اضغط على هذه البطاقة لفتح الدردشة مباشرة.'
-                    : 'You reached today’s limit (${config.premiumDailyChatLimit}/day). Continue chatting with the Sanad Therapy Support team right now — tap this card to open support chat directly.')
-              : (isAr
-                    ? 'استنفدت رسائلك المجانية اليوم (${config.freeDailyChatLimit} رسائل/اليوم). يسعدنا نكمل معاك الحديث الآن مع فريق دعم سند ثيرابي — اضغط على هذه البطاقة لفتح الدردشة مباشرة.'
-                    : 'You used today’s free AI messages (${config.freeDailyChatLimit}/day). Continue chatting with the Sanad Therapy Support team right now — tap this card to open support chat directly.'));
+        : (isAr
+              ? 'وصلت لحد الاستخدام اليومي لمحادثات الذكاء الاصطناعي. يسعدنا نكمل معاك الحديث هسي مع فريق دعم سند ثيرابي — اضغط على البطاقة دي لفتح الدردشة مباشرة.'
+              : 'You have reached today’s AI chat usage limit. Continue chatting with the Sanad Therapy Support team right now — tap this card to open support chat directly.');
 
     return Padding(
       key: const ValueKey('musaid_chat_quota_banner'),
@@ -2791,9 +2814,9 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                     if (showQuickCardsButton)
                       OutlinedButton.icon(
                         onPressed: _resetToListening,
-                        icon: const Icon(Icons.grid_view_rounded, size: 15),
+                        icon: const Icon(Icons.home_outlined, size: 15),
                         label: Text(
-                          isAr ? 'البطاقات الجاهزة مجاناً' : 'Free quick cards',
+                          isAr ? 'الرجوع للرئيسية' : 'Back to Home',
                         ),
                       ),
                     if (!isPremium && !monthlyCapReached)
@@ -2811,8 +2834,8 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                         ),
                         label: Text(
                           isAr
-                              ? 'ترقية لبريميوم (${config.premiumDailyChatLimit}/اليوم)'
-                              : 'Upgrade to Premium (${config.premiumDailyChatLimit}/day)',
+                              ? 'ترقية لبريميوم لمساحة أكبر'
+                              : 'Upgrade to Premium for more',
                         ),
                       ),
                   ],
