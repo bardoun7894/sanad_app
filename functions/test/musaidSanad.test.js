@@ -155,3 +155,122 @@ test('chatWithMusaidSanad intercepts crisis locally with privacy-safe alert and 
   assert.equal(riskAlertsAdded[0].user_name, 'أحمد');
   assert.equal(JSON.stringify(riskAlertsAdded[0]).includes('ما داير'), false);
 });
+
+test('chatWithMusaidSanad honors explicit 0 daily chat limit and 7/15 defaults', async () => {
+  const {
+    createMusaidSanadHandlers,
+    DEFAULT_FREE_DAILY_CHAT_LIMIT,
+    DEFAULT_PREMIUM_DAILY_CHAT_LIMIT,
+  } = require('../lib/musaidSanad');
+
+  assert.equal(DEFAULT_FREE_DAILY_CHAT_LIMIT, 7);
+  assert.equal(DEFAULT_PREMIUM_DAILY_CHAT_LIMIT, 15);
+
+  let aiCalled = false;
+  const buildHandlers = ({ cfgDoc, isPremium = false, usedCount = 0 }) => {
+    const fakeDb = {
+      collection: (name) => ({
+        doc: () => ({
+          get: async () => {
+            if (name === 'musaid_config') {
+              return { exists: cfgDoc != null, data: () => cfgDoc || {} };
+            }
+            if (name === 'users') {
+              return {
+                exists: true,
+                data: () => ({ display_name: 'سارة', is_premium: isPremium }),
+              };
+            }
+            if (name === 'musaid_chat_daily_usage') {
+              return { exists: usedCount > 0, data: () => ({ count: usedCount }) };
+            }
+            return { exists: false, data: () => ({}) };
+          },
+          set: async () => {},
+        }),
+      }),
+      runTransaction: async (fn) =>
+        fn({
+          get: async (ref) => ref.get(),
+          set: () => {},
+        }),
+    };
+    const fakeAdmin = {
+      firestore: {
+        FieldValue: {
+          serverTimestamp: () => 'TS',
+          increment: (v) => v,
+        },
+      },
+    };
+    const fakeFunctions = {
+      runWith: () => ({ https: { onCall: (fn) => fn } }),
+      https: {
+        onCall: (fn) => fn,
+        HttpsError: class extends Error {
+          constructor(code, msg) {
+            super(msg);
+            this.code = code;
+          }
+        },
+      },
+      firestore: { document: () => ({ onCreate: (fn) => fn }) },
+      pubsub: { schedule: () => ({ timeZone: () => ({ onRun: (fn) => fn }) }) },
+    };
+    class FakeGenAI {
+      getGenerativeModel() {
+        aiCalled = true;
+        throw new Error('Should not call AI when quota is exceeded');
+      }
+    }
+    return createMusaidSanadHandlers({
+      db: fakeDb,
+      admin: fakeAdmin,
+      functions: fakeFunctions,
+      GoogleGenerativeAI: FakeGenAI,
+    });
+  };
+
+  // Explicit 0 limit disables AI chat immediately with 0 AI calls
+  const zeroHandlers = buildHandlers({
+    cfgDoc: { free_daily_chat_limit: 0, premium_daily_chat_limit: 15 },
+    isPremium: false,
+    usedCount: 0,
+  });
+  const zeroRes = await zeroHandlers.chatWithMusaidSanad(
+    { message: 'مرحبا كيف أهدئ توتري؟' },
+    { auth: { uid: 'u_zero' } }
+  );
+  assert.equal(zeroRes.quotaExceeded, true);
+  assert.equal(zeroRes.aiUsed, false);
+  assert.equal(zeroRes.dailyLimit, 0);
+  assert.equal(zeroRes.remainingToday, 0);
+  assert.equal(aiCalled, false);
+
+  // Missing/null config fields fall back to 7 (free) and 15 (premium)
+  const freeDefaultHandlers = buildHandlers({
+    cfgDoc: { free_daily_chat_limit: null },
+    isPremium: false,
+    usedCount: 7,
+  });
+  const freeDefaultRes = await freeDefaultHandlers.chatWithMusaidSanad(
+    { message: 'أشعر بضغط بسيط' },
+    { auth: { uid: 'u_free_default' } }
+  );
+  assert.equal(freeDefaultRes.quotaExceeded, true);
+  assert.equal(freeDefaultRes.dailyLimit, 7);
+  assert.equal(freeDefaultRes.remainingToday, 0);
+
+  const premiumSavedHandlers = buildHandlers({
+    cfgDoc: { premium_daily_chat_limit: 18 },
+    isPremium: true,
+    usedCount: 18,
+  });
+  const premiumSavedRes = await premiumSavedHandlers.chatWithMusaidSanad(
+    { message: 'أشعر بضغط بسيط' },
+    { auth: { uid: 'u_prem_saved' } }
+  );
+  assert.equal(premiumSavedRes.quotaExceeded, true);
+  assert.equal(premiumSavedRes.dailyLimit, 18);
+  assert.equal(aiCalled, false);
+});

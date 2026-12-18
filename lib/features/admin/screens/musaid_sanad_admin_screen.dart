@@ -77,14 +77,12 @@ class _MusaidSanadAdminScreenState
           (double.tryParse(_monthlyCapCtrl.text.trim()) ?? 50.0)
               .clamp(5.0, 5000.0);
 
-      await ref.read(musaidServiceProvider).saveConfig(
-        config.copyWith(
-          freeDailyAiLimit: freeLimit,
-          premiumDailyAiLimit: premiumLimit,
-          freeDailyChatLimit: freeChatLimit,
-          premiumDailyChatLimit: premiumChatLimit,
-          monthlyCostCapUsd: capUsd,
-        ),
+      await ref.read(musaidServiceProvider).saveQuotaSettings(
+        freeDailyAiLimit: freeLimit,
+        premiumDailyAiLimit: premiumLimit,
+        freeDailyChatLimit: freeChatLimit,
+        premiumDailyChatLimit: premiumChatLimit,
+        monthlyCostCapUsd: capUsd,
       );
       _freeLimitCtrl.text = freeLimit.toString();
       _premiumLimitCtrl.text = premiumLimit.toString();

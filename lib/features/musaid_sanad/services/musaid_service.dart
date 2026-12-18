@@ -721,6 +721,25 @@ class MusaidService {
     await _configRef.set(config.toMap(), SetOptions(merge: true));
   }
 
+  /// Persists ONLY quota & monthly cap fields via merge so saving limits never
+  /// races with or overwrites admin-managed suggestions/sub-cards.
+  Future<void> saveQuotaSettings({
+    required int freeDailyAiLimit,
+    required int premiumDailyAiLimit,
+    required int freeDailyChatLimit,
+    required int premiumDailyChatLimit,
+    required double monthlyCostCapUsd,
+  }) async {
+    await _configRef.set({
+      'free_daily_ai_limit': freeDailyAiLimit,
+      'premium_daily_ai_limit': premiumDailyAiLimit,
+      'free_daily_chat_limit': freeDailyChatLimit,
+      'premium_daily_chat_limit': premiumDailyChatLimit,
+      'monthly_cost_cap_usd': monthlyCostCapUsd,
+      'updated_at': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
   Stream<List<MusaidRiskAlert>> watchRiskAlerts() {
     return _firestore
         .collection('musaid_risk_alerts')

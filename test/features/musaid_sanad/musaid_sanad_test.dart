@@ -690,6 +690,60 @@ void main() {
       expect(freeField.controller?.text, '9');
       expect(premiumField.controller?.text, '18');
     });
+
+    testWidgets('Admin quota save calls merge-only saveQuotaSettings including 0 free limit', (
+      tester,
+    ) async {
+      final fakeService = _FakeMusaidService(
+        nextResult: const MusaidChatTurnResult(reply: 'unused'),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            musaidServiceProvider.overrideWithValue(fakeService),
+            musaidConfigProvider.overrideWith(
+              (ref) => Stream.value(MusaidConfig.defaults()),
+            ),
+            musaidDashboardStatsProvider.overrideWith(
+              (ref) async => const MusaidDashboardStats(),
+            ),
+            musaidRiskAlertsProvider.overrideWith(
+              (ref) => Stream.value(const <MusaidRiskAlert>[]),
+            ),
+            musaidSuggestionStatsProvider.overrideWith(
+              (ref) => Stream.value(const <String, MusaidSuggestionStat>{}),
+            ),
+            systemSettingsProvider.overrideWith(
+              (ref) => _TestSystemSettingsNotifier(
+                const AsyncValue.data(SystemSettings()),
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: MusaidSanadAdminScreen()),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final freeFinder = find.byKey(const ValueKey('admin_free_chat_limit_field'));
+      final premiumFinder = find.byKey(const ValueKey('admin_premium_chat_limit_field'));
+      await tester.ensureVisible(freeFinder);
+      await tester.enterText(freeFinder, '0');
+      await tester.enterText(premiumFinder, '22');
+
+      final saveBtn = find.text('حفظ الإعدادات');
+      await tester.ensureVisible(saveBtn);
+      await tester.tap(saveBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(fakeService.saveConfigCalls, 0);
+      expect(fakeService.saveQuotaCalls, 1);
+      expect(fakeService.lastSavedFreeChatLimit, 0);
+      expect(fakeService.lastSavedPremiumChatLimit, 22);
+    });
   });
 }
 
@@ -704,8 +758,30 @@ class _TestAuthNotifier extends StateNotifier<AuthState>
 class _FakeMusaidService implements MusaidService {
   final MusaidChatTurnResult nextResult;
   int aiChatCalls = 0;
+  int saveConfigCalls = 0;
+  int saveQuotaCalls = 0;
+  int? lastSavedFreeChatLimit;
+  int? lastSavedPremiumChatLimit;
 
   _FakeMusaidService({required this.nextResult});
+
+  @override
+  Future<void> saveConfig(MusaidConfig config) async {
+    saveConfigCalls++;
+  }
+
+  @override
+  Future<void> saveQuotaSettings({
+    required int freeDailyAiLimit,
+    required int premiumDailyAiLimit,
+    required int freeDailyChatLimit,
+    required int premiumDailyChatLimit,
+    required double monthlyCostCapUsd,
+  }) async {
+    saveQuotaCalls++;
+    lastSavedFreeChatLimit = freeDailyChatLimit;
+    lastSavedPremiumChatLimit = premiumDailyChatLimit;
+  }
 
   @override
   Future<int> getDailyChatUsageCount(String? userId) async => 0;

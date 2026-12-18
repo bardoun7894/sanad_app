@@ -211,6 +211,12 @@ const MAX_CHAT_HISTORY_TURNS = 16;
 const DEFAULT_FREE_DAILY_CHAT_LIMIT = 7;
 const DEFAULT_PREMIUM_DAILY_CHAT_LIMIT = 15;
 const ESTIMATED_COST_PER_CHAT_USD = 0.0005;
+
+function parseNonNegativeLimit(raw, fallback) {
+  if (raw === null || raw === undefined || raw === '') return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+}
 const MUSAID_CHAT_MODELS = Object.freeze([
   'gemini-4-hydrogen',
   'gemini-3.8-flash',
@@ -508,14 +514,14 @@ function createMusaidSanadHandlers({
         };
       }
 
-      const freeLimit =
-        Number(cfg.free_daily_chat_limit) > 0
-          ? Number(cfg.free_daily_chat_limit)
-          : DEFAULT_FREE_DAILY_CHAT_LIMIT;
-      const premiumLimit =
-        Number(cfg.premium_daily_chat_limit) > 0
-          ? Number(cfg.premium_daily_chat_limit)
-          : DEFAULT_PREMIUM_DAILY_CHAT_LIMIT;
+      const freeLimit = parseNonNegativeLimit(
+        cfg.free_daily_chat_limit,
+        DEFAULT_FREE_DAILY_CHAT_LIMIT
+      );
+      const premiumLimit = parseNonNegativeLimit(
+        cfg.premium_daily_chat_limit,
+        DEFAULT_PREMIUM_DAILY_CHAT_LIMIT
+      );
       const monthlyBudgetUsd =
         Number(cfg.monthly_cost_cap_usd) > 0
           ? Number(cfg.monthly_cost_cap_usd)
