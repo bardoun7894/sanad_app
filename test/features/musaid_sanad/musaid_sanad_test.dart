@@ -266,11 +266,11 @@ void main() {
   });
 
   group('Musaid Sanad Real AI Free-Text Chat', () {
-    test('MusaidConfig defaults and round-trips free/premium daily chat limits and gemini-2.5-flash', () {
+    test('MusaidConfig defaults and round-trips free/premium daily chat limits and gemini-4-hydrogen', () {
       final defaults = MusaidConfig.defaults();
       expect(defaults.freeDailyChatLimit, 5);
       expect(defaults.premiumDailyChatLimit, 20);
-      expect(defaults.classifierModel, 'gemini-2.5-flash');
+      expect(defaults.classifierModel, 'gemini-4-hydrogen');
 
       final serialized = defaults
           .copyWith(freeDailyChatLimit: 7, premiumDailyChatLimit: 30)
@@ -292,7 +292,7 @@ void main() {
           usedToday: 1,
           dailyLimit: 5,
           remainingToday: 4,
-          model: 'gemini-2.5-flash',
+          model: 'gemini-4-hydrogen',
         ),
       );
       final user = AuthUser(

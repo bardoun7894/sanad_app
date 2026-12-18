@@ -328,7 +328,7 @@ function createUserJourneyAiHandler({ db, GoogleGenerativeAI, functions }) {
       }
 
       const genAI = new GoogleGenerativeAI(apiKey);
-      const modelsToTry = ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-4-hydrogen'];
+      const modelsToTry = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-2.5-flash'];
       for (const modelName of modelsToTry) {
         try {
           const model = genAI.getGenerativeModel({

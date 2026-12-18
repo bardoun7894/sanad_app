@@ -6,14 +6,14 @@
  * Replaces direct browser-side Gemini calls in `AiAssistantPanel` so:
  * 1. The Gemini API key NEVER leaves the server or fails on pre-login Web load.
  * 2. Both `admin` and `owner` accounts (custom claims OR Firestore role) work.
- * 3. Uses verified non-empty Gemini models (`gemini-2.5-flash` primary with
- *    `gemini-3.8-flash` and `gemini-4-hydrogen` fallbacks).
+ * 3. Uses verified non-empty Gemini models (`gemini-4-hydrogen` primary with
+ *    `gemini-3.8-flash` and `gemini-2.5-flash` fallbacks).
  */
 
 const DEFAULT_ADMIN_AI_MODELS = Object.freeze([
-  'gemini-2.5-flash',
-  'gemini-3.8-flash',
   'gemini-4-hydrogen',
+  'gemini-3.8-flash',
+  'gemini-2.5-flash',
 ]);
 
 const MAX_HISTORY_TURNS = 30;

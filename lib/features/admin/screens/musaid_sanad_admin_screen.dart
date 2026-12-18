@@ -964,7 +964,7 @@ class _MusaidSanadAdminScreenState
                       labelText: 'موديل محادثة مساعد سند (AI)',
                       border: OutlineInputBorder(),
                     ),
-                    child: const Text('gemini-2.5-flash'),
+                    child: const Text('gemini-4-hydrogen'),
                   ),
                 ),
               ],

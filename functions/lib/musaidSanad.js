@@ -212,8 +212,9 @@ const DEFAULT_FREE_DAILY_CHAT_LIMIT = 5;
 const DEFAULT_PREMIUM_DAILY_CHAT_LIMIT = 20;
 const ESTIMATED_COST_PER_CHAT_USD = 0.0005;
 const MUSAID_CHAT_MODELS = Object.freeze([
-  'gemini-2.5-flash',
+  'gemini-4-hydrogen',
   'gemini-3.8-flash',
+  'gemini-2.5-flash',
 ]);
 
 function sanitizeChatMessage(raw) {
@@ -410,14 +411,14 @@ function createMusaidSanadHandlers({
 
       const genAI = new GoogleGenerativeAI(apiKey);
       const prompt = buildClassifierPrompt(sanitized);
-      const modelsToTry = ['gemini-2.5-flash', 'gemini-3.8-flash'];
+      const modelsToTry = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-2.5-flash'];
 
       for (const modelName of modelsToTry) {
         try {
           const model = genAI.getGenerativeModel({
             model: modelName,
             generationConfig: {
-              maxOutputTokens: 256,
+              maxOutputTokens: 512,
               temperature: 0.0,
             },
           });
@@ -635,7 +636,7 @@ function createMusaidSanadHandlers({
           const chat = model.startChat({
             history,
             generationConfig: {
-              maxOutputTokens: 700,
+              maxOutputTokens: 1536,
               temperature: 0.7,
             },
           });

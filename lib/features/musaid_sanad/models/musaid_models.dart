@@ -520,7 +520,7 @@ class MusaidConfig {
     this.freeDailyChatLimit = 5,
     this.premiumDailyChatLimit = 20,
     this.monthlyCostCapUsd = 50.0,
-    this.classifierModel = 'gemini-2.5-flash',
+    this.classifierModel = 'gemini-4-hydrogen',
     this.enabled = true,
     this.postMoodEnabled = true,
     this.nextDayFollowUpEnabled = true,
@@ -748,7 +748,7 @@ class MusaidConfig {
       monthlyCostCapUsd:
           (map['monthly_cost_cap_usd'] as num?)?.toDouble() ?? 50.0,
       classifierModel:
-          (map['classifier_model'] as String?) ?? 'gemini-2.5-flash',
+          (map['classifier_model'] as String?) ?? 'gemini-4-hydrogen',
       enabled: (map['enabled'] as bool?) ?? true,
       postMoodEnabled: (map['post_mood_enabled'] as bool?) ?? true,
       nextDayFollowUpEnabled:
