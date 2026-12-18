@@ -19,6 +19,7 @@ import '../widgets/musaid_safety_view.dart';
 
 enum _MusaidStage {
   listening,
+  subCards,
   searching,
   guidance,
   celebration,
@@ -28,9 +29,11 @@ enum _MusaidStage {
 
 /// Full Musaid Sanad («مساعد سند») guided assistant screen.
 /// Hybrid architecture:
-/// - Pre-built cards cost 0 AI tokens & are unlimited for everyone.
+/// - Pre-built 3-level guided cards cost 0 AI tokens & are unlimited for everyone.
+/// - Every level includes two fixed exits: «أكتب بنفسي» (AI chat view) and
+///   «أكلم فريق دعم سند» (direct Sanad Support chat).
 /// - Free-text input opens a dedicated real Gemini AI chat view with the
-///   animated Musaid mascot, server-enforced Free/Premium daily limits,
+///   animated Musaid mascot, server-enforced Free/Premium daily limits (7/15),
 ///   and privacy-safe crisis interception.
 /// - Voice input is intentionally omitted (locked off per client spec).
 class MusaidSanadScreen extends ConsumerStatefulWidget {
@@ -51,8 +54,12 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
   final TextEditingController _inputController = TextEditingController();
   final TextEditingController _chatInputController = TextEditingController();
   final ScrollController _chatScrollController = ScrollController();
+  final FocusNode _chatFocusNode = FocusNode();
 
   _MusaidStage _stage = _MusaidStage.listening;
+  MusaidSuggestion? _selectedLevel1;
+  MusaidSubCard? _selectedLevel2;
+  MusaidSubCard? _selectedLevel3;
   MusaidGuidanceResult? _result;
   bool? _helpfulVote;
   String? _postExerciseOutcome;
@@ -79,6 +86,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
     _inputController.dispose();
     _chatInputController.dispose();
     _chatScrollController.dispose();
+    _chatFocusNode.dispose();
     super.dispose();
   }
 
@@ -135,11 +143,28 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
   }
 
   Future<void> _onSelectSuggestion(MusaidSuggestion suggestion) async {
+    final populatedLevel2 = suggestion.activePopulatedSubCards;
+    if (populatedLevel2.isNotEmpty) {
+      setState(() {
+        _selectedLevel1 = suggestion;
+        _selectedLevel2 = null;
+        _selectedLevel3 = null;
+        _result = null;
+        _helpfulVote = null;
+        _postExerciseOutcome = null;
+        _stage = _MusaidStage.subCards;
+      });
+      return;
+    }
+
     final config =
         ref.read(musaidConfigProvider).valueOrNull ?? MusaidConfig.defaults();
     final userId = ref.read(authProvider).user?.uid;
 
     setState(() {
+      _selectedLevel1 = suggestion;
+      _selectedLevel2 = null;
+      _selectedLevel3 = null;
       _stage = _MusaidStage.searching;
       _helpfulVote = null;
       _postExerciseOutcome = null;
@@ -159,6 +184,136 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
       _result = result;
       _stage = result.isDanger ? _MusaidStage.safety : _MusaidStage.guidance;
     });
+  }
+
+  Future<void> _onSelectLevel2(MusaidSubCard level2Card) async {
+    final parent = _selectedLevel1;
+    if (parent == null) return;
+
+    final populatedLevel3 = level2Card.activePopulatedChildren;
+    if (populatedLevel3.isNotEmpty) {
+      setState(() {
+        _selectedLevel2 = level2Card;
+        _selectedLevel3 = null;
+        _stage = _MusaidStage.subCards;
+      });
+      return;
+    }
+
+    await _resolveLeafSubCard(parent: parent, leafCard: level2Card, isLevel3: false);
+  }
+
+  Future<void> _onSelectLevel3(MusaidSubCard level3Card) async {
+    final parent = _selectedLevel1;
+    if (parent == null) return;
+    await _resolveLeafSubCard(parent: parent, leafCard: level3Card, isLevel3: true);
+  }
+
+  Future<void> _resolveLeafSubCard({
+    required MusaidSuggestion parent,
+    required MusaidSubCard leafCard,
+    required bool isLevel3,
+  }) async {
+    final config =
+        ref.read(musaidConfigProvider).valueOrNull ?? MusaidConfig.defaults();
+    final userId = ref.read(authProvider).user?.uid;
+
+    setState(() {
+      if (isLevel3) {
+        _selectedLevel3 = leafCard;
+      } else {
+        _selectedLevel2 = leafCard;
+        _selectedLevel3 = null;
+      }
+      _stage = _MusaidStage.searching;
+      _helpfulVote = null;
+      _postExerciseOutcome = null;
+    });
+
+    await Future<void>.delayed(const Duration(milliseconds: 280));
+    final result = await ref
+        .read(musaidServiceProvider)
+        .resolveSubCardLeaf(
+          parentSuggestion: parent,
+          leafCard: leafCard,
+          config: config,
+          userId: userId,
+        );
+
+    if (!mounted) return;
+    setState(() {
+      _result = result;
+      _stage = result.isDanger ? _MusaidStage.safety : _MusaidStage.guidance;
+    });
+  }
+
+  void _stepBackSubCards() {
+    if (_stage == _MusaidStage.guidance) {
+      if (_selectedLevel3 != null && _selectedLevel2 != null) {
+        setState(() {
+          _selectedLevel3 = null;
+          _result = null;
+          _stage = _MusaidStage.subCards;
+        });
+        return;
+      }
+      if (_selectedLevel2 != null && _selectedLevel1 != null) {
+        setState(() {
+          _selectedLevel2 = null;
+          _result = null;
+          _stage = _MusaidStage.subCards;
+        });
+        return;
+      }
+      _resetToListening();
+      return;
+    }
+
+    if (_selectedLevel2 != null) {
+      setState(() {
+        _selectedLevel2 = null;
+        _selectedLevel3 = null;
+      });
+    } else {
+      _resetToListening();
+    }
+  }
+
+  /// Opens the dedicated AI free-text chat window («أكتب بنفسي»).
+  void _openAiChatView() {
+    final config =
+        ref.read(musaidConfigProvider).valueOrNull ?? MusaidConfig.defaults();
+    final isPremium = ref.read(isPremiumProvider);
+    final isAr = ref.read(languageProvider).language == AppLanguage.arabic;
+    final limit = _serverDailyLimit ??
+        (isPremium ? config.premiumDailyChatLimit : config.freeDailyChatLimit);
+    final reachedQuota = _usedAiToday >= limit;
+
+    setState(() {
+      _stage = _MusaidStage.aiChat;
+      _chatQuotaExceeded = reachedQuota;
+      if (_chatMessages.isEmpty) {
+        _chatMessages.add(
+          MusaidChatMessage(
+            role: 'assistant',
+            content: isAr
+                ? 'أهلاً بك 🌿 أنا هنا أسمعك بخصوصية تامة. اكتب لي أي شيء في بالك الآن، وخلينا نفكر معاً بهدوء.'
+                : 'Welcome 🌿 I am here to listen in complete privacy. Share whatever is on your mind right now.',
+            timestamp: DateTime.now(),
+          ),
+        );
+      }
+    });
+    _scrollChatToBottom();
+    if (!reachedQuota) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _chatFocusNode.requestFocus();
+      });
+    }
+  }
+
+  void _openSanadSupport() {
+    context.push(AppRoutes.userSupportChat);
   }
 
   Future<void> _onSubmitFreeText({String? overrideText}) async {
@@ -280,6 +435,9 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
   void _resetToListening() {
     setState(() {
       _stage = _MusaidStage.listening;
+      _selectedLevel1 = null;
+      _selectedLevel2 = null;
+      _selectedLevel3 = null;
       _result = null;
       _helpfulVote = null;
       _postExerciseOutcome = null;
@@ -329,7 +487,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
               child: Text(
                 _stage == _MusaidStage.aiChat
                     ? (isAr ? 'البطاقات الجاهزة' : 'Quick cards')
-                    : (isAr ? 'سؤال جديد' : 'New'),
+                    : (isAr ? 'البداية' : 'Start'),
                 style: const TextStyle(
                   color: AppColors.primary,
                   fontWeight: FontWeight.w700,
@@ -351,6 +509,12 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                 remainingAi: remainingAi,
                 dailyLimit: dailyLimit,
                 isPremium: isPremium,
+                gender: gender,
+              ),
+              _MusaidStage.subCards => _buildSubCardsStage(
+                context,
+                isAr: isAr,
+                isDark: isDark,
                 gender: gender,
               ),
               _MusaidStage.searching => _buildSearchingStage(
@@ -643,45 +807,386 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
             }).toList(),
           ),
 
-          if (!isPremium && remainingAi == 0) ...[
+          const SizedBox(height: 18),
+          _buildFixedExitsSection(
+            context,
+            isAr: isAr,
+            isDark: isDark,
+          ),
+
+          if (remainingAi == 0) ...[
             const SizedBox(height: 18),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0EA5A4).withValues(alpha: 0.1),
+            _buildAiQuotaBanner(
+              context,
+              config: config,
+              isAr: isAr,
+              isDark: isDark,
+              isPremium: isPremium,
+              monthlyCapReached: false,
+              showQuickCardsButton: false,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Two fixed exits shown at EVERY level of the 3-level card journey:
+  /// 1) «أكتب بنفسي» -> opens free-text AI chat in a new view
+  /// 2) «أكلم فريق دعم سند» -> opens Sanad Support chat directly
+  Widget _buildFixedExitsSection(
+    BuildContext context, {
+    required bool isAr,
+    required bool isDark,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Material(
+                color: isDark ? const Color(0xFF15242C) : Colors.white,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: const Color(0xFF0EA5A4).withValues(alpha: 0.3),
-                ),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.workspace_premium_rounded,
-                    color: Color(0xFF0EA5A4),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      isAr
-                          ? 'تقدر تستخدم البطاقات فوق بلا حدود، أو تشترك في بريميوم لـ ${config.premiumDailyChatLimit} رسائل ذكية يومياً.'
-                          : 'Use all cards above freely, or upgrade to Premium for ${config.premiumDailyChatLimit} AI chat messages/day.',
-                      style: const TextStyle(fontSize: 12.5, height: 1.4),
+                child: InkWell(
+                  key: const ValueKey('musaid_exit_write_myself'),
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: _openAiChatView,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 13,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: const Color(0xFF0EA5A4).withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.edit_note_rounded,
+                          size: 19,
+                          color: Color(0xFF0EA5A4),
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            isAr ? 'أكتب بنفسي' : 'Write myself',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: isDark
+                                  ? const Color(0xFF99F6E4)
+                                  : const Color(0xFF0F766E),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  TextButton(
-                    onPressed: () {
-                      ref
-                          .read(musaidServiceProvider)
-                          .logConversionClick('subscription');
-                      context.push(AppRoutes.subscription);
-                    },
-                    child: Text(isAr ? 'الباقات' : 'Plans'),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Material(
+                color: isDark
+                    ? const Color(0xFF1A2833)
+                    : const Color(0xFFF0FDFA),
+                borderRadius: BorderRadius.circular(16),
+                child: InkWell(
+                  key: const ValueKey('musaid_exit_talk_support'),
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: _openSanadSupport,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 13,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: AppColors.primary.withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.support_agent_rounded,
+                          size: 19,
+                          color: AppColors.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            isAr ? 'أكلم فريق دعم سند' : 'Talk to Sanad Support',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF0F172A),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ],
+                ),
               ),
             ),
           ],
+        ),
+      ],
+    );
+  }
+
+  // ── Stage 2b: Guided Sub-Cards (Level 2 & Level 3 — 0 AI Tokens) ─────────
+
+  Widget _buildSubCardsStage(
+    BuildContext context, {
+    required bool isAr,
+    required bool isDark,
+    required String? gender,
+  }) {
+    final l1 = _selectedLevel1;
+    if (l1 == null) return const SizedBox.shrink();
+
+    final l2 = _selectedLevel2;
+    final isLevel3 = l2 != null;
+    final currentCards = isLevel3
+        ? l2.activePopulatedChildren
+        : l1.activePopulatedSubCards;
+    final stepNumber = isLevel3 ? 3 : 2;
+
+    return SingleChildScrollView(
+      key: ValueKey('stage_subcards_level_$stepNumber'),
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Back + step progress row
+          Row(
+            children: [
+              TextButton.icon(
+                key: const ValueKey('musaid_subcards_back_button'),
+                onPressed: _stepBackSubCards,
+                icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 15),
+                label: Text(isAr ? 'رجوع' : 'Back'),
+                style: TextButton.styleFrom(
+                  foregroundColor: isDark
+                      ? const Color(0xFFCBD5E1)
+                      : const Color(0xFF475569),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0EA5A4).withValues(
+                    alpha: isDark ? 0.18 : 0.10,
+                  ),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  isAr ? 'الخطوة $stepNumber من 3' : 'Step $stepNumber of 3',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: isDark
+                        ? const Color(0xFF99F6E4)
+                        : const Color(0xFF0F766E),
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 6),
+
+          // Compact mascot + selected path breadcrumb card
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF15242C) : Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isDark
+                    ? const Color(0xFF28434A)
+                    : const Color(0xFFCDE6E5),
+              ),
+            ),
+            child: Row(
+              children: [
+                const MusaidMascot(
+                  state: MusaidMascotState.listening,
+                  size: 62,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            _adapt(l1.title(isAr), isAr, gender),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF0EA5A4),
+                            ),
+                          ),
+                          if (isLevel3) ...[
+                            const Icon(
+                              Icons.chevron_right_rounded,
+                              size: 14,
+                              color: Color(0xFF0EA5A4),
+                            ),
+                            Text(
+                              _adapt(l2.title(isAr), isAr, gender),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF0EA5A4),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        isLevel3
+                            ? (isAr
+                                  ? 'اختار الأقرب ليك عشان نعرض لك الشرح والخطوة الأنسب:'
+                                  : 'Pick what fits best to view your tailored guide:')
+                            : (isAr
+                                  ? 'حدّد أكتر عشان أوجهك بدقة (مجاني وفوري):'
+                                  : 'Narrow it down so I can guide you better (always free):'),
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          height: 1.45,
+                          fontWeight: FontWeight.w700,
+                          color: isDark
+                              ? Colors.white
+                              : const Color(0xFF0F172A),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          // Sub-cards list (up to 4 or all active populated sub-cards)
+          ...currentCards.map((subCard) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Material(
+                color: isDark ? const Color(0xFF1A2833) : Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                child: InkWell(
+                  key: ValueKey('musaid_subcard_${subCard.id}'),
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => isLevel3
+                      ? _onSelectLevel3(subCard)
+                      : _onSelectLevel2(subCard),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 15,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: isDark
+                            ? const Color(0xFF28434A)
+                            : const Color(0xFFD6E9E8),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(
+                            alpha: isDark ? 0.14 : 0.03,
+                          ),
+                          blurRadius: 8,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0EA5A4).withValues(
+                              alpha: isDark ? 0.18 : 0.10,
+                            ),
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                          child: Icon(
+                            isLevel3
+                                ? Icons.auto_stories_rounded
+                                : Icons.subdirectory_arrow_left_rounded,
+                            size: 18,
+                            color: const Color(0xFF0EA5A4),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            _adapt(subCard.title(isAr), isAr, gender),
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              height: 1.4,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF0F172A),
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          Icons.arrow_forward_ios_rounded,
+                          size: 15,
+                          color: isDark
+                              ? const Color(0xFF64748B)
+                              : const Color(0xFF94A3B8),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }),
+
+          const SizedBox(height: 12),
+
+          // Fixed exits available at EVERY level
+          _buildFixedExitsSection(
+            context,
+            isAr: isAr,
+            isDark: isDark,
+          ),
         ],
       ),
     );
@@ -758,6 +1263,44 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_selectedLevel2 != null || _selectedLevel3 != null) ...[
+            Row(
+              children: [
+                TextButton.icon(
+                  onPressed: _stepBackSubCards,
+                  icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 15),
+                  label: Text(isAr ? 'رجوع' : 'Back'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: isDark
+                        ? const Color(0xFFCBD5E1)
+                        : const Color(0xFF475569),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    [
+                      if (_selectedLevel1 != null)
+                        _adapt(_selectedLevel1!.title(isAr), isAr, gender),
+                      if (_selectedLevel2 != null)
+                        _adapt(_selectedLevel2!.title(isAr), isAr, gender),
+                      if (_selectedLevel3 != null)
+                        _adapt(_selectedLevel3!.title(isAr), isAr, gender),
+                    ].join(' › '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0EA5A4),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+          ],
           const Center(
             child: MusaidMascot(
               state: MusaidMascotState.guidance,
@@ -1097,7 +1640,14 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
             ),
           ],
 
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
+          _buildFixedExitsSection(
+            context,
+            isAr: isAr,
+            isDark: isDark,
+          ),
+
+          const SizedBox(height: 16),
 
           // "فادتني؟" one-tap feedback
           Container(
@@ -1820,6 +2370,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
                 child: TextField(
                   key: const ValueKey('musaid_chat_input_field'),
                   controller: _chatInputController,
+                  focusNode: _chatFocusNode,
                   enabled: !inputBlocked,
                   minLines: 1,
                   maxLines: 4,
@@ -2072,73 +2623,204 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
     required bool isDark,
     required bool isPremium,
     required bool monthlyCapReached,
+    bool showQuickCardsButton = true,
   }) {
-    final text = monthlyCapReached
+    final headline = monthlyCapReached
         ? (isAr
-              ? 'وصلت المحادثة الذكية لسقفها الشهري مؤقتاً. يمكنك دائماً استخدام البطاقات الجاهزة مجاناً وبلا حدود.'
-              : 'AI chat reached its temporary monthly cap. You can always use the quick cards for free without limits.')
+              ? 'نعتذر، المحادثة الذكية متوقفة مؤقتاً هذا الشهر 🌿'
+              : 'Sorry, AI chat is temporarily paused this month 🌿')
+        : (isAr
+              ? 'نعتذر منك، وصلت لحدك اليومي من محادثات الذكاء الاصطناعي 🌿'
+              : 'We’re sorry — you’ve reached today’s AI chat limit 🌿');
+
+    final body = monthlyCapReached
+        ? (isAr
+              ? 'يسعدنا نكمل معاك الحديث مباشرة مع فريق دعم سند ثيرابي — اضغط على هذه البطاقة لفتح الدردشة مع الفريق الآن.'
+              : 'You can continue directly with the Sanad Therapy Support team — tap this card to open support chat right now.')
         : (isPremium
               ? (isAr
-                    ? 'وصلت لحدك اليومي من المحادثة الذكية (${config.premiumDailyChatLimit} رسائل/اليوم). تتجدد غداً، والبطاقات الجاهزة متاحة بلا حدود.'
-                    : 'You reached today\'s AI chat limit (${config.premiumDailyChatLimit} messages/day). It resets tomorrow, and quick cards remain unlimited.')
+                    ? 'وصلت لحدك اليومي (${config.premiumDailyChatLimit} رسالة/اليوم). يسعدنا نكمل معاك الحديث الآن مع فريق دعم سند ثيرابي — اضغط على هذه البطاقة لفتح الدردشة مباشرة.'
+                    : 'You reached today’s limit (${config.premiumDailyChatLimit}/day). Continue chatting with the Sanad Therapy Support team right now — tap this card to open support chat directly.')
               : (isAr
-                    ? 'استخدمت رسائلك اليومية المجانية (${config.freeDailyChatLimit} رسائل). يمكنك ترقية حسابك لبريميوم للحصول على ${config.premiumDailyChatLimit} رسالة يومياً أو استخدام البطاقات الجاهزة مجاناً.'
-                    : 'You used today\'s free AI messages (${config.freeDailyChatLimit}/day). Upgrade to Premium for ${config.premiumDailyChatLimit}/day or use quick cards for free.'));
+                    ? 'استنفدت رسائلك المجانية اليوم (${config.freeDailyChatLimit} رسائل/اليوم). يسعدنا نكمل معاك الحديث الآن مع فريق دعم سند ثيرابي — اضغط على هذه البطاقة لفتح الدردشة مباشرة.'
+                    : 'You used today’s free AI messages (${config.freeDailyChatLimit}/day). Continue chatting with the Sanad Therapy Support team right now — tap this card to open support chat directly.'));
 
-    return Container(
+    return Padding(
       key: const ValueKey('musaid_chat_quota_banner'),
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0EA5A4).withValues(alpha: isDark ? 0.16 : 0.1),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: const Color(0xFF0EA5A4).withValues(alpha: 0.35),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            text,
-            style: TextStyle(
-              fontSize: 12.5,
-              height: 1.45,
-              fontWeight: FontWeight.w600,
-              color: isDark ? Colors.white : const Color(0xFF0F172A),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: _resetToListening,
-                icon: const Icon(Icons.grid_view_rounded, size: 16),
-                label: Text(
-                  isAr ? 'البطاقات الجاهزة مجاناً' : 'Free quick cards',
-                ),
+      padding: showQuickCardsButton
+          ? const EdgeInsets.fromLTRB(16, 0, 16, 8)
+          : EdgeInsets.zero,
+      child: Material(
+        color: isDark ? const Color(0xFF15242C) : Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        elevation: 0,
+        child: InkWell(
+          key: const ValueKey('musaid_quota_support_card'),
+          borderRadius: BorderRadius.circular(18),
+          onTap: _openSanadSupport,
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              gradient: LinearGradient(
+                begin: AlignmentDirectional.topStart,
+                end: AlignmentDirectional.bottomEnd,
+                colors: isDark
+                    ? [
+                        const Color(0xFF132A33),
+                        const Color(0xFF172330),
+                      ]
+                    : [
+                        const Color(0xFFF0FDFA),
+                        const Color(0xFFFFFFFF),
+                      ],
               ),
-              if (!isPremium && !monthlyCapReached)
-                ElevatedButton.icon(
-                  onPressed: () {
-                    ref
-                        .read(musaidServiceProvider)
-                        .logConversionClick('subscription');
-                    context.push(AppRoutes.subscription);
-                  },
-                  icon: const Icon(Icons.workspace_premium_rounded, size: 16),
-                  label: Text(isAr ? 'ترقية لبريميوم' : 'Upgrade to Premium'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
+              border: Border.all(
+                color: const Color(0xFF0EA5A4).withValues(alpha: 0.45),
+                width: 1.2,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF0EA5A4).withValues(
+                    alpha: isDark ? 0.14 : 0.08,
+                  ),
+                  blurRadius: 14,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0EA5A4).withValues(
+                          alpha: isDark ? 0.22 : 0.14,
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Icon(
+                        Icons.support_agent_rounded,
+                        color: Color(0xFF0EA5A4),
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            headline,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              height: 1.4,
+                              fontWeight: FontWeight.w800,
+                              color: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF0F172A),
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            body,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              height: 1.5,
+                              fontWeight: FontWeight.w500,
+                              color: isDark
+                                  ? const Color(0xFFCBD5E1)
+                                  : const Color(0xFF475569),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary,
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(
+                        Icons.chat_bubble_outline_rounded,
+                        color: Colors.white,
+                        size: 17,
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          isAr
+                              ? 'استكمال الدردشة مع فريق دعم سند ثيرابي'
+                              : 'Continue chatting with Sanad Therapy Support',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      const Icon(
+                        Icons.arrow_forward_ios_rounded,
+                        color: Colors.white,
+                        size: 14,
+                      ),
+                    ],
                   ),
                 ),
-            ],
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (showQuickCardsButton)
+                      OutlinedButton.icon(
+                        onPressed: _resetToListening,
+                        icon: const Icon(Icons.grid_view_rounded, size: 15),
+                        label: Text(
+                          isAr ? 'البطاقات الجاهزة مجاناً' : 'Free quick cards',
+                        ),
+                      ),
+                    if (!isPremium && !monthlyCapReached)
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          ref
+                              .read(musaidServiceProvider)
+                              .logConversionClick('subscription');
+                          context.push(AppRoutes.subscription);
+                        },
+                        icon: const Icon(
+                          Icons.workspace_premium_rounded,
+                          size: 15,
+                          color: Color(0xFF0EA5A4),
+                        ),
+                        label: Text(
+                          isAr
+                              ? 'ترقية لبريميوم (${config.premiumDailyChatLimit}/اليوم)'
+                              : 'Upgrade to Premium (${config.premiumDailyChatLimit}/day)',
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ],
+        ),
       ),
     );
   }

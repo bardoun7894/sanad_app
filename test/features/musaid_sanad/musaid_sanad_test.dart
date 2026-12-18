@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:sanad_app/core/l10n/language_provider.dart';
 import 'package:sanad_app/core/providers/system_settings_provider.dart';
+import 'package:sanad_app/features/admin/screens/musaid_sanad_admin_screen.dart';
 import 'package:sanad_app/features/auth/models/auth_user.dart';
 import 'package:sanad_app/features/auth/providers/auth_provider.dart';
 import 'package:sanad_app/features/musaid_sanad/models/musaid_models.dart';
@@ -16,6 +20,7 @@ import 'package:sanad_app/features/musaid_sanad/widgets/musaid_safety_view.dart'
 import 'package:sanad_app/features/profile/models/user_profile.dart';
 import 'package:sanad_app/features/profile/providers/profile_provider.dart';
 import 'package:sanad_app/features/subscription/providers/subscription_provider.dart';
+import 'package:sanad_app/routes/app_routes.dart';
 
 class _TestLanguageNotifier extends StateNotifier<LanguageState>
     implements LanguageNotifier {
@@ -141,10 +146,16 @@ void main() {
       expect(find.byType(MusaidMascot), findsNothing);
       expect(find.textContaining('مساعد سند'), findsAtLeastNWidgets(1));
       expect(find.textContaining('محتاجة هسي'), findsAtLeastNWidgets(1));
-      expect(find.byKey(const ValueKey('musaid_home_chip_anxiety')), findsOneWidget);
-      expect(find.byKey(const ValueKey('musaid_home_chip_sleep')), findsOneWidget);
-      expect(find.byKey(const ValueKey('musaid_home_chip_relationships')), findsOneWidget);
-      expect(find.byKey(const ValueKey('musaid_home_chip_loneliness')), findsOneWidget);
+      final expectedChips = MusaidConfig.defaults().resolveHomeSuggestions(
+        limit: 4,
+      );
+      expect(expectedChips.length, 4);
+      for (final chip in expectedChips) {
+        expect(
+          find.byKey(ValueKey('musaid_home_chip_${chip.id}')),
+          findsOneWidget,
+        );
+      }
     });
 
     testWidgets('MusaidSafetyView shows all 5 verified Sudan emergency numbers', (
@@ -268,19 +279,88 @@ void main() {
   group('Musaid Sanad Real AI Free-Text Chat', () {
     test('MusaidConfig defaults and round-trips free/premium daily chat limits and gemini-4-hydrogen', () {
       final defaults = MusaidConfig.defaults();
-      expect(defaults.freeDailyChatLimit, 5);
-      expect(defaults.premiumDailyChatLimit, 20);
+      expect(defaults.freeDailyChatLimit, 7);
+      expect(defaults.premiumDailyChatLimit, 15);
       expect(defaults.classifierModel, 'gemini-4-hydrogen');
+      // Default Level-1 cards start with empty sub-cards so Admin authors them freely.
+      expect(defaults.suggestions.every((s) => s.subCards.isEmpty), isTrue);
 
       final serialized = defaults
-          .copyWith(freeDailyChatLimit: 7, premiumDailyChatLimit: 30)
+          .copyWith(freeDailyChatLimit: 9, premiumDailyChatLimit: 25)
           .toMap();
-      expect(serialized['free_daily_chat_limit'], 7);
-      expect(serialized['premium_daily_chat_limit'], 30);
+      expect(serialized['free_daily_chat_limit'], 9);
+      expect(serialized['premium_daily_chat_limit'], 25);
 
       final parsed = MusaidConfig.fromMap(serialized);
-      expect(parsed.freeDailyChatLimit, 7);
-      expect(parsed.premiumDailyChatLimit, 30);
+      expect(parsed.freeDailyChatLimit, 9);
+      expect(parsed.premiumDailyChatLimit, 25);
+    });
+
+    test('MusaidSubCard 3-level tree serializes and sorts active populated cards accurately', () {
+      final tree = MusaidSuggestion(
+        id: 'anxiety',
+        titleAr: 'قلق وتفكير زائد',
+        titleEn: 'Anxiety',
+        category: MusaidCategory.anxiety,
+        summaryAr: 'ملخص',
+        summaryEn: 'Summary',
+        primaryStep: MusaidStepLibrary.breathing3Min(),
+        alternativeSteps: const [],
+        subCards: [
+          MusaidSubCard(
+            id: 'l2_b',
+            titleAr: 'قلق ليلي',
+            titleEn: 'Night anxiety',
+            order: 1,
+          ),
+          MusaidSubCard(
+            id: 'l2_a',
+            titleAr: 'قلق عمل أو دراسة',
+            titleEn: 'Work/study anxiety',
+            order: 0,
+            children: [
+              MusaidSubCard(
+                id: 'l3_empty',
+                titleAr: '',
+                titleEn: '',
+                order: 0,
+              ),
+              MusaidSubCard(
+                id: 'l3_1',
+                titleAr: 'خوف من الفشل',
+                titleEn: 'Fear of failure',
+                explanationAr: 'شرح موسّع لخوف الفشل مع خطوة عملية هادئة.',
+                explanationEn: 'Expanded guide for fear of failure.',
+                nextStep: MusaidStepLibrary.writeInJournal(),
+                order: 1,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final restored = MusaidSuggestion.fromMap(tree.toMap());
+      expect(restored.activePopulatedSubCards.map((c) => c.id).toList(), [
+        'l2_a',
+        'l2_b',
+      ]);
+      // Empty Level-3 cards stay editable in Admin but are filtered out for users.
+      expect(
+        restored.activePopulatedSubCards.first.activePopulatedChildren
+            .map((c) => c.id)
+            .toList(),
+        ['l3_1'],
+      );
+      expect(
+        restored
+            .activePopulatedSubCards
+            .first
+            .activePopulatedChildren
+            .first
+            .nextStep
+            ?.route,
+        AppRoutes.journal,
+      );
     });
 
     testWidgets('Free-text submit opens real AI chat with user name, Musaid Sanad label, and mascot', (
@@ -290,8 +370,8 @@ void main() {
         nextResult: const MusaidChatTurnResult(
           reply: 'أهلاً يا أحمد، أنا هنا أسمعك بهدوء. خذ نفساً عميقاً.',
           usedToday: 1,
-          dailyLimit: 5,
-          remainingToday: 4,
+          dailyLimit: 7,
+          remainingToday: 6,
           model: 'gemini-4-hydrogen',
         ),
       );
@@ -355,19 +435,34 @@ void main() {
         find.textContaining('أهلاً يا أحمد'),
         findsOneWidget,
       );
-      expect(find.text('4/5'), findsOneWidget);
+      expect(find.text('6/7'), findsOneWidget);
     });
 
-    testWidgets('Quota exceeded renders quota banner with free quick cards CTA', (
+    testWidgets('Quota exceeded renders clickable apology card that opens Sanad Support chat', (
       tester,
     ) async {
       final fakeService = _FakeMusaidService(
         nextResult: const MusaidChatTurnResult(
           quotaExceeded: true,
-          usedToday: 5,
-          dailyLimit: 5,
+          usedToday: 7,
+          dailyLimit: 7,
           remainingToday: 0,
         ),
+      );
+
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => const MusaidSanadScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.userSupportChat,
+            builder: (_, _) => const Scaffold(
+              body: Center(child: Text('SUPPORT_CHAT_OPENED')),
+            ),
+          ),
+        ],
       );
 
       await tester.pumpWidget(
@@ -388,7 +483,7 @@ void main() {
             ),
             musaidServiceProvider.overrideWithValue(fakeService),
           ],
-          child: const MaterialApp(home: MusaidSanadScreen()),
+          child: MaterialApp.router(routerConfig: router),
         ),
       );
       await tester.pump();
@@ -406,8 +501,194 @@ void main() {
         find.byKey(const ValueKey('musaid_chat_quota_banner')),
         findsOneWidget,
       );
+      expect(
+        find.textContaining('فريق دعم سند ثيرابي'),
+        findsAtLeastNWidgets(1),
+      );
       expect(find.text('البطاقات الجاهزة مجاناً'), findsOneWidget);
-      expect(find.text('ترقية لبريميوم'), findsOneWidget);
+
+      // Tapping the apology card opens Sanad Support chat directly.
+      await tester.tap(find.byKey(const ValueKey('musaid_quota_support_card')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('SUPPORT_CHAT_OPENED'), findsOneWidget);
+    });
+
+    testWidgets('3-level sub-card flow navigates L1 -> L2 -> L3 -> Explanation with fixed exits & 0 AI calls', (
+      tester,
+    ) async {
+      final fakeService = _FakeMusaidService(
+        nextResult: const MusaidChatTurnResult(reply: 'unused'),
+      );
+      final configWithTree = MusaidConfig(
+        suggestions: [
+          MusaidSuggestion(
+            id: 'anxiety',
+            titleAr: 'قلق وتفكير زائد',
+            titleEn: 'Anxiety',
+            category: MusaidCategory.anxiety,
+            summaryAr: 'ملخص عام',
+            summaryEn: 'General summary',
+            primaryStep: MusaidStepLibrary.breathing3Min(),
+            alternativeSteps: const [],
+            subCards: [
+              MusaidSubCard(
+                id: 'l2_1',
+                titleAr: 'تفكير متواصل في المستقبل',
+                titleEn: 'Future worries',
+                order: 0,
+                children: [
+                  MusaidSubCard(
+                    id: 'l3_1',
+                    titleAr: 'أشعر بضيق في الصدر الآن',
+                    titleEn: 'Tight chest now',
+                    explanationAr:
+                        'هذا الشرح الموسّع المحفوظ للمستوى الثالث — مجاني تماماً بدون ذكاء اصطناعي.',
+                    explanationEn: 'Expanded saved Level-3 explanation.',
+                    nextStep: MusaidStepLibrary.grounding54321(),
+                    order: 0,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => const MusaidSanadScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.userSupportChat,
+            builder: (_, _) => const Scaffold(
+              body: Center(child: Text('SUPPORT_FROM_EXIT')),
+            ),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            languageProvider.overrideWith(
+              (ref) => _TestLanguageNotifier(LanguageState.arabic()),
+            ),
+            authProvider.overrideWith(
+              (ref) => _TestAuthNotifier(const AuthState()),
+            ),
+            profileProvider.overrideWith(
+              (ref) => _TestProfileNotifier(const ProfileState()),
+            ),
+            isPremiumProvider.overrideWithValue(false),
+            musaidConfigProvider.overrideWith(
+              (ref) => Stream.value(configWithTree),
+            ),
+            musaidServiceProvider.overrideWithValue(fakeService),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Fixed exits exist on Level 1
+      expect(find.byKey(const ValueKey('musaid_exit_write_myself')), findsOneWidget);
+      expect(find.byKey(const ValueKey('musaid_exit_talk_support')), findsOneWidget);
+
+      // Tap Level 1 -> Level 2
+      await tester.tap(find.byKey(const ValueKey('musaid_suggestion_anxiety')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('stage_subcards_level_2')), findsOneWidget);
+      expect(find.text('تفكير متواصل في المستقبل'), findsOneWidget);
+      expect(find.byKey(const ValueKey('musaid_exit_write_myself')), findsOneWidget);
+      expect(find.byKey(const ValueKey('musaid_exit_talk_support')), findsOneWidget);
+
+      // Tap Level 2 -> Level 3
+      await tester.tap(find.byKey(const ValueKey('musaid_subcard_l2_1')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('stage_subcards_level_3')), findsOneWidget);
+      expect(find.text('أشعر بضيق في الصدر الآن'), findsOneWidget);
+      expect(find.byKey(const ValueKey('musaid_exit_write_myself')), findsOneWidget);
+      expect(find.byKey(const ValueKey('musaid_exit_talk_support')), findsOneWidget);
+
+      // Tap Level 3 -> Final Explanation Card + Next Step
+      await tester.tap(find.byKey(const ValueKey('musaid_subcard_l3_1')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byKey(const ValueKey('stage_guidance')), findsOneWidget);
+      expect(
+        find.textContaining('هذا الشرح الموسّع المحفوظ للمستوى الثالث'),
+        findsOneWidget,
+      );
+      expect(fakeService.aiChatCalls, 0);
+
+      // Fixed exit «أكتب بنفسي» opens dedicated AI Chat view
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('musaid_exit_write_myself')),
+      );
+      await tester.tap(find.byKey(const ValueKey('musaid_exit_write_myself')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('stage_ai_chat')), findsOneWidget);
+    });
+
+    testWidgets('Admin quota fields wait for Firestore stream and show persisted values after reload', (
+      tester,
+    ) async {
+      final controller = StreamController<MusaidConfig>();
+      addTearDown(controller.close);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            musaidConfigProvider.overrideWith((ref) => controller.stream),
+            musaidDashboardStatsProvider.overrideWith(
+              (ref) async => const MusaidDashboardStats(),
+            ),
+            musaidRiskAlertsProvider.overrideWith(
+              (ref) => Stream.value(const <MusaidRiskAlert>[]),
+            ),
+            musaidSuggestionStatsProvider.overrideWith(
+              (ref) => Stream.value(const <String, MusaidSuggestionStat>{}),
+            ),
+            systemSettingsProvider.overrideWith(
+              (ref) => _TestSystemSettingsNotifier(
+                const AsyncValue.data(SystemSettings()),
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: MusaidSanadAdminScreen()),
+          ),
+        ),
+      );
+
+      // First frame while stream is still loading — must NOT lock in defaults!
+      await tester.pump();
+
+      // Now Firestore emits the saved values (9 and 18).
+      controller.add(
+        MusaidConfig.defaults().copyWith(
+          freeDailyChatLimit: 9,
+          premiumDailyChatLimit: 18,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final freeField = tester.widget<TextField>(
+        find.byKey(const ValueKey('admin_free_chat_limit_field')),
+      );
+      final premiumField = tester.widget<TextField>(
+        find.byKey(const ValueKey('admin_premium_chat_limit_field')),
+      );
+      expect(freeField.controller?.text, '9');
+      expect(premiumField.controller?.text, '18');
     });
   });
 }
@@ -422,11 +703,30 @@ class _TestAuthNotifier extends StateNotifier<AuthState>
 
 class _FakeMusaidService implements MusaidService {
   final MusaidChatTurnResult nextResult;
+  int aiChatCalls = 0;
 
   _FakeMusaidService({required this.nextResult});
 
   @override
   Future<int> getDailyChatUsageCount(String? userId) async => 0;
+
+  @override
+  Future<MusaidGuidanceResult> resolveSubCardLeaf({
+    required MusaidSuggestion parentSuggestion,
+    required MusaidSubCard leafCard,
+    required MusaidConfig config,
+    required String? userId,
+  }) async {
+    return MusaidGuidanceResult(
+      category: parentSuggestion.category,
+      source: MusaidResolutionSource.suggestion,
+      suggestionId: parentSuggestion.id,
+      summaryAr: leafCard.explanation(true),
+      summaryEn: leafCard.explanation(false),
+      primaryStep: leafCard.nextStep ?? parentSuggestion.primaryStep,
+      alternatives: parentSuggestion.alternativeSteps,
+    );
+  }
 
   @override
   Future<MusaidChatTurnResult> sendFreeTextChatMessage({
@@ -438,6 +738,7 @@ class _FakeMusaidService implements MusaidService {
     required bool isPremium,
     required bool isArabic,
   }) async {
+    aiChatCalls++;
     return nextResult;
   }
 

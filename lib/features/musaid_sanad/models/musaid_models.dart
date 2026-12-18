@@ -293,6 +293,115 @@ class MusaidStepLibrary {
   }
 }
 
+/// A sub-card node used in the 3-level Musaid Sanad guided card tree
+/// (Level 1 suggestion -> Level 2 sub-cards -> Level 3 sub-cards -> Final explanation + next step).
+/// All sub-cards start empty in Admin Dashboard so the admin authors AR & EN text freely.
+class MusaidSubCard {
+  final String id;
+  final String titleAr;
+  final String titleEn;
+  final String explanationAr;
+  final String explanationEn;
+  final MusaidStepAction? nextStep;
+  final List<MusaidSubCard> children;
+  final bool isActive;
+  final int order;
+
+  const MusaidSubCard({
+    required this.id,
+    this.titleAr = '',
+    this.titleEn = '',
+    this.explanationAr = '',
+    this.explanationEn = '',
+    this.nextStep,
+    this.children = const [],
+    this.isActive = true,
+    this.order = 0,
+  });
+
+  bool get hasTitle => titleAr.trim().isNotEmpty || titleEn.trim().isNotEmpty;
+
+  bool get hasExplanation =>
+      explanationAr.trim().isNotEmpty || explanationEn.trim().isNotEmpty;
+
+  String title(bool isArabic) {
+    final primary = isArabic ? titleAr.trim() : titleEn.trim();
+    if (primary.isNotEmpty) return primary;
+    return isArabic ? titleEn.trim() : titleAr.trim();
+  }
+
+  String explanation(bool isArabic) {
+    final primary = isArabic ? explanationAr.trim() : explanationEn.trim();
+    if (primary.isNotEmpty) return primary;
+    return isArabic ? explanationEn.trim() : explanationAr.trim();
+  }
+
+  /// Active child sub-cards that have at least AR or EN title filled in, sorted by order.
+  List<MusaidSubCard> get activePopulatedChildren {
+    final list = children.where((c) => c.isActive && c.hasTitle).toList()
+      ..sort((a, b) => a.order.compareTo(b.order));
+    return list;
+  }
+
+  MusaidSubCard copyWith({
+    String? id,
+    String? titleAr,
+    String? titleEn,
+    String? explanationAr,
+    String? explanationEn,
+    MusaidStepAction? nextStep,
+    bool clearNextStep = false,
+    List<MusaidSubCard>? children,
+    bool? isActive,
+    int? order,
+  }) {
+    return MusaidSubCard(
+      id: id ?? this.id,
+      titleAr: titleAr ?? this.titleAr,
+      titleEn: titleEn ?? this.titleEn,
+      explanationAr: explanationAr ?? this.explanationAr,
+      explanationEn: explanationEn ?? this.explanationEn,
+      nextStep: clearNextStep ? null : (nextStep ?? this.nextStep),
+      children: children ?? this.children,
+      isActive: isActive ?? this.isActive,
+      order: order ?? this.order,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+    'id': id,
+    'title_ar': titleAr,
+    'title_en': titleEn,
+    'explanation_ar': explanationAr,
+    'explanation_en': explanationEn,
+    if (nextStep != null) 'next_step': nextStep!.toMap(),
+    'children': children.map((c) => c.toMap()).toList(),
+    'is_active': isActive,
+    'order': order,
+  };
+
+  factory MusaidSubCard.fromMap(Map<String, dynamic> map) {
+    final rawChildren = map['children'] as List<dynamic>? ?? const [];
+    final rawNextStep = map['next_step'];
+    return MusaidSubCard(
+      id: (map['id'] as String?) ?? '',
+      titleAr: (map['title_ar'] as String?) ?? '',
+      titleEn: (map['title_en'] as String?) ?? '',
+      explanationAr: (map['explanation_ar'] as String?) ?? '',
+      explanationEn: (map['explanation_en'] as String?) ?? '',
+      nextStep: rawNextStep is Map<String, dynamic>
+          ? MusaidStepAction.fromMap(rawNextStep)
+          : null,
+      children: rawChildren
+          .whereType<Map<String, dynamic>>()
+          .map(MusaidSubCard.fromMap)
+          .toList(),
+      isActive: (map['is_active'] as bool?) ?? true,
+      order: (map['order'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 /// A pre-built suggestion card editable from Admin Dashboard.
 class MusaidSuggestion {
   final String id;
@@ -314,6 +423,11 @@ class MusaidSuggestion {
 
   final MusaidStepAction primaryStep;
   final List<MusaidStepAction> alternativeSteps;
+
+  /// Optional 3-level sub-card tree (Level 2 cards, each containing Level 3 cards).
+  /// Starts empty by default so the admin enters Arabic & English copy in Dashboard.
+  final List<MusaidSubCard> subCards;
+
   final bool isActive;
   final int order;
   final int clicks;
@@ -333,6 +447,7 @@ class MusaidSuggestion {
     this.responseVariantsEn = const [],
     required this.primaryStep,
     required this.alternativeSteps,
+    this.subCards = const [],
     this.isActive = true,
     this.order = 0,
     this.clicks = 0,
@@ -342,6 +457,17 @@ class MusaidSuggestion {
 
   String title(bool isArabic) => isArabic ? titleAr : titleEn;
   String summary(bool isArabic) => isArabic ? summaryAr : summaryEn;
+
+  /// Active Level-2 sub-cards with filled titles, sorted by order.
+  List<MusaidSubCard> get activePopulatedSubCards {
+    final list = subCards.where((c) => c.isActive && c.hasTitle).toList()
+      ..sort((a, b) => a.order.compareTo(b.order));
+    return list;
+  }
+
+  /// Total Level-3 cards configured across all Level-2 branches.
+  int get totalLevel3Count =>
+      subCards.fold<int>(0, (sum, l2) => sum + l2.children.length);
 
   /// Effective rotating response pool (always contains at least the primary summary).
   List<String> effectiveVariants(bool isArabic) {
@@ -388,6 +514,7 @@ class MusaidSuggestion {
     List<String>? responseVariantsEn,
     MusaidStepAction? primaryStep,
     List<MusaidStepAction>? alternativeSteps,
+    List<MusaidSubCard>? subCards,
     bool? isActive,
     int? order,
     int? clicks,
@@ -407,6 +534,7 @@ class MusaidSuggestion {
       responseVariantsEn: responseVariantsEn ?? this.responseVariantsEn,
       primaryStep: primaryStep ?? this.primaryStep,
       alternativeSteps: alternativeSteps ?? this.alternativeSteps,
+      subCards: subCards ?? this.subCards,
       isActive: isActive ?? this.isActive,
       order: order ?? this.order,
       clicks: clicks ?? this.clicks,
@@ -428,6 +556,7 @@ class MusaidSuggestion {
     'response_variants_en': responseVariantsEn,
     'primary_step': primaryStep.toMap(),
     'alternative_steps': alternativeSteps.map((s) => s.toMap()).toList(),
+    'sub_cards': subCards.map((c) => c.toMap()).toList(),
     'is_active': isActive,
     'order': order,
     'clicks': clicks,
@@ -437,6 +566,7 @@ class MusaidSuggestion {
 
   factory MusaidSuggestion.fromMap(Map<String, dynamic> map) {
     final altsRaw = map['alternative_steps'] as List<dynamic>? ?? const [];
+    final subCardsRaw = map['sub_cards'] as List<dynamic>? ?? const [];
     return MusaidSuggestion(
       id: (map['id'] as String?) ?? '',
       titleAr: (map['title_ar'] as String?) ?? '',
@@ -460,6 +590,10 @@ class MusaidSuggestion {
       alternativeSteps: altsRaw
           .whereType<Map<String, dynamic>>()
           .map(MusaidStepAction.fromMap)
+          .toList(),
+      subCards: subCardsRaw
+          .whereType<Map<String, dynamic>>()
+          .map(MusaidSubCard.fromMap)
           .toList(),
       isActive: (map['is_active'] as bool?) ?? true,
       order: (map['order'] as num?)?.toInt() ?? 0,
@@ -517,8 +651,8 @@ class MusaidConfig {
     ],
     this.freeDailyAiLimit = 1,
     this.premiumDailyAiLimit = 5,
-    this.freeDailyChatLimit = 5,
-    this.premiumDailyChatLimit = 20,
+    this.freeDailyChatLimit = 7,
+    this.premiumDailyChatLimit = 15,
     this.monthlyCostCapUsd = 50.0,
     this.classifierModel = 'gemini-4-hydrogen',
     this.enabled = true,
@@ -742,9 +876,9 @@ class MusaidConfig {
       premiumDailyAiLimit:
           (map['premium_daily_ai_limit'] as num?)?.toInt() ?? 5,
       freeDailyChatLimit:
-          (map['free_daily_chat_limit'] as num?)?.toInt() ?? 5,
+          (map['free_daily_chat_limit'] as num?)?.toInt() ?? 7,
       premiumDailyChatLimit:
-          (map['premium_daily_chat_limit'] as num?)?.toInt() ?? 20,
+          (map['premium_daily_chat_limit'] as num?)?.toInt() ?? 15,
       monthlyCostCapUsd:
           (map['monthly_cost_cap_usd'] as num?)?.toDouble() ?? 50.0,
       classifierModel:

@@ -9,12 +9,13 @@ import '../../../routes/app_routes.dart';
 import '../../musaid_sanad/models/musaid_models.dart';
 import '../../musaid_sanad/providers/musaid_provider.dart';
 import 'musaid_card_editor_screen.dart';
+import 'musaid_subcards_editor_screen.dart';
 
 /// Admin Dashboard Console for «مساعد سند» (Spec 013).
 /// Matches 04-admin-dashboard-main.png:
 /// - 4 KPI cards (Today's uses, AI calls, Monthly USD cost vs cap, Conversions)
-/// - Suggestions management table + Add/Edit/Delete/Toggle
-/// - Quotas & Monthly Cost Cap controls (Free=1/day, Premium=5/day, Cap=$50)
+/// - Suggestions management table + 3-level sub-card tree CMS + Add/Edit/Delete/Toggle
+/// - Quotas & Monthly Cost Cap controls (Free=7/day, Premium=15/day, Cap=$50)
 /// - Live-preview Card Editor button
 /// - Privacy-safe Risk Alerts log (client name + timestamp + status ONLY)
 class MusaidSanadAdminScreen extends ConsumerStatefulWidget {
@@ -32,7 +33,7 @@ class _MusaidSanadAdminScreenState
   final TextEditingController _freeChatLimitCtrl = TextEditingController();
   final TextEditingController _premiumChatLimitCtrl = TextEditingController();
   final TextEditingController _monthlyCapCtrl = TextEditingController();
-  bool _quotasSynced = false;
+  bool _quotasSyncedFromServer = false;
   bool _savingQuotas = false;
 
   @override
@@ -45,39 +46,66 @@ class _MusaidSanadAdminScreenState
     super.dispose();
   }
 
-  void _syncQuotaFields(MusaidConfig config) {
-    if (_quotasSynced) return;
-    _freeLimitCtrl.text = config.freeDailyAiLimit.toString();
-    _premiumLimitCtrl.text = config.premiumDailyAiLimit.toString();
-    _freeChatLimitCtrl.text = config.freeDailyChatLimit.toString();
-    _premiumChatLimitCtrl.text = config.premiumDailyChatLimit.toString();
-    _monthlyCapCtrl.text = config.monthlyCostCapUsd.toStringAsFixed(0);
-    _quotasSynced = true;
+  /// Syncs quota TextFields ONLY once real Firestore config data has arrived
+  /// (never locking in fallback defaults during AsyncLoading).
+  void _syncQuotaFieldsFromLoadedConfig(MusaidConfig? loadedConfig) {
+    if (loadedConfig == null || _quotasSyncedFromServer) return;
+    _freeLimitCtrl.text = loadedConfig.freeDailyAiLimit.toString();
+    _premiumLimitCtrl.text = loadedConfig.premiumDailyAiLimit.toString();
+    _freeChatLimitCtrl.text = loadedConfig.freeDailyChatLimit.toString();
+    _premiumChatLimitCtrl.text = loadedConfig.premiumDailyChatLimit.toString();
+    _monthlyCapCtrl.text = loadedConfig.monthlyCostCapUsd.toStringAsFixed(0);
+    _quotasSyncedFromServer = true;
   }
 
   Future<void> _saveQuotaSettings(MusaidConfig config) async {
     setState(() => _savingQuotas = true);
     try {
-      final freeLimit = int.tryParse(_freeLimitCtrl.text.trim()) ?? 1;
-      final premiumLimit = int.tryParse(_premiumLimitCtrl.text.trim()) ?? 5;
-      final freeChatLimit = int.tryParse(_freeChatLimitCtrl.text.trim()) ?? 5;
+      final freeLimit =
+          (int.tryParse(_freeLimitCtrl.text.trim()) ?? config.freeDailyAiLimit)
+              .clamp(0, 50);
+      final premiumLimit =
+          (int.tryParse(_premiumLimitCtrl.text.trim()) ??
+                  config.premiumDailyAiLimit)
+              .clamp(1, 200);
+      final freeChatLimit =
+          (int.tryParse(_freeChatLimitCtrl.text.trim()) ?? 7).clamp(0, 100);
       final premiumChatLimit =
-          int.tryParse(_premiumChatLimitCtrl.text.trim()) ?? 20;
-      final capUsd = double.tryParse(_monthlyCapCtrl.text.trim()) ?? 50.0;
+          (int.tryParse(_premiumChatLimitCtrl.text.trim()) ?? 15)
+              .clamp(1, 500);
+      final capUsd =
+          (double.tryParse(_monthlyCapCtrl.text.trim()) ?? 50.0)
+              .clamp(5.0, 5000.0);
+
       await ref.read(musaidServiceProvider).saveConfig(
         config.copyWith(
-          freeDailyAiLimit: freeLimit.clamp(0, 50),
-          premiumDailyAiLimit: premiumLimit.clamp(1, 200),
-          freeDailyChatLimit: freeChatLimit.clamp(0, 100),
-          premiumDailyChatLimit: premiumChatLimit.clamp(1, 500),
-          monthlyCostCapUsd: capUsd.clamp(5.0, 5000.0),
+          freeDailyAiLimit: freeLimit,
+          premiumDailyAiLimit: premiumLimit,
+          freeDailyChatLimit: freeChatLimit,
+          premiumDailyChatLimit: premiumChatLimit,
+          monthlyCostCapUsd: capUsd,
         ),
       );
+      _freeLimitCtrl.text = freeLimit.toString();
+      _premiumLimitCtrl.text = premiumLimit.toString();
+      _freeChatLimitCtrl.text = freeChatLimit.toString();
+      _premiumChatLimitCtrl.text = premiumChatLimit.toString();
+      _monthlyCapCtrl.text = capUsd.toStringAsFixed(0);
+      _quotasSyncedFromServer = true;
+
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('تم تحديث إعدادات الحصص والتكلفة بنجاح'),
           backgroundColor: AppColors.statusSuccess,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تعذر حفظ إعدادات الحصص: $e'),
+          backgroundColor: AppColors.statusDanger,
         ),
       );
     } finally {
@@ -546,8 +574,9 @@ class _MusaidSanadAdminScreenState
         const <String, MusaidSuggestionStat>{};
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final config = configAsync.valueOrNull ?? MusaidConfig.defaults();
-    _syncQuotaFields(config);
+    final loadedConfig = configAsync.valueOrNull;
+    final config = loadedConfig ?? MusaidConfig.defaults();
+    _syncQuotaFieldsFromLoadedConfig(loadedConfig);
     final stats = statsAsync.valueOrNull ?? const MusaidDashboardStats();
 
     return SingleChildScrollView(
@@ -611,15 +640,11 @@ class _MusaidSanadAdminScreenState
                   ref.watch(systemSettingsProvider).valueOrNull ??
                   const SystemSettings();
               final isVisible = sysSettings.showMusaidHomeCard && config.enabled;
-              return Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF1E293B) : Colors.white,
+              return Material(
+                color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
+                  side: BorderSide(
                     color: isVisible
                         ? const Color(0xFF0EA5A4).withValues(alpha: 0.45)
                         : (isDark
@@ -627,38 +652,45 @@ class _MusaidSanadAdminScreenState
                               : const Color(0xFFE2E8F0)),
                   ),
                 ),
-                child: SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  secondary: Icon(
-                    isVisible
-                        ? Icons.visibility_rounded
-                        : Icons.visibility_off_rounded,
-                    color: isVisible ? const Color(0xFF0EA5A4) : Colors.grey,
+                clipBehavior: Clip.antiAlias,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
                   ),
-                  title: const Text(
-                    'إظهار بطاقة مساعد سند في الصفحة الرئيسية',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                  ),
-                  subtitle: Text(
-                    isVisible
-                        ? 'ظاهرة الآن — مفتاح تشغيل/إيقاف فوري الأثر دون حذف الاقتراحات'
-                        : 'مخفية حالياً من الرئيسية — يمكنك إظهارها فوراً في أي وقت',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    secondary: Icon(
+                      isVisible
+                          ? Icons.visibility_rounded
+                          : Icons.visibility_off_rounded,
+                      color: isVisible ? const Color(0xFF0EA5A4) : Colors.grey,
                     ),
+                    title: const Text(
+                      'إظهار بطاقة مساعد سند في الصفحة الرئيسية',
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                    ),
+                    subtitle: Text(
+                      isVisible
+                          ? 'ظاهرة الآن — مفتاح تشغيل/إيقاف فوري الأثر دون حذف الاقتراحات'
+                          : 'مخفية حالياً من الرئيسية — يمكنك إظهارها فوراً في أي وقت',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                      ),
+                    ),
+                    value: isVisible,
+                    onChanged: (v) async {
+                      await Future.wait([
+                        ref
+                            .read(systemSettingsProvider.notifier)
+                            .updateSetting('show_musaid_home_card', v),
+                        ref
+                            .read(musaidServiceProvider)
+                            .saveConfig(config.copyWith(enabled: v)),
+                      ]);
+                    },
                   ),
-                  value: isVisible,
-                  onChanged: (v) async {
-                    await Future.wait([
-                      ref
-                          .read(systemSettingsProvider.notifier)
-                          .updateSetting('show_musaid_home_card', v),
-                      ref
-                          .read(musaidServiceProvider)
-                          .saveConfig(config.copyWith(enabled: v)),
-                    ]);
-                  },
                 ),
               );
             },
@@ -789,6 +821,7 @@ class _MusaidSanadAdminScreenState
                 columns: const [
                   DataColumn(label: Text('الترتيب')),
                   DataColumn(label: Text('الاقتراح')),
+                  DataColumn(label: Text('البطاقات الفرعية (3 مستويات)')),
                   DataColumn(label: Text('صيغ الرد')),
                   DataColumn(label: Text('الخطوة المباشرة')),
                   DataColumn(label: Text('النقرات')),
@@ -808,6 +841,8 @@ class _MusaidSanadAdminScreenState
                         ? '${rate.round()}% (${stat!.helpfulYes}/${stat.totalFeedback})'
                         : '${s.helpfulPercent}%';
                     final variantsCount = s.effectiveVariants(true).length;
+                    final l2Count = s.subCards.length;
+                    final l3Count = s.totalLevel3Count;
                     return DataRow(
                       cells: [
                         DataCell(
@@ -838,6 +873,30 @@ class _MusaidSanadAdminScreenState
                           ),
                         ),
                         DataCell(Text('${s.titleAr}\n${s.titleEn}')),
+                        DataCell(
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => MusaidSubCardsEditorScreen(
+                                    initialConfig: config,
+                                    suggestionId: s.id,
+                                  ),
+                                ),
+                              );
+                            },
+                            icon: const Icon(
+                              Icons.account_tree_rounded,
+                              size: 16,
+                            ),
+                            label: Text(
+                              l2Count == 0
+                                  ? 'إضافة (فارغة)'
+                                  : 'م2: $l2Count · م3: $l3Count',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ),
                         DataCell(Text('$variantsCount صيغ')),
                         DataCell(
                           ConstrainedBox(
@@ -875,6 +934,25 @@ class _MusaidSanadAdminScreenState
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
+                              IconButton(
+                                tooltip: 'إدارة البطاقات الفرعية (3 مستويات)',
+                                icon: const Icon(
+                                  Icons.account_tree_outlined,
+                                  size: 19,
+                                  color: Color(0xFF0EA5A4),
+                                ),
+                                onPressed: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          MusaidSubCardsEditorScreen(
+                                            initialConfig: config,
+                                            suggestionId: s.id,
+                                          ),
+                                    ),
+                                  );
+                                },
+                              ),
                               IconButton(
                                 tooltip: 'تعديل الاقتراح والصيغ',
                                 icon: const Icon(Icons.edit_outlined, size: 19),
@@ -917,8 +995,16 @@ class _MusaidSanadAdminScreenState
             isDark: isDark,
             title: 'إعدادات الحصص وسقف التكلفة · Quotas & Cost Cap',
             trailing: ElevatedButton(
-              onPressed: _savingQuotas ? null : () => _saveQuotaSettings(config),
-              child: Text(_savingQuotas ? 'جاري الحفظ...' : 'حفظ الإعدادات'),
+              onPressed: (_savingQuotas || loadedConfig == null)
+                  ? null
+                  : () => _saveQuotaSettings(loadedConfig),
+              child: Text(
+                _savingQuotas
+                    ? 'جاري الحفظ...'
+                    : (loadedConfig == null
+                          ? 'جاري التحميل...'
+                          : 'حفظ الإعدادات'),
+              ),
             ),
             child: Wrap(
               spacing: 16,
@@ -927,10 +1013,12 @@ class _MusaidSanadAdminScreenState
                 SizedBox(
                   width: 245,
                   child: TextField(
+                    key: const ValueKey('admin_free_chat_limit_field'),
                     controller: _freeChatLimitCtrl,
+                    enabled: loadedConfig != null,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
-                      labelText: 'حد رسائل AI اليومي للمجاني (افتراضي 5)',
+                      labelText: 'حد رسائل AI اليومي للمجاني (افتراضي 7)',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -938,10 +1026,12 @@ class _MusaidSanadAdminScreenState
                 SizedBox(
                   width: 245,
                   child: TextField(
+                    key: const ValueKey('admin_premium_chat_limit_field'),
                     controller: _premiumChatLimitCtrl,
+                    enabled: loadedConfig != null,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
-                      labelText: 'حد رسائل AI اليومي لبريميوم (افتراضي 20)',
+                      labelText: 'حد رسائل AI اليومي لبريميوم (افتراضي 15)',
                       border: OutlineInputBorder(),
                     ),
                   ),

@@ -90,6 +90,63 @@ class MusaidService {
     );
   }
 
+  /// Resolve a leaf sub-card (Level 3 — or Level 2 with no Level 3 children)
+  /// into the final explanation card + appropriate next step (0 AI tokens, unlimited).
+  Future<MusaidGuidanceResult> resolveSubCardLeaf({
+    required MusaidSuggestion parentSuggestion,
+    required MusaidSubCard leafCard,
+    required MusaidConfig config,
+    required String? userId,
+  }) async {
+    final basePrimary = leafCard.nextStep ?? parentSuggestion.primaryStep;
+    final lastExerciseId = await _getLastExerciseId(userId);
+    final adjusted = MusaidLocalMatcher.applyAntiRepeat(
+      primary: basePrimary,
+      alternatives: parentSuggestion.alternativeSteps,
+      lastSuggestedExerciseId: lastExerciseId,
+    );
+
+    if (adjusted.primary.isExercise) {
+      await _recordLastExerciseId(userId, adjusted.primary.id);
+    }
+
+    final awardedCoin = await _maybeAwardFirstUseCoin(userId, config);
+    final repeatSpecialist = await _recordCategoryAndCheckWeeklyRepeat(
+      userId,
+      parentSuggestion.category,
+    );
+
+    await _logAnonymousEvent(
+      type: 'suggestion_tap',
+      category: parentSuggestion.category,
+      suggestionId: '${parentSuggestion.id}:${leafCard.id}',
+    );
+    await _incrementSuggestionClick(parentSuggestion.id);
+    if (config.nextDayFollowUpEnabled && userId != null && userId.isNotEmpty) {
+      await _queueNextDayFollowUp(userId, parentSuggestion.category);
+    }
+
+    final variantIdx = await _nextVariantIndex(userId, parentSuggestion.id);
+    final explAr = leafCard.explanation(true);
+    final explEn = leafCard.explanation(false);
+
+    return MusaidGuidanceResult(
+      category: parentSuggestion.category,
+      source: MusaidResolutionSource.suggestion,
+      suggestionId: parentSuggestion.id,
+      summaryAr: explAr.isNotEmpty
+          ? explAr
+          : parentSuggestion.summaryAtIndex(variantIdx, isArabic: true),
+      summaryEn: explEn.isNotEmpty
+          ? explEn
+          : parentSuggestion.summaryAtIndex(variantIdx, isArabic: false),
+      primaryStep: adjusted.primary,
+      alternatives: adjusted.alternatives,
+      suggestSpecialistForRepeat: repeatSpecialist,
+      awardedFirstUseCoin: awardedCoin,
+    );
+  }
+
   /// Advances and returns a per-user, per-suggestion rotation index so repeat
   /// taps automatically cycle through response variants without feeling robotic.
   Future<int> _nextVariantIndex(String? userId, String suggestionId) async {

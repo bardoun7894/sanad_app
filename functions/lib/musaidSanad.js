@@ -208,8 +208,8 @@ function getDateKeys(now = new Date()) {
 
 const MAX_CHAT_MESSAGE_CHARS = 600;
 const MAX_CHAT_HISTORY_TURNS = 16;
-const DEFAULT_FREE_DAILY_CHAT_LIMIT = 5;
-const DEFAULT_PREMIUM_DAILY_CHAT_LIMIT = 20;
+const DEFAULT_FREE_DAILY_CHAT_LIMIT = 7;
+const DEFAULT_PREMIUM_DAILY_CHAT_LIMIT = 15;
 const ESTIMATED_COST_PER_CHAT_USD = 0.0005;
 const MUSAID_CHAT_MODELS = Object.freeze([
   'gemini-4-hydrogen',
