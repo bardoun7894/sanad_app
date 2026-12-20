@@ -26,6 +26,8 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>GIDClientID</key>
 	<string>152690535180-cnolnbop192h7kju01qqsrh0m0c62d0r.apps.googleusercontent.com</string>
 	<key>CFBundleURLTypes</key>
