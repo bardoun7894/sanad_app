@@ -15,6 +15,10 @@ const {
   recordCampaignDeliveryMetric,
   recordCampaignOpenMetric,
 } = require('./lib/campaignTelemetry');
+const {
+  resolveUserLocale,
+  selectLocalizedNotification,
+} = require('./lib/notificationLocale');
 
 // Initialize Admin SDK once
 admin.initializeApp();
@@ -82,14 +86,20 @@ async function sendNotificationToUser(userId, message) {
     }
 
     // Build data payload with all provided fields
+    const userLocale = resolveUserLocale(userDoc.data(), message && message.locale);
+    const localized = selectLocalizedNotification(message, userLocale);
+
     const dataPayload = {
       titleAr: message.title || '',
       bodyAr: message.body || '',
+      locale: userLocale,
       type: message.type || 'general',
       click_action: 'FLUTTER_NOTIFICATION_CLICK',
     };
 
     // Add optional fields if provided
+    if (message.titleEn) dataPayload.titleEn = String(message.titleEn);
+    if (message.bodyEn) dataPayload.bodyEn = String(message.bodyEn);
     if (message.bookingId) dataPayload.bookingId = message.bookingId;
     if (message.chatId) dataPayload.chatId = message.chatId;
     if (message.actionRoute) dataPayload.action_route = String(message.actionRoute);
@@ -105,8 +115,8 @@ async function sendNotificationToUser(userId, message) {
 
     const payload = {
       notification: {
-        title: message.titleEn || message.title,
-        body: message.bodyEn || message.body,
+        title: localized.title,
+        body: localized.body,
       },
       data: dataPayload,
       tokens: registrationTokens,
@@ -1362,7 +1372,11 @@ const { getCachedPatterns } = require('./lib/patternAnalyzer');
 const { matchContent } = require('./lib/contentMatcher');
 const { buildSystemPrompt, PERSONAS } = require('./lib/promptTemplates');
 
-const CHAT_MODEL = 'gemini-4-hydrogen';
+const {
+  resolveAiConfig,
+  classifyAiError,
+  createTestAiConnectionHandler,
+} = require('./lib/aiConfig');
 const DAILY_TOKEN_CAP = 100_000;
 const { detectCrisis, isDuplicateAlert, contactOf, buildCrisisAdminMessage } = require('./lib/crisisDetect');
 
@@ -1481,9 +1495,9 @@ exports.onRiskAlertCreated = functions.firestore
  * Cached in-memory for 5 min to avoid hitting Firestore on every call.
  */
 let _geminiKeyCache = { value: null, fetchedAt: 0 };
-async function resolveGeminiKey() {
+async function resolveGeminiKey({ bypassCache = false } = {}) {
   const now = Date.now();
-  if (_geminiKeyCache.value && (now - _geminiKeyCache.fetchedAt) < 5 * 60_000) {
+  if (!bypassCache && _geminiKeyCache.value && (now - _geminiKeyCache.fetchedAt) < 5 * 60_000) {
     return _geminiKeyCache.value;
   }
   let key = null;
@@ -1545,7 +1559,11 @@ exports.chatWithGemini = functions.https.onCall(async (data, context) => {
   const apiKey = await resolveGeminiKey();
   if (!apiKey) {
     console.error('Gemini API key not configured in functions config');
-    throw new functions.https.HttpsError('failed-precondition', 'AI Service temporarily unavailable');
+    throw new functions.https.HttpsError(
+      'failed-precondition',
+      'AI Service temporarily unavailable',
+      { errorCode: 'missing_api_key' }
+    );
   }
 
   // 4. Daily token cap — read + reset-if-stale
@@ -1598,12 +1616,10 @@ exports.chatWithGemini = functions.https.onCall(async (data, context) => {
       persona,
     });
 
-    // 7. Call Gemini 2.5 Flash with system prompt + last 20 messages
+    // 7. Call Gemini using centralized system_settings/ai_config cascade
+    const aiConfig = await resolveAiConfig(db);
+    const modelsToTry = aiConfig.chatModels;
     const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({
-      model: CHAT_MODEL,
-      systemInstruction: systemPrompt,
-    });
 
     // Client sends `{ role, content }` (string). Gemini SDK expects
     // `{ role, parts: [{ text }] }` and uses 'user' | 'model' for roles.
@@ -1623,30 +1639,53 @@ exports.chatWithGemini = functions.https.onCall(async (data, context) => {
     while (history.length && history[0].role !== 'user') history.shift();
     const lastMessage = recentMessages[recentMessages.length - 1].parts[0].text;
 
-    const chat = model.startChat({
-      history,
-      generationConfig: {
-        maxOutputTokens: 2048,
-        temperature: 0.7,
-      },
-    });
-
     await assertAiPrivacyConsent(db, effectiveUserId, functions.https.HttpsError);
-    let result;
-    try {
-      result = await chat.sendMessage(lastMessage);
-    } catch (err) {
-      console.warn(`[chatWithGemini] ${CHAT_MODEL} failed (${err.status || err.message}); falling back to gemini-3.8-flash`);
-      const fallbackModel = genAI.getGenerativeModel({
-        model: 'gemini-3.8-flash',
-        systemInstruction: systemPrompt,
-      });
-      const fallbackChat = fallbackModel.startChat({
-        history,
-        generationConfig: { maxOutputTokens: 1200, temperature: 0.7 },
-      });
-      result = await fallbackChat.sendMessage(lastMessage);
+    let result = null;
+    let usedModel = modelsToTry[0];
+    let fallbackUsed = false;
+    let lastError = null;
+
+    for (let idx = 0; idx < modelsToTry.length; idx++) {
+      const modelName = modelsToTry[idx];
+      try {
+        const model = genAI.getGenerativeModel({
+          model: modelName,
+          systemInstruction: systemPrompt,
+        });
+        const chat = model.startChat({
+          history,
+          generationConfig: {
+            maxOutputTokens: idx === 0 ? 2048 : 1200,
+            temperature: 0.7,
+          },
+        });
+        result = await chat.sendMessage(lastMessage);
+        usedModel = modelName;
+        fallbackUsed = idx > 0;
+        break;
+      } catch (err) {
+        lastError = err;
+        console.warn(`[chatWithGemini] ${modelName} failed (${err && (err.status || err.message)})`);
+      }
     }
+
+    if (!result) {
+      const classified = classifyAiError(lastError);
+      const grpcCode =
+        classified.errorCode === 'quota_exceeded'
+          ? 'resource-exhausted'
+          : classified.errorCode === 'timeout'
+            ? 'deadline-exceeded'
+            : classified.errorCode === 'invalid_key'
+              ? 'failed-precondition'
+              : 'internal';
+      throw new functions.https.HttpsError(
+        grpcCode,
+        classified.arabicMessage,
+        { errorCode: classified.errorCode }
+      );
+    }
+
     const response = await result.response;
     const text = response.text();
     const tokensUsed = response.usageMetadata?.totalTokenCount || 0;
@@ -1661,7 +1700,8 @@ exports.chatWithGemini = functions.https.onCall(async (data, context) => {
 
     return {
       content: text,
-      model: CHAT_MODEL,
+      model: usedModel,
+      fallbackUsed,
       tokensUsed,
       sources: matchedContent.map(c => c.id),
       persona,
@@ -1951,45 +1991,66 @@ Section 5 must state the engagement percentage and whether use was daily or occa
 Use only "## " and "### " headings, "- " bullets, plain paragraphs and **bold**. No tables, no code blocks, no emojis.
 Do not include the client's name. If a section has no data, say so in one sentence.`;
 
+    const aiConfig = await resolveAiConfig(db);
+    const modelsToTry = aiConfig.reportModels;
     const genAI = new GoogleGenerativeAI(apiKey);
-    let usedModel = 'gemini-4-hydrogen';
-    await assertAiPrivacyConsent(db, userId, functions.https.HttpsError);
-    let result;
-    try {
-      const flashModel = genAI.getGenerativeModel({
-        model: 'gemini-4-hydrogen',
-        generationConfig: { maxOutputTokens: 4000, temperature: 0.3 },
-      });
-      result = await flashModel.generateContent(reportPrompt);
-    } catch (err) {
-      console.warn(`[generateUserReport] gemini-4-hydrogen failed (${err.status || err.message}); falling back to gemini-3.8-flash`);
-      usedModel = 'gemini-3.8-flash';
-      const fallback = genAI.getGenerativeModel({
-        model: 'gemini-3.8-flash',
-        generationConfig: { maxOutputTokens: 4000, temperature: 0.3 },
-      });
+    let usedModel = modelsToTry[0];
+    let fallbackUsed = false;
+    let result = null;
+    let lastError = null;
+
+    for (let idx = 0; idx < modelsToTry.length; idx++) {
+      const modelName = modelsToTry[idx];
       await assertAiPrivacyConsent(db, userId, functions.https.HttpsError);
       try {
-        result = await fallback.generateContent(reportPrompt);
-      } catch (err2) {
-        // Gemini down or out of credits: still deliver the six-section report.
-        console.error(`[generateUserReport] gemini unavailable (${err2.status || err2.message}); using basic report`);
-        const markdown = buildBasicUserReport({ locale, range, metrics, generatedIso, consentMissing: false });
-        const reportId = await saveReport(userId, callerUid, {
-          ...baseFields, markdown, model: 'none', tokensUsed: 0, ai_used: false, ai_unavailable: true,
+        const reportModel = genAI.getGenerativeModel({
+          model: modelName,
+          generationConfig: { maxOutputTokens: 4000, temperature: 0.3 },
         });
-        return { reportId, markdown, ai_used: false, ai_unavailable: true };
+        result = await reportModel.generateContent(reportPrompt);
+        usedModel = modelName;
+        fallbackUsed = idx > 0;
+        break;
+      } catch (err) {
+        lastError = err;
+        console.warn(`[generateUserReport] ${modelName} failed (${err && (err.status || err.message)})`);
       }
     }
+
+    if (!result) {
+      // Gemini down or out of credits: still deliver the six-section report.
+      const classified = classifyAiError(lastError);
+      console.error(`[generateUserReport] gemini unavailable (${classified.errorCode}); using basic report`);
+      const markdown = buildBasicUserReport({ locale, range, metrics, generatedIso, consentMissing: false });
+      const reportId = await saveReport(userId, callerUid, {
+        ...baseFields,
+        markdown,
+        model: 'none',
+        tokensUsed: 0,
+        ai_used: false,
+        ai_unavailable: true,
+        error_code: classified.errorCode,
+      });
+      return {
+        reportId,
+        markdown,
+        model: 'none',
+        fallbackUsed: false,
+        ai_used: false,
+        ai_unavailable: true,
+        errorCode: classified.errorCode,
+      };
+    }
+
     const response = await result.response;
     const body = response.text().replace(/^```(?:markdown)?\s*/i, '').replace(/```\s*$/, '').trim();
     const markdown = `${buildReportHeader({ locale, range, generatedIso })}\n${body}\n`;
     const tokensUsed = response.usageMetadata?.totalTokenCount || 0;
 
     const reportId = await saveReport(userId, callerUid, {
-      ...baseFields, markdown, model: usedModel, tokensUsed, ai_used: true,
+      ...baseFields, markdown, model: usedModel, fallback_used: fallbackUsed, tokensUsed, ai_used: true,
     });
-    return { reportId, markdown, ai_used: true };
+    return { reportId, markdown, model: usedModel, fallbackUsed, ai_used: true };
   } catch (error) {
     if (error.code) throw error;
     console.error('generateUserReport error:', error);
@@ -3871,6 +3932,17 @@ exports.sendMusaidNextDayFollowUps =
 // ============================================================================
 const { createAdminAiChatHandler } = require('./lib/adminAiChat');
 exports.adminAiChat = createAdminAiChatHandler({
+  db,
+  functions,
+  GoogleGenerativeAI,
+  resolveGeminiKey,
+  isAdminCaller,
+});
+
+// ============================================================================
+// Spec 022 — Live Admin Gemini Connection Diagnostics (`testAiConnection`)
+// ============================================================================
+exports.testAiConnection = createTestAiConnectionHandler({
   db,
   functions,
   GoogleGenerativeAI,

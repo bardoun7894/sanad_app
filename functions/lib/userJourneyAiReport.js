@@ -13,6 +13,7 @@
  */
 
 const { loadUsageInsights } = require('./usageInsights');
+const { resolveAiConfig, classifyAiError } = require('./aiConfig');
 
 function formatDurationHuman(seconds, isAr) {
   const s = Math.max(0, Math.round(Number(seconds) || 0));
@@ -320,16 +321,22 @@ function createUserJourneyAiHandler({ db, GoogleGenerativeAI, functions }) {
         return {
           markdown: buildFallbackUserJourneyReport(insights, locale),
           model: 'fallback',
+          fallbackUsed: false,
           aiUsed: false,
+          errorCode: 'missing_api_key',
           generatedAt: new Date().toISOString(),
           windowDays,
           locale,
         };
       }
 
+      const aiConfig = await resolveAiConfig(db);
+      const modelsToTry = aiConfig.reportModels;
       const genAI = new GoogleGenerativeAI(apiKey);
-      const modelsToTry = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-2.5-flash'];
-      for (const modelName of modelsToTry) {
+      let lastError = null;
+
+      for (let idx = 0; idx < modelsToTry.length; idx++) {
+        const modelName = modelsToTry[idx];
         try {
           const model = genAI.getGenerativeModel({
             model: modelName,
@@ -346,23 +353,29 @@ function createUserJourneyAiHandler({ db, GoogleGenerativeAI, functions }) {
             return {
               markdown,
               model: modelName,
+              fallbackUsed: idx > 0,
               aiUsed: true,
               generatedAt: new Date().toISOString(),
               windowDays,
               locale,
             };
           }
+          lastError = new Error(`${modelName} returned empty text`);
         } catch (err) {
+          lastError = err;
           console.warn(
             `[analyzeUserJourneyWithAi] ${modelName} failed (${err.status || err.message})`
           );
         }
       }
 
+      const classified = classifyAiError(lastError);
       return {
         markdown: buildFallbackUserJourneyReport(insights, locale),
         model: 'fallback',
+        fallbackUsed: false,
         aiUsed: false,
+        errorCode: classified.errorCode,
         generatedAt: new Date().toISOString(),
         windowDays,
         locale,

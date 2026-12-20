@@ -47,6 +47,7 @@ class MusaidService {
     required MusaidSuggestion suggestion,
     required MusaidConfig config,
     required String? userId,
+    String? locale,
   }) async {
     final lastExerciseId = await _getLastExerciseId(userId);
     final adjusted = MusaidLocalMatcher.applyAntiRepeat(
@@ -72,7 +73,7 @@ class MusaidService {
     );
     await _incrementSuggestionClick(suggestion.id);
     if (config.nextDayFollowUpEnabled && userId != null && userId.isNotEmpty) {
-      await _queueNextDayFollowUp(userId, suggestion.category);
+      await _queueNextDayFollowUp(userId, suggestion.category, locale: locale);
     }
 
     final variantIdx = await _nextVariantIndex(userId, suggestion.id);
@@ -97,6 +98,7 @@ class MusaidService {
     required MusaidSubCard leafCard,
     required MusaidConfig config,
     required String? userId,
+    String? locale,
   }) async {
     final basePrimary = leafCard.nextStep ?? parentSuggestion.primaryStep;
     final lastExerciseId = await _getLastExerciseId(userId);
@@ -123,7 +125,11 @@ class MusaidService {
     );
     await _incrementSuggestionClick(parentSuggestion.id);
     if (config.nextDayFollowUpEnabled && userId != null && userId.isNotEmpty) {
-      await _queueNextDayFollowUp(userId, parentSuggestion.category);
+      await _queueNextDayFollowUp(
+        userId,
+        parentSuggestion.category,
+        locale: locale,
+      );
     }
 
     final variantIdx = await _nextVariantIndex(userId, parentSuggestion.id);
@@ -173,6 +179,7 @@ class MusaidService {
     required String? userId,
     required String userName,
     required bool isPremium,
+    String? locale,
   }) async {
     final trimmed = MusaidLocalMatcher.sanitizeForClassifier(rawInput);
 
@@ -215,6 +222,7 @@ class MusaidService {
         source: MusaidResolutionSource.localJson,
         config: config,
         userId: userId,
+        locale: locale,
       );
     }
 
@@ -226,6 +234,7 @@ class MusaidService {
         source: MusaidResolutionSource.cache,
         config: config,
         userId: userId,
+        locale: locale,
       );
     }
 
@@ -289,6 +298,7 @@ class MusaidService {
         source: MusaidResolutionSource.aiClassifier,
         config: config,
         userId: userId,
+        locale: locale,
       );
     } catch (e) {
       debugPrint('MusaidService AI classifier fallback error: $e');
@@ -298,6 +308,7 @@ class MusaidService {
         source: MusaidResolutionSource.localJson,
         config: config,
         userId: userId,
+        locale: locale,
       );
     }
   }
@@ -307,6 +318,7 @@ class MusaidService {
     required MusaidResolutionSource source,
     required MusaidConfig config,
     required String? userId,
+    String? locale,
   }) async {
     final template = config.suggestions
             .where((s) => s.category == category && s.isActive)
@@ -341,7 +353,7 @@ class MusaidService {
       suggestionId: template.id,
     );
     if (config.nextDayFollowUpEnabled && userId != null && userId.isNotEmpty) {
-      await _queueNextDayFollowUp(userId, category);
+      await _queueNextDayFollowUp(userId, category, locale: locale);
     }
 
     final variantIdx = await _nextVariantIndex(userId, template.id);
@@ -666,14 +678,16 @@ class MusaidService {
 
   Future<void> _queueNextDayFollowUp(
     String userId,
-    MusaidCategory category,
-  ) async {
+    MusaidCategory category, {
+    String? locale,
+  }) async {
     try {
       final tomorrow = DateTime.now().add(const Duration(hours: 20));
       final docId = '${userId}_${_todayKey()}';
       await _firestore.collection('musaid_followup_queue').doc(docId).set({
         'user_id': userId,
         'category': category.key,
+        if (locale != null && locale.trim().isNotEmpty) 'locale': locale.trim(),
         'send_after': Timestamp.fromDate(tomorrow),
         'sent': false,
         'created_at': FieldValue.serverTimestamp(),

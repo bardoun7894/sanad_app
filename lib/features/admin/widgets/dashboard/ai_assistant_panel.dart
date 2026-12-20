@@ -14,6 +14,7 @@ import '../../providers/admin_provider.dart';
 import '../../providers/risk_alerts_provider.dart';
 import '../../providers/usage_insights_provider.dart';
 import '../admin_bento_ui.dart';
+import '../settings/admin_ai_model_card.dart';
 
 // ── Data model for a single admin chat message ───────────────────────────
 
@@ -59,6 +60,47 @@ class _AdminChatMessage {
   }
 }
 
+class _AdminAiReply {
+  final String content;
+  final String? model;
+  final bool fallbackUsed;
+
+  const _AdminAiReply({
+    required this.content,
+    this.model,
+    this.fallbackUsed = false,
+  });
+}
+
+/// Maps `adminAiChat` errors (structured `errorCode` or gRPC codes) into clear,
+/// actionable Arabic guidance without raw exception dumps.
+String mapAdminAiErrorToMessage(Object error, S strings) {
+  if (isAiConsentRequiredError(error)) {
+    return strings.aiConsentRequired;
+  }
+  if (error is FirebaseFunctionsException) {
+    final details = error.details;
+    final detailCode = details is Map
+        ? (details['errorCode'] as String?)?.trim().toLowerCase()
+        : null;
+    if (detailCode != null && detailCode.isNotEmpty) {
+      return arabicMessageForAiErrorCode(detailCode);
+    }
+    switch (error.code) {
+      case 'failed-precondition':
+        return '${strings.aiNotConfigured}\n${strings.aiConfigureHint}';
+      case 'resource-exhausted':
+        return arabicMessageForAiErrorCode('quota_exceeded');
+      case 'deadline-exceeded':
+        return arabicMessageForAiErrorCode('timeout');
+    }
+  }
+  if (isAiBillingExhaustedError(error)) {
+    return strings.aiCreditDepleted;
+  }
+  return strings.error;
+}
+
 // ── Main Panel Widget ────────────────────────────────────────────────────
 
 class AiAssistantPanel extends ConsumerStatefulWidget {
@@ -86,6 +128,8 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
   bool _isTyping = false;
   bool _isLoadingHistory = true;
   bool _hasText = false;
+  String? _activeModel;
+  bool _fallbackUsed = false;
 
   /// In-memory message list (source of truth for UI).
   final List<_AdminChatMessage> _messages = [];
@@ -123,7 +167,7 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
 
   // ── Server-side Admin AI invoker (falls back to injected aiService in tests)
 
-  Future<String> _invokeAdminAi({
+  Future<_AdminAiReply> _invokeAdminAi({
     required String adminId,
     required Set<String> subjectUserIds,
     required List<GeminiChatMessage> messages,
@@ -136,7 +180,11 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
         messages: messages,
         systemPrompt: systemPrompt,
       );
-      return response.content;
+      return _AdminAiReply(
+        content: response.content,
+        model: response.model.isNotEmpty ? response.model : null,
+        fallbackUsed: false,
+      );
     }
 
     final functions =
@@ -157,7 +205,13 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
     if (reply.isEmpty) {
       throw Exception('Empty response from adminAiChat');
     }
-    return reply;
+    final model = (data['model'] as String?)?.trim();
+    final fallbackUsed = data['fallbackUsed'] == true;
+    return _AdminAiReply(
+      content: reply,
+      model: (model != null && model.isNotEmpty) ? model : null,
+      fallbackUsed: fallbackUsed,
+    );
   }
 
   // ── Firestore helpers ──────────────────────────────────────────────────
@@ -454,7 +508,7 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
 
     // 3. Call Gemini (server-side adminAiChat in production, injected aiService in tests)
     try {
-      final replyText = await _invokeAdminAi(
+      final reply = await _invokeAdminAi(
         adminId: adminId,
         subjectUserIds: subjectUserIds,
         messages: geminiHistory,
@@ -466,7 +520,7 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
       // 4. Add bot response
       final botMsg = _AdminChatMessage(
         id: (DateTime.now().millisecondsSinceEpoch + 1).toString(),
-        content: replyText,
+        content: reply.content,
         subjectUserIds: subjectUserIds,
         role: 'model',
         timestamp: DateTime.now(),
@@ -475,6 +529,10 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
       setState(() {
         _messages.add(botMsg);
         _isTyping = false;
+        if (reply.model != null && reply.model!.isNotEmpty) {
+          _activeModel = reply.model;
+          _fallbackUsed = reply.fallbackUsed;
+        }
       });
       _scrollToBottom();
       _saveMessage(botMsg);
@@ -483,17 +541,7 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
       if (!mounted || _adminId != adminId) return;
       setState(() => _isTyping = false);
       final strings = S(ref.read(languageProvider).language);
-      final isPrecondition =
-          e is FirebaseFunctionsException && e.code == 'failed-precondition';
-      _addBotMessage(
-        isAiConsentRequiredError(e)
-            ? strings.aiConsentRequired
-            : isPrecondition
-                ? '${strings.aiNotConfigured}\n${strings.aiConfigureHint}'
-                : isAiBillingExhaustedError(e)
-                    ? strings.aiCreditDepleted
-                    : strings.error,
-      );
+      _addBotMessage(mapAdminAiErrorToMessage(e, strings));
     }
   }
 
@@ -643,6 +691,10 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
                     color: AdminBento.textSecondary(isDark),
                   ),
                 ),
+                if (_activeModel != null && _activeModel!.isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  _buildActiveModelPill(isDark),
+                ],
               ],
             ),
           ),
@@ -651,6 +703,58 @@ class _AiAssistantPanelState extends ConsumerState<AiAssistantPanel> {
             icon: Icons.add_comment_outlined,
             tooltip: s.newChat,
             onTap: _handleNewChat,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActiveModelPill(bool isDark) {
+    final accent =
+        _fallbackUsed ? const Color(0xFFF59E0B) : AppColors.primary;
+    final fg = _fallbackUsed
+        ? (isDark ? const Color(0xFFFCD34D) : const Color(0xFFB45309))
+        : (isDark ? const Color(0xFF99F6E4) : const Color(0xFF0F766E));
+    return Container(
+      key: const ValueKey('admin_ai_panel_model_pill'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDark ? 0.2 : 0.12),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_fallbackUsed) ...[
+            Icon(Icons.warning_amber_rounded, size: 12, color: fg),
+            const SizedBox(width: 4),
+            Text(
+              'احتياطي',
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0,
+                color: fg,
+              ),
+            ),
+            const SizedBox(width: 5),
+          ],
+          Flexible(
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Text(
+                'Gemini · $_activeModel',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0,
+                  color: fg,
+                ),
+              ),
+            ),
           ),
         ],
       ),

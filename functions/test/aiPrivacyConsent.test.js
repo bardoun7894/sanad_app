@@ -58,7 +58,7 @@ function harness({ consent, patientExists = true, therapistAuthorized = true, fa
   const helperPath = require('node:path').join(__dirname, '../lib/aiPrivacyConsent.js');
   const helpers = fs.existsSync(helperPath) ? require(helperPath) : {};
   const sandbox = {
-    exports: {}, db, ...helpers, ...require('../lib/basicUserReport.js'), GoogleGenerativeAI,
+    exports: {}, db, ...helpers, ...require('../lib/basicUserReport.js'), ...require('../lib/aiConfig.js'), GoogleGenerativeAI,
     functions: { https, runWith: () => ({ https }) },
     admin: { firestore: { FieldValue: { serverTimestamp: () => timestamp }, Timestamp: { fromDate: date => date } } },
     getCachedBriefing: async () => {
@@ -268,4 +268,79 @@ test('generateUserReport falls back to the basic report when Gemini is unavailab
   assert.equal(r.ai_unavailable, true);
   assert.equal(h.externalCalls(), 2);
   assert.doesNotMatch(r.markdown, /لم تتم الموافقة/);
+});
+
+test('chatWithGemini reports actual fallback model and fallbackUsed=true when primary model fails', async () => {
+  const source = fs.readFileSync(require.resolve('../index.js'), 'utf8');
+  const users = new Map([['patient', { ai_privacy_consent: current }]]);
+  const snapshot = data => ({ exists: !!data, data: () => data });
+  const empty = { docs: [], empty: true, size: 0 };
+  function collection(name, prefix = '') {
+    const query = {
+      where() { return query; }, orderBy() { return query; }, limit() { return query; },
+      get: async () => empty,
+      add: async () => {},
+      doc: (id = 'doc') => ({
+        id,
+        get: async () => snapshot(name === 'users' ? users.get(id) : null),
+        set: async () => {},
+        collection: child => collection(child, prefix + name + '/' + id + '/'),
+      }),
+    };
+    return query;
+  }
+  const db = {
+    collection,
+    doc: (p) => ({
+      get: async () => {
+        if (p === 'system_settings/api_keys') return snapshot({ gemini_api_key: 'fake-test-key' }); // secret-scan:allow
+        if (p === 'system_settings/ai_config') {
+          return snapshot({ primary_model: 'gemini-3.8-flash', fallback_model: 'gemini-2.5-flash' });
+        }
+        return snapshot(null);
+      },
+    }),
+  };
+  class HttpsError extends Error {
+    constructor(code, message, details) { super(message); this.code = code; this.details = details; }
+  }
+  const https = { onCall: fn => fn, HttpsError };
+  const attempted = [];
+  class FallbackGenAI {
+    getGenerativeModel({ model }) {
+      attempted.push(model);
+      return {
+        startChat: () => ({
+          sendMessage: async () => {
+            if (model === 'gemini-3.8-flash') {
+              throw Object.assign(new Error('429 RESOURCE_EXHAUSTED'), { status: 429 });
+            }
+            return { response: { text: () => 'رد عبر الاحتياطي', usageMetadata: { totalTokenCount: 15 } } };
+          },
+        }),
+      };
+    }
+  }
+  const sandbox = {
+    exports: {}, db, ...require('../lib/aiPrivacyConsent.js'), ...require('../lib/aiConfig.js'),
+    GoogleGenerativeAI: FallbackGenAI,
+    functions: { https, runWith: () => ({ https }) },
+    admin: { firestore: { FieldValue: { serverTimestamp: () => 'TS' } } },
+    getCachedBriefing: async () => ({ markdown: '', structured: { user: {} } }),
+    getCachedPatterns: async () => ({}),
+    matchContent: async () => [],
+    buildSystemPrompt: () => 'system', PERSONAS: { companion: {} },
+    DAILY_TOKEN_CAP: 100000,
+    console: { log() {}, warn() {}, error() {} },
+  };
+  vm.runInNewContext(source.slice(source.indexOf('let _geminiKeyCache'), source.indexOf('exports.chatWithGemini =')), sandbox);
+  const start = source.indexOf('exports.chatWithGemini =');
+  const end = source.indexOf('\n});', start) + '\n});'.length;
+  vm.runInNewContext(source.slice(start, end), sandbox);
+
+  const out = await sandbox.exports.chatWithGemini(chatData, auth());
+  assert.deepEqual(attempted, ['gemini-3.8-flash', 'gemini-2.5-flash']);
+  assert.equal(out.model, 'gemini-2.5-flash');
+  assert.equal(out.fallbackUsed, true);
+  assert.equal(out.content, 'رد عبر الاحتياطي');
 });

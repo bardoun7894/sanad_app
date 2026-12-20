@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart';
 /// Gemini Service for Google Generative AI integration.
 /// Handles AI chat functionality for mental health support.
 class GeminiService {
-  static const String _model = 'gemini-4-hydrogen';
-  static const String _fallbackModel = 'gemini-3.8-flash';
+  static const String _model = 'gemini-4-helium';
+  static const String _fallbackModel = 'gemini-2.5-flash';
 
   final GenerativeModel _modelClient;
   final GenerativeModel _fallbackModelClient;

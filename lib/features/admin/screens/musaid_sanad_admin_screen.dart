@@ -8,6 +8,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../routes/app_routes.dart';
 import '../../musaid_sanad/models/musaid_models.dart';
 import '../../musaid_sanad/providers/musaid_provider.dart';
+import '../widgets/settings/admin_ai_model_types.dart';
 import 'musaid_card_editor_screen.dart';
 import 'musaid_subcards_editor_screen.dart';
 
@@ -1052,7 +1053,11 @@ class _MusaidSanadAdminScreenState
                       labelText: 'موديل محادثة مساعد سند (AI)',
                       border: OutlineInputBorder(),
                     ),
-                    child: const Text('gemini-4-hydrogen'),
+                    child: Text(
+                      ref.watch(musaidActiveAiModelProvider).valueOrNull ??
+                          kDefaultPrimaryGeminiModel,
+                      key: const ValueKey('admin_musaid_active_ai_model'),
+                    ),
                   ),
                 ),
               ],

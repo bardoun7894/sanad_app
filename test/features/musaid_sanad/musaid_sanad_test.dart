@@ -277,11 +277,11 @@ void main() {
   });
 
   group('Musaid Sanad Real AI Free-Text Chat', () {
-    test('MusaidConfig defaults and round-trips free/premium daily chat limits and gemini-4-hydrogen', () {
+    test('MusaidConfig defaults and round-trips free/premium daily chat limits and gemini-4-helium', () {
       final defaults = MusaidConfig.defaults();
       expect(defaults.freeDailyChatLimit, 7);
       expect(defaults.premiumDailyChatLimit, 15);
-      expect(defaults.classifierModel, 'gemini-4-hydrogen');
+      expect(defaults.classifierModel, 'gemini-4-helium');
       // Default Level-1 cards start with empty sub-cards so Admin authors them freely.
       expect(defaults.suggestions.every((s) => s.subCards.isEmpty), isTrue);
 
@@ -791,6 +791,55 @@ void main() {
       expect(fakeService.lastSavedFreeChatLimit, 0);
       expect(fakeService.lastSavedPremiumChatLimit, 22);
     });
+
+    testWidgets(
+      'Admin screen displays live system_settings/ai_config model instead of hardcoded text',
+      (tester) async {
+        final modelController = StreamController<String>();
+        addTearDown(modelController.close);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              musaidActiveAiModelProvider.overrideWith(
+                (ref) => modelController.stream,
+              ),
+              musaidConfigProvider.overrideWith(
+                (ref) => Stream.value(MusaidConfig.defaults()),
+              ),
+              musaidDashboardStatsProvider.overrideWith(
+                (ref) async => const MusaidDashboardStats(),
+              ),
+              musaidRiskAlertsProvider.overrideWith(
+                (ref) => Stream.value(const <MusaidRiskAlert>[]),
+              ),
+              musaidSuggestionStatsProvider.overrideWith(
+                (ref) => Stream.value(const <String, MusaidSuggestionStat>{}),
+              ),
+              systemSettingsProvider.overrideWith(
+                (ref) => _TestSystemSettingsNotifier(
+                  const AsyncValue.data(SystemSettings()),
+                ),
+              ),
+            ],
+            child: const MaterialApp(
+              home: Scaffold(body: MusaidSanadAdminScreen()),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final modelFinder = find.byKey(
+          const ValueKey('admin_musaid_active_ai_model'),
+        );
+        expect(modelFinder, findsOneWidget);
+        expect(tester.widget<Text>(modelFinder).data, 'gemini-4-helium');
+
+        modelController.add('gemini-4-hydrogen');
+        await tester.pump();
+        expect(tester.widget<Text>(modelFinder).data, 'gemini-4-hydrogen');
+      },
+    );
   });
 }
 
@@ -842,6 +891,7 @@ class _FakeMusaidService implements MusaidService {
     required MusaidSubCard leafCard,
     required MusaidConfig config,
     required String? userId,
+    String? locale,
   }) async {
     return MusaidGuidanceResult(
       category: parentSuggestion.category,

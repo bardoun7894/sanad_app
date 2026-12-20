@@ -10,9 +10,10 @@ const {
 
 function makeFakeFunctions() {
   class HttpsError extends Error {
-    constructor(code, message) {
+    constructor(code, message, details) {
       super(message);
       this.code = code;
+      this.details = details;
     }
   }
   return {
@@ -113,6 +114,65 @@ test('adminAiChat falls back cleanly when primary model fails or returns empty t
     DEFAULT_ADMIN_AI_MODELS[1],
   ]);
   assert.equal(out.model, DEFAULT_ADMIN_AI_MODELS[1]);
+  assert.equal(out.fallbackUsed, true);
   assert.equal(out.content, 'ملخص صباحي: كل الأنظمة تعمل بكفاءة.');
   assert.equal(out.tokensUsed, 88);
+});
+
+test('adminAiChat honors system_settings/ai_config override and returns structured errorCode on total failure', async () => {
+  const functions = makeFakeFunctions();
+  const attempted = [];
+
+  const fakeDb = {
+    doc: (p) => ({
+      get: async () => {
+        if (p === 'system_settings/ai_config') {
+          return {
+            exists: true,
+            data: () => ({
+              primary_model: 'gemini-4-hydrogen',
+              fallback_model: 'gemini-2.5-flash-lite',
+            }),
+          };
+        }
+        return { exists: false };
+      },
+    }),
+  };
+
+  class QuotaFailGenAI {
+    getGenerativeModel({ model }) {
+      attempted.push(model);
+      return {
+        startChat: () => ({
+          sendMessage: async () => {
+            const err = new Error('429 RESOURCE_EXHAUSTED');
+            err.status = 429;
+            throw err;
+          },
+        }),
+      };
+    }
+  }
+
+  const handler = createAdminAiChatHandler({
+    db: fakeDb,
+    functions,
+    GoogleGenerativeAI: QuotaFailGenAI,
+    resolveGeminiKey: async () => 'fake-key',
+    isAdminCaller: async () => true,
+  });
+
+  await assert.rejects(
+    () =>
+      handler(
+        { messages: [{ role: 'user', content: 'مرحبا' }] },
+        { auth: { uid: 'owner-1', token: { owner: true } } }
+      ),
+    (err) =>
+      err.code === 'resource-exhausted' &&
+      err.details &&
+      err.details.errorCode === 'quota_exceeded'
+  );
+  assert.deepEqual(attempted, ['gemini-4-hydrogen', 'gemini-2.5-flash-lite']);
 });

@@ -61,15 +61,23 @@ test('buildRiskAlertNotificationSpec NEVER leaks raw user message text', () => {
   assert.equal(serialized.includes(rawUserMessage), false);
 });
 
-test('buildNextDayFollowUpPayload returns zero-AI template routed to /musaid-sanad', () => {
+test('buildNextDayFollowUpPayload returns zero-AI multilingual template routed to /musaid-sanad', () => {
   const sleep = buildNextDayFollowUpPayload('sleep');
   assert.equal(sleep.actionRoute, '/musaid-sanad');
   assert.equal(sleep.type, 'musaid_followup');
   assert.ok(sleep.title.includes('نومك'));
+  assert.ok(sleep.titleEn.includes('sleep'));
+  assert.ok(sleep.titleFr.includes('dormi'));
+  assert.equal(sleep.locale, undefined);
+
+  const enLoneliness = buildNextDayFollowUpPayload('loneliness', 'en');
+  assert.equal(enLoneliness.locale, 'en');
+  assert.equal(enLoneliness.titleEn, 'You are not alone today');
 
   const generic = buildNextDayFollowUpPayload('other');
   assert.equal(generic.actionRoute, '/musaid-sanad');
   assert.ok(generic.title.length > 0);
+  assert.ok(generic.titleEn.length > 0);
 });
 
 test('buildMusaidChatSystemPrompt addresses user warmly in Sudanese Arabic and promotes Sanad services without diagnosing', () => {
@@ -274,4 +282,99 @@ test('chatWithMusaidSanad honors explicit 0 daily chat limit and 7/15 defaults',
   assert.equal(premiumSavedRes.quotaExceeded, true);
   assert.equal(premiumSavedRes.dailyLimit, 18);
   assert.equal(aiCalled, false);
+});
+
+test('chatWithMusaidSanad consumes system_settings/ai_config and reports accurate fallback model', async () => {
+  const { createMusaidSanadHandlers } = require('../lib/musaidSanad');
+  const attempted = [];
+
+  const fakeDb = {
+    collection: (name) => ({
+      doc: (id) => ({
+        get: async () => {
+          if (name === 'system_settings' && id === 'api_keys') {
+            return { exists: true, data: () => ({ gemini_api_key: 'fake-key' }) }; // secret-scan:allow
+          }
+          if (name === 'system_settings' && id === 'ai_config') {
+            return {
+              exists: true,
+              data: () => ({
+                primary_model: 'gemini-4-hydrogen',
+                fallback_model: 'gemini-2.5-flash',
+              }),
+            };
+          }
+          if (name === 'users') {
+            return { exists: true, data: () => ({ display_name: 'سارة', is_premium: true }) };
+          }
+          return { exists: false, data: () => ({}) };
+        },
+        set: async () => {},
+      }),
+    }),
+    runTransaction: async (fn) =>
+      fn({
+        get: async () => ({ exists: false, data: () => ({}) }),
+        set: () => {},
+      }),
+  };
+
+  const fakeAdmin = {
+    firestore: {
+      FieldValue: {
+        serverTimestamp: () => 'TS',
+        increment: (n) => n,
+      },
+    },
+  };
+  const fakeFunctions = {
+    runWith: () => ({ https: { onCall: (fn) => fn } }),
+    https: {
+      onCall: (fn) => fn,
+      HttpsError: class extends Error {
+        constructor(code, msg, details) {
+          super(msg);
+          this.code = code;
+          this.details = details;
+        }
+      },
+    },
+    firestore: { document: () => ({ onCreate: (fn) => fn }) },
+    pubsub: { schedule: () => ({ timeZone: () => ({ onRun: (fn) => fn }) }) },
+  };
+
+  class FakeGenAI {
+    getGenerativeModel({ model }) {
+      attempted.push(model);
+      return {
+        startChat: () => ({
+          sendMessage: async () => {
+            if (model === 'gemini-4-hydrogen') {
+              const err = new Error('404 not found');
+              err.status = 404;
+              throw err;
+            }
+            return { response: { text: () => 'أنا هنا معك يا سارة، خذي نفساً هادئاً.' } };
+          },
+        }),
+      };
+    }
+  }
+
+  const handlers = createMusaidSanadHandlers({
+    db: fakeDb,
+    admin: fakeAdmin,
+    functions: fakeFunctions,
+    GoogleGenerativeAI: FakeGenAI,
+  });
+
+  const res = await handlers.chatWithMusaidSanad(
+    { message: 'أشعر ببعض القلق اليوم' },
+    { auth: { uid: 'u_ok' } }
+  );
+  assert.deepEqual(attempted, ['gemini-4-hydrogen', 'gemini-2.5-flash']);
+  assert.equal(res.aiUsed, true);
+  assert.equal(res.model, 'gemini-2.5-flash');
+  assert.equal(res.fallbackUsed, true);
+  assert.ok(res.reply.includes('سارة'));
 });

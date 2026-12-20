@@ -23,6 +23,7 @@ import '../services/admin_chat_service.dart';
 import '../widgets/home_cards_visibility_card.dart';
 import '../widgets/immediate_impact_confirm_dialog.dart';
 import '../widgets/seasonal_splash_settings_card.dart';
+import '../widgets/settings/admin_ai_model_card.dart';
 
 class AdminSettingsScreen extends ConsumerStatefulWidget {
   const AdminSettingsScreen({super.key});
@@ -908,6 +909,12 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                   iconColor: const Color(0xFF4285F4),
                   textColor: textColor,
                 ),
+                const SizedBox(height: 8),
+                AdminAiModelCard(
+                  isOwner: isOwner,
+                  currentUserUid: ref.watch(currentUserProvider)?.uid,
+                ),
+                const SizedBox(height: 16),
                 _buildApiKeyField(
                   label: s.zegoAppId,
                   description: s.zegoAppIdDesc,

@@ -10,6 +10,7 @@ import '../repositories/auth_repository.dart';
 import '../services/token_storage_service.dart';
 import '../utils/login_sync_patch.dart';
 import '../../therapist_portal/models/therapist_profile.dart';
+import '../../../core/l10n/language_provider.dart';
 import '../../../core/services/fcm_service.dart';
 import '../../../core/services/presence_service.dart';
 import '../../admin/providers/activity_log_provider.dart';
@@ -240,6 +241,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
         await FCMService()
             .registerUser(firebaseUser.uid)
             .timeout(const Duration(seconds: 20));
+
+        // Sync active app language so server-side pushes match the UI language
+        final appLangCode = _ref.read(languageProvider).language.code;
+        unawaited(
+          _firestore.collection('users').doc(firebaseUser.uid).set(
+            {'app_language': appLangCode},
+            SetOptions(merge: true),
+          ).catchError((_) {}),
+        );
       } catch (e, st) {
         debugPrint('Error registering for FCM: $e');
         debugPrintStack(stackTrace: st);
@@ -659,13 +669,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
         'created_at': FieldValue.serverTimestamp(),
         'updated_at': FieldValue.serverTimestamp(),
         'last_login': FieldValue.serverTimestamp(),
+        'app_language': _ref.read(languageProvider).language.code,
         'settings': {
           'notifications_enabled': true,
           'daily_reminders': true,
           'mood_tracking_reminders': true,
           'reminder_time': '09:00',
           'dark_mode': false,
-          'language': 'English',
+          'language': _ref.read(languageProvider).displayName,
         },
       };
 

@@ -6,15 +6,17 @@
  * Replaces direct browser-side Gemini calls in `AiAssistantPanel` so:
  * 1. The Gemini API key NEVER leaves the server or fails on pre-login Web load.
  * 2. Both `admin` and `owner` accounts (custom claims OR Firestore role) work.
- * 3. Uses verified non-empty Gemini models (`gemini-4-hydrogen` primary with
- *    `gemini-3.8-flash` and `gemini-2.5-flash` fallbacks).
+ * 3. Uses centralized `aiConfig` Gemini models (`gemini-4-helium` default with
+ *    automatic fallback cascade).
  */
 
-const DEFAULT_ADMIN_AI_MODELS = Object.freeze([
-  'gemini-4-hydrogen',
-  'gemini-3.8-flash',
-  'gemini-2.5-flash',
-]);
+const {
+  DEFAULT_AI_CONFIG,
+  resolveAiConfig,
+  classifyAiError,
+} = require('./aiConfig');
+
+const DEFAULT_ADMIN_AI_MODELS = DEFAULT_AI_CONFIG.adminModels;
 
 const MAX_HISTORY_TURNS = 30;
 const MAX_MESSAGE_CHARS = 8000;
@@ -97,14 +99,18 @@ function createAdminAiChatHandler({
       if (!apiKey || !GoogleGenerativeAI) {
         throw new functions.https.HttpsError(
           'failed-precondition',
-          'Gemini API key is not configured on the server'
+          'Gemini API key is not configured on the server',
+          { errorCode: 'missing_api_key' }
         );
       }
 
+      const aiConfig = await resolveAiConfig(db);
+      const modelsToTry = aiConfig.adminModels;
       const genAI = new GoogleGenerativeAI(apiKey);
       let lastError = null;
 
-      for (const modelName of DEFAULT_ADMIN_AI_MODELS) {
+      for (let idx = 0; idx < modelsToTry.length; idx++) {
+        const modelName = modelsToTry[idx];
         try {
           const modelConfig = { model: modelName };
           if (systemPrompt) {
@@ -132,6 +138,7 @@ function createAdminAiChatHandler({
           return {
             content: text,
             model: modelName,
+            fallbackUsed: idx > 0,
             tokensUsed,
           };
         } catch (err) {
@@ -142,14 +149,19 @@ function createAdminAiChatHandler({
         }
       }
 
-      const msg = String((lastError && lastError.message) || 'AI request failed');
-      const isQuota =
-        msg.toLowerCase().includes('quota') ||
-        msg.toLowerCase().includes('resource_exhausted') ||
-        msg.includes('429');
+      const classified = classifyAiError(lastError);
+      const grpcCode =
+        classified.errorCode === 'quota_exceeded'
+          ? 'resource-exhausted'
+          : classified.errorCode === 'timeout'
+            ? 'deadline-exceeded'
+            : classified.errorCode === 'invalid_key'
+              ? 'failed-precondition'
+              : 'internal';
       throw new functions.https.HttpsError(
-        isQuota ? 'resource-exhausted' : 'internal',
-        isQuota ? 'AI quota exceeded' : 'Admin AI chat failed'
+        grpcCode,
+        classified.arabicMessage,
+        { errorCode: classified.errorCode }
       );
     });
 }

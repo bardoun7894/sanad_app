@@ -171,6 +171,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
       _postExerciseOutcome = null;
     });
 
+    final appLocale = ref.read(languageProvider).language.code;
     await Future<void>.delayed(const Duration(milliseconds: 350));
     final result = await ref
         .read(musaidServiceProvider)
@@ -178,6 +179,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
           suggestion: suggestion,
           config: config,
           userId: userId,
+          locale: appLocale,
         );
 
     if (!mounted) return;
@@ -231,6 +233,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
       _postExerciseOutcome = null;
     });
 
+    final appLocale = ref.read(languageProvider).language.code;
     await Future<void>.delayed(const Duration(milliseconds: 280));
     final result = await ref
         .read(musaidServiceProvider)
@@ -239,6 +242,7 @@ class _MusaidSanadScreenState extends ConsumerState<MusaidSanadScreen> {
           leafCard: leafCard,
           config: config,
           userId: userId,
+          locale: appLocale,
         );
 
     if (!mounted) return;

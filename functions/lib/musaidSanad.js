@@ -13,6 +13,12 @@
  * - Zero-AI next-day follow-up notification scheduler.
  */
 
+const {
+  DEFAULT_AI_CONFIG,
+  resolveAiConfig,
+  classifyAiError,
+} = require('./aiConfig');
+
 const ALLOWED_CATEGORIES = Object.freeze([
   'anxiety',
   'sleep',
@@ -162,25 +168,31 @@ function buildRiskAlertNotificationSpec(alertData, alertId) {
 /**
  * Zero-AI gentle next-day follow-up notification templates.
  */
-function buildNextDayFollowUpPayload(category) {
+function buildNextDayFollowUpPayload(category, locale) {
   const map = {
     sleep: {
       title: 'كيف كان نومك الليلة الفاتت؟ 🌙',
       body: 'تقدر ترجع لمساعد سند في أي وقت لخطوة هادئة قبل النوم.',
       titleEn: 'How did you sleep last night?',
       bodyEn: 'Musaid Sanad is always here whenever you want a calm evening step.',
+      titleFr: 'Comment avez-vous dormi la nuit dernière ?',
+      bodyFr: 'Musaid Sanad est toujours là pour un moment de calme avant le sommeil.',
     },
     anxiety: {
       title: 'كيف حالك اليوم؟ 🌿',
       body: 'مساعد سند معاك لو محتاج تمرين تنفس سريع أو خطوة تهدئ بالك.',
       titleEn: 'How are you feeling today?',
       bodyEn: 'Musaid Sanad is here anytime you want a quick calming step.',
+      titleFr: "Comment vous sentez-vous aujourd'hui ?",
+      bodyFr: 'Musaid Sanad est là si vous avez besoin de respirer ou de vous apaiser.',
     },
     loneliness: {
       title: 'أنت ما وحدك اليوم 💙',
       body: 'لو حاب تفضفض أو تاخد خطوة بسيطة، مساعد سند جاهز معاك.',
       titleEn: 'You are not alone today',
       bodyEn: 'Whenever you feel like taking a small supportive step, Musaid Sanad is here.',
+      titleFr: "Vous n'êtes pas seul aujourd'hui",
+      bodyFr: 'Dès que vous souhaitez faire un petit pas apaisant, Musaid Sanad est là.',
     },
   };
   const chosen = map[String(category || '')] || {
@@ -188,9 +200,17 @@ function buildNextDayFollowUpPayload(category) {
     body: 'نطمن عليك — مساعد سند جاهز معاك بخطوة هادئة تناسب يومك.',
     titleEn: 'Checking in on you today',
     bodyEn: 'Musaid Sanad is ready whenever you want a calm step for your day.',
+    titleFr: "Prendre de vos nouvelles aujourd'hui",
+    bodyFr: 'Musaid Sanad est prêt dès que vous souhaitez un pas serein dans votre journée.',
   };
   return {
-    ...chosen,
+    title: chosen.title,
+    body: chosen.body,
+    titleEn: chosen.titleEn,
+    bodyEn: chosen.bodyEn,
+    titleFr: chosen.titleFr,
+    bodyFr: chosen.bodyFr,
+    ...(locale ? { locale: String(locale) } : {}),
     type: 'musaid_followup',
     actionRoute: '/musaid-sanad',
   };
@@ -211,17 +231,12 @@ const MAX_CHAT_HISTORY_TURNS = 16;
 const DEFAULT_FREE_DAILY_CHAT_LIMIT = 7;
 const DEFAULT_PREMIUM_DAILY_CHAT_LIMIT = 15;
 const ESTIMATED_COST_PER_CHAT_USD = 0.0005;
-
 function parseNonNegativeLimit(raw, fallback) {
   if (raw === null || raw === undefined || raw === '') return fallback;
   const n = Number(raw);
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
 }
-const MUSAID_CHAT_MODELS = Object.freeze([
-  'gemini-4-hydrogen',
-  'gemini-3.8-flash',
-  'gemini-2.5-flash',
-]);
+const MUSAID_CHAT_MODELS = DEFAULT_AI_CONFIG.chatModels;
 
 function sanitizeChatMessage(raw) {
   const cleaned = String(raw || '').replace(/\s+/g, ' ').trim();
@@ -412,14 +427,22 @@ function createMusaidSanadHandlers({
 
       const apiKey = await resolveMusaidApiKey();
       if (!apiKey || !GoogleGenerativeAI) {
-        return { category: 'unsure', aiUsed: false };
+        return {
+          category: 'unsure',
+          aiUsed: false,
+          fallbackUsed: false,
+          errorCode: 'missing_api_key',
+        };
       }
 
+      const aiConfig = await resolveAiConfig(db);
+      const modelsToTry = aiConfig.classifierModels;
       const genAI = new GoogleGenerativeAI(apiKey);
       const prompt = buildClassifierPrompt(sanitized);
-      const modelsToTry = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-2.5-flash'];
+      let lastError = null;
 
-      for (const modelName of modelsToTry) {
+      for (let idx = 0; idx < modelsToTry.length; idx++) {
+        const modelName = modelsToTry[idx];
         try {
           const model = genAI.getGenerativeModel({
             model: modelName,
@@ -430,21 +453,32 @@ function createMusaidSanadHandlers({
           });
           const result = await model.generateContent(prompt);
           const text = result && result.response ? result.response.text() : '';
-          if (!String(text || '').trim()) continue;
+          if (!String(text || '').trim()) {
+            lastError = new Error(`${modelName} returned empty text`);
+            continue;
+          }
           const category = parseClassifierJson(text);
           return {
             category,
             aiUsed: true,
             model: modelName,
+            fallbackUsed: idx > 0,
           };
         } catch (err) {
+          lastError = err;
           console.warn(
             `[classifyMusaidInput] ${modelName} failed: ${err.status || err.message}`
           );
         }
       }
 
-      return { category: 'unsure', aiUsed: false };
+      const classified = classifyAiError(lastError);
+      return {
+        category: 'unsure',
+        aiUsed: false,
+        fallbackUsed: false,
+        errorCode: classified.errorCode,
+      };
     });
 
   /**
@@ -622,18 +656,23 @@ function createMusaidSanadHandlers({
         } catch (_) {}
         throw new functions.https.HttpsError(
           'failed-precondition',
-          'AI Service temporarily unavailable'
+          'AI Service temporarily unavailable',
+          { errorCode: 'missing_api_key' }
         );
       }
 
+      const aiConfig = await resolveAiConfig(db);
+      const modelsToTry = aiConfig.chatModels;
       const genAI = new GoogleGenerativeAI(apiKey);
       const systemPrompt = buildMusaidChatSystemPrompt({
         locale,
         userName: resolvedUserName,
       });
       const history = normalizeMusaidChatHistory(data && data.history);
+      let lastError = null;
 
-      for (const modelName of MUSAID_CHAT_MODELS) {
+      for (let idx = 0; idx < modelsToTry.length; idx++) {
+        const modelName = modelsToTry[idx];
         try {
           const model = genAI.getGenerativeModel({
             model: modelName,
@@ -649,11 +688,15 @@ function createMusaidSanadHandlers({
           const result = await chat.sendMessage(message);
           const response = await result.response;
           const reply = String(response.text() || '').trim();
-          if (!reply) continue;
+          if (!reply) {
+            lastError = new Error(`${modelName} returned empty text`);
+            continue;
+          }
           return {
             reply,
             aiUsed: true,
             model: modelName,
+            fallbackUsed: idx > 0,
             isDanger: false,
             quotaExceeded: false,
             monthlyCapReached: false,
@@ -662,6 +705,7 @@ function createMusaidSanadHandlers({
             remainingToday: Math.max(0, gate.dailyLimit - gate.usedToday),
           };
         } catch (err) {
+          lastError = err;
           console.warn(
             `[chatWithMusaidSanad] ${modelName} failed: ${err && (err.status || err.message)}`
           );
@@ -676,9 +720,19 @@ function createMusaidSanadHandlers({
         );
       } catch (_) {}
 
+      const classified = classifyAiError(lastError);
+      const grpcCode =
+        classified.errorCode === 'quota_exceeded'
+          ? 'resource-exhausted'
+          : classified.errorCode === 'timeout'
+            ? 'deadline-exceeded'
+            : classified.errorCode === 'invalid_key'
+              ? 'failed-precondition'
+              : 'internal';
       throw new functions.https.HttpsError(
-        'internal',
-        'Musaid Sanad AI chat temporarily unavailable'
+        grpcCode,
+        classified.arabicMessage,
+        { errorCode: classified.errorCode }
       );
     });
 
@@ -873,7 +927,7 @@ function createMusaidSanadHandlers({
           const uid = item.user_id;
           if (!uid) return;
 
-          const payload = buildNextDayFollowUpPayload(item.category);
+          const payload = buildNextDayFollowUpPayload(item.category, item.locale);
           if (typeof sendNotificationToUser === 'function') {
             await sendNotificationToUser(uid, payload);
           }

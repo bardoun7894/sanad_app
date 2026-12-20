@@ -1,3 +1,8 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import 'language_provider.dart';
@@ -29,8 +34,24 @@ class LanguagePreferenceService {
   }
 
   Future<void> saveLanguage(AppLanguage language) async {
-    if (!_initialized) return;
-    await _box.put(_key, language.code);
+    if (_initialized) {
+      await _box.put(_key, language.code);
+    }
+    unawaited(_syncLanguageToFirestore(language));
+  }
+
+  Future<void> _syncLanguageToFirestore(AppLanguage language) async {
+    try {
+      if (Firebase.apps.isEmpty) return;
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null || uid.isEmpty) return;
+      await FirebaseFirestore.instance.collection('users').doc(uid).set(
+        {'app_language': language.code},
+        SetOptions(merge: true),
+      );
+    } catch (_) {
+      // Best-effort sync; local preference already saved.
+    }
   }
 
   AppLanguage? _codeToLanguage(String? code) {

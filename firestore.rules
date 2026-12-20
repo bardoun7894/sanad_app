@@ -660,10 +660,81 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow write: if isAdmin();
     }
+    // Centralized Gemini model configuration (Spec 022) — admin-readable, owner-writable.
+    // Domain validator enforces strict schema (blocks secrets such as api_key from being
+    // written into an admin-readable doc), type safety, and size bounds on create & update.
+    function isOptionalAiModelId(data, field) {
+      return !(field in data) || (
+        data[field] is string &&
+        data[field].size() >= 1 &&
+        data[field].size() <= 64 &&
+        data[field].matches('^[a-z0-9][a-z0-9._-]{0,63}$')
+      );
+    }
+
+    function isOptionalAiModelList(data, field) {
+      return !(field in data) || (
+        data[field] is list &&
+        data[field].size() <= 10
+      );
+    }
+
+    function isValidAiConfig(data) {
+      return data.keys().hasOnly([
+        'provider',
+        'primary_model', 'primaryModel',
+        'fallback_model', 'fallbackModel',
+        'classifier_model', 'classifierModel',
+        'chat_models', 'chatModels',
+        'admin_models', 'adminModels',
+        'report_models', 'reportModels',
+        'classifier_models', 'classifierModels',
+        'preview_models_enabled',
+        'updated_at', 'updatedAt',
+        'updated_by', 'updatedBy'
+      ]) &&
+      (!('provider' in data) || (data.provider is string && data.provider == 'gemini')) &&
+      isOptionalAiModelId(data, 'primary_model') &&
+      isOptionalAiModelId(data, 'primaryModel') &&
+      isOptionalAiModelId(data, 'fallback_model') &&
+      isOptionalAiModelId(data, 'fallbackModel') &&
+      isOptionalAiModelId(data, 'classifier_model') &&
+      isOptionalAiModelId(data, 'classifierModel') &&
+      isOptionalAiModelList(data, 'chat_models') &&
+      isOptionalAiModelList(data, 'chatModels') &&
+      isOptionalAiModelList(data, 'admin_models') &&
+      isOptionalAiModelList(data, 'adminModels') &&
+      isOptionalAiModelList(data, 'report_models') &&
+      isOptionalAiModelList(data, 'reportModels') &&
+      isOptionalAiModelList(data, 'classifier_models') &&
+      isOptionalAiModelList(data, 'classifierModels') &&
+      (!('preview_models_enabled' in data) || data.preview_models_enabled is bool) &&
+      (!('updated_at' in data) || data.updated_at is timestamp) &&
+      (!('updatedAt' in data) || data.updatedAt is timestamp) &&
+      (!('updated_by' in data) || (data.updated_by is string && data.updated_by.size() >= 1 && data.updated_by.size() <= 128)) &&
+      (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128));
+    }
+
+    match /system_settings/ai_config {
+      allow read: if isAdmin();
+      allow create: if isOwnerAdmin() &&
+        isValidAiConfig(request.resource.data) &&
+        (!('updated_by' in request.resource.data) || request.resource.data.updated_by == request.auth.uid) &&
+        (!('updatedBy' in request.resource.data) || request.resource.data.updatedBy == request.auth.uid);
+      allow update: if isOwnerAdmin() &&
+        isValidAiConfig(request.resource.data) &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['updated_by']) ||
+          !('updated_by' in request.resource.data) ||
+          request.resource.data.updated_by == request.auth.uid) &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['updatedBy']) ||
+          !('updatedBy' in request.resource.data) ||
+          request.resource.data.updatedBy == request.auth.uid);
+      allow delete: if isOwnerAdmin();
+    }
     // Other system settings are public read, admin write (excluding restricted docs above)
     match /system_settings/{docId} {
-      allow read: if !(docId in ['api_keys', 'rbac_permissions', 'client_config']);
-      allow create, update, delete: if !(docId in ['api_keys', 'rbac_permissions', 'client_config']) && isAdmin();
+      allow read: if !(docId in ['api_keys', 'rbac_permissions', 'client_config', 'ai_config']);
+      allow create, update, delete: if !(docId in ['api_keys', 'rbac_permissions', 'client_config', 'ai_config']) && isAdmin();
     }
 
     // User Profiles (for Google Sign-In sync / legacy)
