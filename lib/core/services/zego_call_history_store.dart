@@ -108,7 +108,12 @@ class ZegoCallHistoryStore {
   }
 
   /// Update call status in Firestore for history tracking.
-  Future<void> updateCallStatus(String callID, String status) async {
+  /// [failureReason] is a short diagnostic code, never user data.
+  Future<void> updateCallStatus(
+    String callID,
+    String status, {
+    String? failureReason,
+  }) async {
     try {
       final docRef = _firestore.collection('call_invites').doc(callID);
       final doc = await docRef.get();
@@ -126,6 +131,7 @@ class ZegoCallHistoryStore {
 
       await docRef.update({
         'status': status,
+        if (failureReason != null) 'failure_reason': failureReason,
         if (status == 'delivered') 'delivered_at': FieldValue.serverTimestamp(),
         if (status == 'accepted') 'answered_at': FieldValue.serverTimestamp(),
         if (status == 'failed' ||

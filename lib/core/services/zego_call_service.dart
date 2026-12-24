@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:zego_uikit_prebuilt_call/zego_uikit_prebuilt_call.dart';
 import 'package:zego_uikit_signaling_plugin/zego_uikit_signaling_plugin.dart';
 import 'app_config.dart';
+import 'zego_call_diagnostics.dart';
 import 'zego_call_history_store.dart';
 import 'zego_call_messages.dart';
 
@@ -137,14 +138,18 @@ class ZegoCallService {
   String? _initInFlightUserId;
   void Function(String callID)? _onCallCompleted;
 
+  /// Reason for the most recent SDK error, reset before each login and send.
+  String? _lastErrorReason;
+
+  /// Keep the last SDK error so failures can be diagnosed from Firestore.
+  @visibleForTesting
+  void recordSdkError({required int code, required String message}) {
+    _lastErrorReason = zegoErrorReason(code: code, message: message);
+    debugPrint('ZegoCallService: SDK error: $_lastErrorReason');
+  }
+
   bool get isInCall => _inActiveCall;
   bool get isRegistered => _initialized && _sdkIsInit;
-
-  static String _normalizeUserName(String? rawName, String fallbackUserId) {
-    final trimmed = rawName?.trim() ?? '';
-    if (trimmed.isNotEmpty) return trimmed;
-    return fallbackUserId.trim();
-  }
 
   /// Initialize Zego call invitation service for the current user.
   /// When [force] is true, tears down any existing session before re-init.
@@ -159,7 +164,7 @@ class ZegoCallService {
       debugPrint('ZegoCallService: skipped init — empty userId');
       return false;
     }
-    final effectiveUserName = _normalizeUserName(userName, effectiveUserId);
+    final effectiveUserName = normalizeZegoUserName(userName, effectiveUserId);
 
     if (onCallCompleted != null) {
       _onCallCompleted = onCallCompleted;
@@ -242,6 +247,7 @@ class ZegoCallService {
 
     const maxAttempts = 3;
     for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      _lastErrorReason = null;
       try {
         if (_sdkInitOverride != null) {
           await _sdkInitOverride(appId, appSign, userId, userName);
@@ -258,7 +264,13 @@ class ZegoCallService {
           _initialized = true;
           _currentUserId = userId;
           debugPrint('ZegoCallService: Registered $userId (attempt $attempt)');
-          await _store.recordRegistration(userId, true);
+          // isInit is true even when the ZIM login failed, so keep the error
+          // next to the flag instead of reporting a clean registration.
+          await _store.recordRegistration(
+            userId,
+            true,
+            reason: _lastErrorReason,
+          );
           return true;
         }
 
@@ -279,7 +291,11 @@ class ZegoCallService {
     debugPrint(
       'ZegoCallService: FAILED to register $userId after $maxAttempts attempts.',
     );
-    await _store.recordRegistration(userId, false, reason: 'init_failed');
+    await _store.recordRegistration(
+      userId,
+      false,
+      reason: _lastErrorReason ?? 'init_failed',
+    );
     return false;
   }
 
@@ -332,7 +348,8 @@ class ZegoCallService {
       },
       events: ZegoUIKitPrebuiltCallEvents(onCallEnd: _onCallEnd),
       invitationEvents: ZegoUIKitPrebuiltCallInvitationEvents(
-        onError: (error) => debugPrint('ZegoCallService: SDK error: $error'),
+        onError: (error) =>
+            recordSdkError(code: error.code, message: error.message),
         onOutgoingCallSent: _onOutgoingCallSent,
         onOutgoingCallAccepted: _onOutgoingCallAccepted,
         onOutgoingCallDeclined: _onOutgoingCallDeclined,
@@ -376,6 +393,16 @@ class ZegoCallService {
     }
   }
 
+  static ({bool ok, String? error, String? warning}) _failure(
+    ZegoCallMessageKey key,
+    String locale, {
+    String? warning,
+  }) => (
+    ok: false,
+    error: localizeZegoCallMessage(key, locale: locale),
+    warning: warning,
+  );
+
   /// Send a call invitation to a target user with mobile auto-reinit and
   /// one-shot stale-session recovery.
   Future<({bool ok, String? error, String? warning})> sendCallInvitation({
@@ -390,28 +417,14 @@ class ZegoCallService {
     String locale = 'ar',
   }) async {
     if (_isWeb) {
-      return (
-        ok: false,
-        error: localizeZegoCallMessage(
-          ZegoCallMessageKey.webUnsupported,
-          locale: locale,
-        ),
-        warning: null,
-      );
+      return _failure(ZegoCallMessageKey.webUnsupported, locale);
     }
 
     final effectiveTargetUserId = targetUserId.trim();
     if (effectiveTargetUserId.isEmpty) {
-      return (
-        ok: false,
-        error: localizeZegoCallMessage(
-          ZegoCallMessageKey.targetMissing,
-          locale: locale,
-        ),
-        warning: null,
-      );
+      return _failure(ZegoCallMessageKey.targetMissing, locale);
     }
-    final effectiveTargetUserName = _normalizeUserName(
+    final effectiveTargetUserName = normalizeZegoUserName(
       targetUserName,
       effectiveTargetUserId,
     );
@@ -425,7 +438,7 @@ class ZegoCallService {
     final matchingLastName = (_lastUserId == retryUserId)
         ? _lastUserName?.trim()
         : null;
-    final retryUserName = _normalizeUserName(
+    final retryUserName = normalizeZegoUserName(
       (trimmedCallerName != null && trimmedCallerName.isNotEmpty)
           ? trimmedCallerName
           : matchingLastName,
@@ -446,14 +459,7 @@ class ZegoCallService {
     }
 
     if (!isRegistered) {
-      return (
-        ok: false,
-        error: localizeZegoCallMessage(
-          ZegoCallMessageKey.notReady,
-          locale: locale,
-        ),
-        warning: null,
-      );
+      return _failure(ZegoCallMessageKey.notReady, locale);
     }
 
     final warning = await _store.calleeReachabilityWarning(
@@ -467,18 +473,27 @@ class ZegoCallService {
     }
 
     final effectiveCallId =
-        callID ?? _generateCallId(trimmedCallerUserId ?? '', effectiveTargetUserId);
+        callID ?? generateZegoCallId(trimmedCallerUserId ?? '', effectiveTargetUserId);
     final shouldRecordInvite =
         trimmedCallerUserId != null &&
         trimmedCallerUserId.isNotEmpty &&
         callerName != null;
+
+    Future<void> markInviteFailed(String fallbackReason) async {
+      if (!shouldRecordInvite) return;
+      await _store.updateCallStatus(
+        effectiveCallId,
+        'failed',
+        failureReason: _lastErrorReason ?? fallbackReason,
+      );
+    }
 
     try {
       if (shouldRecordInvite) {
         await _store.writeCallInvite(
           callId: effectiveCallId,
           callerId: trimmedCallerUserId,
-          callerName: _normalizeUserName(callerName, trimmedCallerUserId),
+          callerName: normalizeZegoUserName(callerName, trimmedCallerUserId),
           calleeId: effectiveTargetUserId,
           calleeName: effectiveTargetUserName,
           chatId: chatId ?? '',
@@ -503,6 +518,7 @@ class ZegoCallService {
               callID: effectiveCallId,
             );
 
+      _lastErrorReason = null;
       var result = await invokeSend();
       debugPrint('ZegoCallService: Send result: $result');
 
@@ -528,37 +544,14 @@ class ZegoCallService {
       }
 
       if (result == true) return (ok: true, error: null, warning: warning);
-      if (shouldRecordInvite) {
-        await _store.updateCallStatus(effectiveCallId, 'failed');
-      }
-      return (
-        ok: false,
-        error: localizeZegoCallMessage(
-          ZegoCallMessageKey.invitationRejected,
-          locale: locale,
-        ),
-        warning: warning,
-      );
+      await markInviteFailed('send_returned_false');
+      return _failure(ZegoCallMessageKey.invitationRejected, locale, warning: warning);
     } catch (e, st) {
       debugPrint('ZegoCallService: Send failed: $e');
       debugPrintStack(stackTrace: st);
-      if (shouldRecordInvite) {
-        await _store.updateCallStatus(effectiveCallId, 'failed');
-      }
-      return (
-        ok: false,
-        error: localizeZegoCallMessage(
-          ZegoCallMessageKey.sendFailed,
-          locale: locale,
-        ),
-        warning: null,
-      );
+      await markInviteFailed('send_exception');
+      return _failure(ZegoCallMessageKey.sendFailed, locale);
     }
-  }
-
-  String _generateCallId(String userId1, String userId2) {
-    final sortedIds = [userId1, userId2]..sort();
-    return 'call_${sortedIds[0].hashCode.abs()}_${sortedIds[1].hashCode.abs()}_${DateTime.now().millisecondsSinceEpoch}';
   }
 
   void _onCallEnd(ZegoCallEndEvent event, VoidCallback defaultAction) {
