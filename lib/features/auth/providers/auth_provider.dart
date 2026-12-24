@@ -354,9 +354,13 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// never blocks sign-in.
   Future<void> _registerForCalls(String uid, String? displayName) async {
     try {
+      final effectiveUid = uid.trim();
+      final trimmedName = displayName?.trim() ?? '';
+      final effectiveName =
+          trimmedName.isNotEmpty ? trimmedName : effectiveUid;
       final registered = await ZegoCallService.instance.init(
-        userId: uid,
-        userName: displayName ?? uid,
+        userId: effectiveUid,
+        userName: effectiveName,
         onCallCompleted: (callID) {
           debugPrint(
             'AuthProvider: Call completed, booking $callID auto-completed',

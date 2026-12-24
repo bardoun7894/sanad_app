@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sanad_app/core/services/zego_call_service.dart';
@@ -175,7 +177,7 @@ void main() {
             initCalls++;
             sdkInitState = true;
           },
-          sdkUninit: () {
+          sdkUninit: () async {
             uninitCalls++;
             sdkInitState = false;
           },
@@ -234,7 +236,7 @@ void main() {
             initCalls++;
             sdkInitState = true;
           },
-          sdkUninit: () {
+          sdkUninit: () async {
             sdkInitState = false;
           },
           sdkSend: ({
@@ -316,5 +318,243 @@ void main() {
         ),
       );
     });
+
+    test(
+      'awaits async sdkUninit before sdkInit during force reinit and skips signed_out write',
+      () async {
+        final db = FakeFirebaseFirestore();
+        await db.collection('users').doc('patient-1').set({'zego_registered': true});
+
+        var sdkInitState = false;
+        final events = <String>[];
+        final uninitCompleter = Completer<void>();
+        var sendCalls = 0;
+
+        final service = ZegoCallService.forTest(
+          firestore: db,
+          isWeb: false,
+          sdkIsInit: () => sdkInitState,
+          sdkInit: (_, __, ___, ____) async {
+            events.add('init');
+            sdkInitState = true;
+          },
+          sdkUninit: () async {
+            events.add('uninit_start');
+            await uninitCompleter.future;
+            sdkInitState = false;
+            events.add('uninit_end');
+          },
+          sdkSend: ({
+            required targetUserId,
+            required targetUserName,
+            required isVideoCall,
+            required timeoutSeconds,
+            required callID,
+          }) async {
+            sendCalls++;
+            return sendCalls >= 2;
+          },
+        );
+
+        await service.init(userId: 'therapist-1', userName: 'Dr. Amna');
+        events.clear();
+
+        final sendFuture = service.sendCallInvitation(
+          targetUserId: 'patient-1',
+          targetUserName: 'Mohaned',
+          callerUserId: 'therapist-1',
+          callerName: 'Dr. Amna',
+          callID: 'call-await-uninit',
+          locale: 'ar',
+        );
+
+        // Allow send #1 to fail and force-reinit uninit to begin.
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+        expect(events, equals(['uninit_start']));
+
+        // Complete teardown; only then must sdkInit run.
+        uninitCompleter.complete();
+        final result = await sendFuture;
+
+        expect(result.ok, isTrue);
+        expect(events, equals(['uninit_start', 'uninit_end', 'init']));
+
+        final therapistDoc =
+            await db.collection('users').doc('therapist-1').get();
+        expect(therapistDoc.data()?['zego_registered'], isTrue);
+        expect(therapistDoc.data()?['zego_registration_error'], isNull);
+      },
+    );
+
+    test(
+      'force reinit tears down SDK when !_initialized && _sdkIsInit',
+      () async {
+        final db = FakeFirebaseFirestore();
+        var sdkInitState = true;
+        final events = <String>[];
+
+        final service = ZegoCallService.forTest(
+          firestore: db,
+          isWeb: false,
+          sdkIsInit: () => sdkInitState,
+          sdkInit: (_, __, ___, ____) async {
+            events.add('init');
+            sdkInitState = true;
+          },
+          sdkUninit: () async {
+            events.add('uninit');
+            sdkInitState = false;
+          },
+          sdkSend: ({
+            required targetUserId,
+            required targetUserName,
+            required isVideoCall,
+            required timeoutSeconds,
+            required callID,
+          }) async => true,
+        );
+
+        final ok = await service.init(
+          userId: 'therapist-1',
+          userName: 'Dr. Amna',
+          force: true,
+        );
+
+        expect(ok, isTrue);
+        expect(events, equals(['uninit', 'init']));
+      },
+    );
+
+    test(
+      'normalizes empty/whitespace userName to userId in init() and sendCallInvitation()',
+      () async {
+        final db = FakeFirebaseFirestore();
+        await db.collection('users').doc('patient-1').set({'zego_registered': true});
+
+        var sdkInitState = false;
+        final observedInitNames = <String>[];
+        String? observedTargetName;
+
+        final service = ZegoCallService.forTest(
+          firestore: db,
+          isWeb: false,
+          sdkIsInit: () => sdkInitState,
+          sdkInit: (_, __, userId, userName) async {
+            observedInitNames.add(userName);
+            // Mirrors ZegoUIKitPrebuiltCallInvitationService.init guard (service.dart:298).
+            if (userId.isEmpty || userName.isEmpty) return;
+            sdkInitState = true;
+          },
+          sdkUninit: () async {
+            sdkInitState = false;
+          },
+          sdkSend: ({
+            required targetUserId,
+            required targetUserName,
+            required isVideoCall,
+            required timeoutSeconds,
+            required callID,
+          }) async {
+            observedTargetName = targetUserName;
+            return true;
+          },
+        );
+
+        final initOk = await service.init(
+          userId: 'therapist-empty',
+          userName: '   ',
+        );
+        expect(initOk, isTrue);
+        expect(observedInitNames, equals(['therapist-empty']));
+
+        // Reset SDK state to verify sendCallInvitation auto-reinit normalization too.
+        await service.uninit();
+        observedInitNames.clear();
+
+        final result = await service.sendCallInvitation(
+          targetUserId: 'patient-1',
+          targetUserName: '   ',
+          callerUserId: 'therapist-blank',
+          callerName: '   ',
+          callID: 'call-normalized-names',
+          locale: 'ar',
+        );
+
+        expect(result.ok, isTrue);
+        expect(observedInitNames, equals(['therapist-blank']));
+        expect(observedTargetName, equals('patient-1'));
+      },
+    );
+
+    test(
+      'serializes force: true init behind an in-flight init before tearing down and re-initing',
+      () async {
+        final db = FakeFirebaseFirestore();
+        var sdkInitState = false;
+        final events = <String>[];
+        final firstInitCompleter = Completer<void>();
+        var initCount = 0;
+
+        final service = ZegoCallService.forTest(
+          firestore: db,
+          isWeb: false,
+          sdkIsInit: () => sdkInitState,
+          sdkInit: (_, __, ___, ____) async {
+            initCount++;
+            final current = initCount;
+            events.add('init_${current}_start');
+            if (current == 1) {
+              await firstInitCompleter.future;
+            }
+            sdkInitState = true;
+            events.add('init_${current}_end');
+          },
+          sdkUninit: () async {
+            events.add('uninit_start');
+            sdkInitState = false;
+            events.add('uninit_end');
+          },
+          sdkSend: ({
+            required targetUserId,
+            required targetUserName,
+            required isVideoCall,
+            required timeoutSeconds,
+            required callID,
+          }) async => true,
+        );
+
+        final firstFuture = service.init(
+          userId: '  therapist-1  ',
+          userName: '   ',
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(events, equals(['init_1_start']));
+
+        final forcedFuture = service.init(
+          userId: 'therapist-1',
+          userName: 'Dr. Amna',
+          force: true,
+        );
+        await Future<void>.delayed(Duration.zero);
+        // Force reinit must wait for init_1 to finish before calling uninit.
+        expect(events, equals(['init_1_start']));
+
+        firstInitCompleter.complete();
+        final results = await Future.wait([firstFuture, forcedFuture]);
+        expect(results, equals([true, true]));
+        expect(
+          events,
+          equals([
+            'init_1_start',
+            'init_1_end',
+            'uninit_start',
+            'uninit_end',
+            'init_2_start',
+            'init_2_end',
+          ]),
+        );
+      },
+    );
   });
 }

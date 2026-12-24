@@ -36,7 +36,7 @@ class ZegoCallService {
       required String callID,
     })?
     sdkSend,
-    void Function()? sdkUninit,
+    Future<void> Function()? sdkUninit,
     int Function()? appIdProvider,
     String Function()? appSignProvider,
     Future<void> Function()? loadConfigProvider,
@@ -74,7 +74,7 @@ class ZegoCallService {
       required String callID,
     })
     sdkSend,
-    void Function()? sdkUninit,
+    Future<void> Function()? sdkUninit,
     int Function()? appIdProvider,
     String Function()? appSignProvider,
     Future<void> Function()? loadConfigProvider,
@@ -112,7 +112,7 @@ class ZegoCallService {
     required String callID,
   })?
   _sdkSendOverride;
-  final void Function()? _sdkUninitOverride;
+  final Future<void> Function()? _sdkUninitOverride;
   final int Function()? _appIdProvider;
   final String Function()? _appSignProvider;
   final Future<void> Function()? _loadConfigProvider;
@@ -140,6 +140,12 @@ class ZegoCallService {
   bool get isInCall => _inActiveCall;
   bool get isRegistered => _initialized && _sdkIsInit;
 
+  static String _normalizeUserName(String? rawName, String fallbackUserId) {
+    final trimmed = rawName?.trim() ?? '';
+    if (trimmed.isNotEmpty) return trimmed;
+    return fallbackUserId.trim();
+  }
+
   /// Initialize Zego call invitation service for the current user.
   /// When [force] is true, tears down any existing session before re-init.
   Future<bool> init({
@@ -148,24 +154,45 @@ class ZegoCallService {
     void Function(String callID)? onCallCompleted,
     bool force = false,
   }) async {
+    final effectiveUserId = userId.trim();
+    if (effectiveUserId.isEmpty) {
+      debugPrint('ZegoCallService: skipped init — empty userId');
+      return false;
+    }
+    final effectiveUserName = _normalizeUserName(userName, effectiveUserId);
+
     if (onCallCompleted != null) {
       _onCallCompleted = onCallCompleted;
     }
-    _lastUserId = userId;
-    _lastUserName = userName;
+    _lastUserId = effectiveUserId;
+    _lastUserName = effectiveUserName;
 
     if (_isWeb) {
       debugPrint('ZegoCallService: skipped on web (calls are mobile-only)');
       return false;
     }
 
-    if (!force && _initInFlight != null && _initInFlightUserId == userId) {
+    if (!force &&
+        _initInFlight != null &&
+        _initInFlightUserId == effectiveUserId) {
       return _initInFlight!;
     }
 
-    final future = _runInit(userId: userId, userName: userName, force: force);
+    final previousInit = _initInFlight;
+    final future = () async {
+      if (previousInit != null) {
+        try {
+          await previousInit;
+        } catch (_) {}
+      }
+      return _runInit(
+        userId: effectiveUserId,
+        userName: effectiveUserName,
+        force: force,
+      );
+    }();
     _initInFlight = future;
-    _initInFlightUserId = userId;
+    _initInFlightUserId = effectiveUserId;
     try {
       return await future;
     } finally {
@@ -185,8 +212,8 @@ class ZegoCallService {
       debugPrint('ZegoCallService: Already registered for $userId, keeping it');
       return true;
     }
-    if (_initialized || force) {
-      await uninit();
+    if (_initialized || (force && _sdkIsInit)) {
+      await uninit(recordSignOut: false);
     }
 
     if (const bool.fromEnvironment('STORE_SCREENSHOTS')) return false;
@@ -319,25 +346,32 @@ class ZegoCallService {
   }
 
   /// Uninitialize Zego call invitation service (call on logout).
-  Future<void> uninit() async {
-    if (!_initialized) return;
+  /// Pass [recordSignOut] = false during internal re-initialization so
+  /// Firestore does not record a transient `signed_out` error state.
+  Future<void> uninit({bool recordSignOut = true}) async {
+    if (!_initialized && !_sdkIsInit) return;
 
     final userId = _currentUserId;
     try {
       if (_sdkUninitOverride != null) {
-        _sdkUninitOverride();
+        await _sdkUninitOverride();
       } else {
-        ZegoUIKitPrebuiltCallInvitationService().uninit();
+        await ZegoUIKitPrebuiltCallInvitationService().uninit();
       }
-      _initialized = false;
-      _inActiveCall = false;
-      _currentUserId = null;
       debugPrint('ZegoCallService: Uninitialized');
     } catch (e, st) {
       debugPrint('ZegoCallService: Uninit failed: $e');
       debugPrintStack(stackTrace: st);
+    } finally {
+      _initialized = false;
+      _inActiveCall = false;
+      _currentUserId = null;
+      if (recordSignOut) {
+        _lastUserId = null;
+        _lastUserName = null;
+      }
     }
-    if (userId != null) {
+    if (recordSignOut && userId != null) {
       await _store.recordRegistration(userId, false, reason: 'signed_out');
     }
   }
@@ -366,7 +400,8 @@ class ZegoCallService {
       );
     }
 
-    if (targetUserId.isEmpty) {
+    final effectiveTargetUserId = targetUserId.trim();
+    if (effectiveTargetUserId.isEmpty) {
       return (
         ok: false,
         error: localizeZegoCallMessage(
@@ -376,13 +411,26 @@ class ZegoCallService {
         warning: null,
       );
     }
+    final effectiveTargetUserName = _normalizeUserName(
+      targetUserName,
+      effectiveTargetUserId,
+    );
 
-    final retryUserId = (callerUserId != null && callerUserId.isNotEmpty)
-        ? callerUserId
-        : (_currentUserId ?? _lastUserId);
-    final retryUserName = (callerName != null && callerName.isNotEmpty)
-        ? callerName
-        : (_lastUserName ?? retryUserId ?? '');
+    final trimmedCallerUserId = callerUserId?.trim();
+    final retryUserId =
+        (trimmedCallerUserId != null && trimmedCallerUserId.isNotEmpty)
+        ? trimmedCallerUserId
+        : (_currentUserId ?? _lastUserId)?.trim();
+    final trimmedCallerName = callerName?.trim();
+    final matchingLastName = (_lastUserId == retryUserId)
+        ? _lastUserName?.trim()
+        : null;
+    final retryUserName = _normalizeUserName(
+      (trimmedCallerName != null && trimmedCallerName.isNotEmpty)
+          ? trimmedCallerName
+          : matchingLastName,
+      retryUserId ?? '',
+    );
     var reinitializedBeforeSend = false;
 
     if (!isRegistered && retryUserId != null && retryUserId.isNotEmpty) {
@@ -409,39 +457,46 @@ class ZegoCallService {
     }
 
     final warning = await _store.calleeReachabilityWarning(
-      targetUserId,
+      effectiveTargetUserId,
       locale: locale,
     );
     if (warning != null) {
-      debugPrint('ZegoCallService: $targetUserId may be unreachable — $warning');
+      debugPrint(
+        'ZegoCallService: $effectiveTargetUserId may be unreachable — $warning',
+      );
     }
 
     final effectiveCallId =
-        callID ?? _generateCallId(callerUserId ?? '', targetUserId);
-    final shouldRecordInvite = callerUserId != null && callerName != null;
+        callID ?? _generateCallId(trimmedCallerUserId ?? '', effectiveTargetUserId);
+    final shouldRecordInvite =
+        trimmedCallerUserId != null &&
+        trimmedCallerUserId.isNotEmpty &&
+        callerName != null;
 
     try {
       if (shouldRecordInvite) {
         await _store.writeCallInvite(
           callId: effectiveCallId,
-          callerId: callerUserId,
-          callerName: callerName,
-          calleeId: targetUserId,
-          calleeName: targetUserName,
+          callerId: trimmedCallerUserId,
+          callerName: _normalizeUserName(callerName, trimmedCallerUserId),
+          calleeId: effectiveTargetUserId,
+          calleeName: effectiveTargetUserName,
           chatId: chatId ?? '',
         );
       }
 
       Future<bool> invokeSend() => _sdkSendOverride != null
           ? _sdkSendOverride(
-              targetUserId: targetUserId,
-              targetUserName: targetUserName,
+              targetUserId: effectiveTargetUserId,
+              targetUserName: effectiveTargetUserName,
               isVideoCall: isVideoCall,
               timeoutSeconds: timeoutSeconds,
               callID: effectiveCallId,
             )
           : ZegoUIKitPrebuiltCallInvitationService().send(
-              invitees: [ZegoCallUser(targetUserId, targetUserName)],
+              invitees: [
+                ZegoCallUser(effectiveTargetUserId, effectiveTargetUserName),
+              ],
               isVideoCall: isVideoCall,
               resourceID: 'zegouikit_call',
               timeoutSeconds: timeoutSeconds,
