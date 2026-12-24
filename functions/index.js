@@ -587,7 +587,16 @@ exports.onTherapistChatMessage = functions.firestore
     });
     if (!updated) return null;
 
-    // Send notification to recipient
+    // Send notification to recipient with role-aware route so a therapist
+    // tapping the notification opens TherapistChatDetailScreen instead of
+    // UserTherapistChatScreen (which would stamp sender_type='user').
+    const recipientIsTherapist =
+      recipientId === chat.therapist_id && recipientId !== chat.user_id;
+    const recipientRole = recipientIsTherapist ? 'therapist' : 'user';
+    const actionRoute = recipientIsTherapist
+      ? `/therapist/messages/${chatId}`
+      : `/chat/therapist/${chatId}`;
+
     await sendNotificationToUser(recipientId, {
       title: 'رسالة جديدة',
       body: `${senderName}: ${preview}${message.content?.length > 50 ? '...' : ''}`,
@@ -595,6 +604,8 @@ exports.onTherapistChatMessage = functions.firestore
       bodyEn: `${senderName}: ${preview}${message.content?.length > 50 ? '...' : ''}`,
       type: 'therapist_chat_message',
       chatId: chatId,
+      recipientRole: recipientRole,
+      actionRoute: actionRoute,
     });
 
     return null;

@@ -569,11 +569,17 @@ class FCMService {
 
       // If action_route (or route) is provided, use it directly
       if (actionRoute != null && actionRoute.isNotEmpty) {
-        debugPrint('Navigating to action route: $actionRoute');
-        if (actionRoute == '/') {
+        final effectiveActionRoute = rewriteChatRouteForViewer(
+          actionRoute,
+          currentUserId: _currentUserId,
+          recipientRole:
+              (data['recipientRole'] ?? data['recipient_role'])?.toString(),
+        );
+        debugPrint('Navigating to action route: $effectiveActionRoute');
+        if (effectiveActionRoute == '/') {
           goRouter.go('/');
         } else {
-          goRouter.push(actionRoute);
+          goRouter.push(effectiveActionRoute);
         }
         return;
       }
@@ -627,11 +633,14 @@ class FCMService {
         case 'message':
         case FCMNotificationType.therapistChat:
           if (chatId != null) {
-            debugPrint('Navigating to therapist chat: $chatId');
-            goRouter.pushNamed(
-              'userTherapistChat',
-              pathParameters: {'chatId': chatId},
+            final targetRoute = therapistChatRouteForViewer(
+              chatId: chatId,
+              currentUserId: _currentUserId,
+              recipientRole:
+                  (data['recipientRole'] ?? data['recipient_role'])?.toString(),
             );
+            debugPrint('Navigating to therapist chat: $targetRoute');
+            goRouter.push(targetRoute);
           } else {
             // If no chatId, go to home (user can see their chats there)
             debugPrint('No chatId provided, navigating to home');

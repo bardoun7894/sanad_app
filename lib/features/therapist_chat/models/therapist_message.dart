@@ -122,6 +122,49 @@ class TherapistMessage {
 
   /// Check if message is from user
   bool get isFromUser => senderType == SenderType.user;
+
+  /// Parse `{therapistId}_{userId}` from a chat thread or raw [chatId].
+  /// Returns `null` if either participant ID cannot be determined.
+  static ({String therapistId, String userId})? parseChatParticipants(
+    String chatId, {
+    String? threadTherapistId,
+    String? threadUserId,
+  }) {
+    final tid = threadTherapistId?.trim() ?? '';
+    final uid = threadUserId?.trim() ?? '';
+    if (tid.isNotEmpty && uid.isNotEmpty) {
+      return (therapistId: tid, userId: uid);
+    }
+    final trimmed = chatId.trim();
+    final sep = trimmed.indexOf('_');
+    if (sep <= 0 || sep >= trimmed.length - 1) return null;
+    final parsedTid = trimmed.substring(0, sep).trim();
+    final parsedUid = trimmed.substring(sep + 1).trim();
+    if (parsedTid.isEmpty || parsedUid.isEmpty) return null;
+    return (therapistId: parsedTid, userId: parsedUid);
+  }
+
+  /// Resolves the effective [SenderType] using [senderId] against the chat's
+  /// known participant IDs when [therapistId] and [userId] are distinct.
+  ///
+  /// Guards against historical or misrouted writes where a therapist's UID was
+  /// persisted with `sender_type: 'user'` (or vice versa), while preserving
+  /// [senderType] for system messages and self-test threads where both IDs
+  /// are identical.
+  SenderType resolvedSenderType({String? therapistId, String? userId}) {
+    if (senderType == SenderType.system ||
+        senderId.trim().toLowerCase() == 'system') {
+      return SenderType.system;
+    }
+    final sid = senderId.trim();
+    final tid = therapistId?.trim() ?? '';
+    final uid = userId?.trim() ?? '';
+    if (sid.isNotEmpty && tid.isNotEmpty && uid.isNotEmpty && tid != uid) {
+      if (sid == tid) return SenderType.therapist;
+      if (sid == uid) return SenderType.user;
+    }
+    return senderType;
+  }
 }
 
 /// Who sent the message
@@ -129,10 +172,19 @@ enum SenderType { therapist, user, system }
 
 extension SenderTypeX on SenderType {
   static SenderType fromString(String? value) {
-    return SenderType.values.firstWhere(
-      (e) => e.name == value,
-      orElse: () => SenderType.user,
-    );
+    switch (value?.trim().toLowerCase()) {
+      case 'therapist':
+      case 'doctor':
+      case 'specialist':
+        return SenderType.therapist;
+      case 'system':
+        return SenderType.system;
+      case 'user':
+      case 'patient':
+      case 'client':
+      default:
+        return SenderType.user;
+    }
   }
 }
 
@@ -271,12 +323,15 @@ class MessageReply {
   }
 
   /// Build a quote from the message the user long-pressed.
-  factory MessageReply.fromMessage(TherapistMessage message) {
+  factory MessageReply.fromMessage(
+    TherapistMessage message, {
+    SenderType? resolvedSenderType,
+  }) {
     return MessageReply(
       messageId: message.id,
       content: message.content,
       senderName: message.senderName,
-      senderType: message.senderType,
+      senderType: resolvedSenderType ?? message.senderType,
     );
   }
 }

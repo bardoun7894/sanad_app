@@ -14,6 +14,7 @@ import '../../core/widgets/loading_state_widget.dart';
 import '../../core/widgets/empty_state_widget.dart';
 import '../../core/utils/link_text_parser.dart';
 import '../../core/services/notification_routing.dart';
+import '../auth/providers/auth_provider.dart';
 
 class NotificationScreen extends ConsumerWidget {
   const NotificationScreen({super.key});
@@ -149,8 +150,21 @@ class NotificationScreen extends ConsumerWidget {
       return;
     }
 
-    final route = normalizeNotificationRoute(notification.resolvedRoute);
-    if (route == null || route.isEmpty || route == '/notifications') return;
+    final rawRoute = normalizeNotificationRoute(notification.resolvedRoute);
+    if (rawRoute == null || rawRoute.isEmpty || rawRoute == '/notifications') {
+      return;
+    }
+
+    final currentUser = ref.read(authProvider).user;
+    final route = rewriteChatRouteForViewer(
+      rawRoute,
+      currentUserId: currentUser?.uid,
+      recipientRole:
+          (notification.data?['recipientRole'] ??
+                  notification.data?['recipient_role'])
+              ?.toString(),
+      viewerIsTherapist: currentUser?.isTherapist == true,
+    );
 
     if (route == '/') {
       context.go('/');

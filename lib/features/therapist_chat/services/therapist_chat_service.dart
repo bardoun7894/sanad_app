@@ -29,6 +29,8 @@ class TherapistChatService {
     : _firestore = firestore ?? FirebaseFirestore.instance,
       _functions = functions;
 
+  FirebaseFirestore get firestore => _firestore;
+
   /// Get reference to a chat document
   DocumentReference _chatDoc(String chatId) =>
       _firestore.collection(_chatsCollection).doc(chatId);

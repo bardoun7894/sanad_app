@@ -279,6 +279,11 @@ class _UserTherapistChatScreenState
         ref.watch(canSendMessagesProvider).valueOrNull ?? false;
     final thread = widget.initialThread;
     final currentUser = ref.watch(authProvider).user;
+    final participants = TherapistMessage.parseChatParticipants(
+      widget.chatId,
+      threadTherapistId: thread?.therapistId ?? _therapistId,
+      threadUserId: thread?.userId ?? currentUser?.uid,
+    );
     final s = ref.watch(stringsProvider);
 
     // Payment-aware access gate — drives message visibility and input state.
@@ -418,6 +423,10 @@ class _UserTherapistChatScreenState
                   itemCount: messages.length,
                   itemBuilder: (context, index) {
                     final message = messages[index];
+                    final effectiveSenderType = message.resolvedSenderType(
+                      therapistId: participants?.therapistId,
+                      userId: participants?.userId,
+                    );
                     final showDate =
                         index == 0 ||
                         !_isSameDay(
@@ -432,12 +441,16 @@ class _UserTherapistChatScreenState
                           onLongPress:
                               (chatAccess == TherapistChatAccess.full ||
                                       canSend) &&
-                                  message.senderType != SenderType.system
-                              ? () => _startReply(message)
+                                  effectiveSenderType != SenderType.system
+                              ? () => _startReply(
+                                    message,
+                                    effectiveSenderType: effectiveSenderType,
+                                  )
                               : null,
                           child: _MessageBubble(
                             message: message,
-                            isFromUser: message.isFromUser,
+                            effectiveSenderType: effectiveSenderType,
+                            isFromUser: effectiveSenderType == SenderType.user,
                             strings: s,
                           ),
                         ),
@@ -875,8 +888,16 @@ class _UserTherapistChatScreenState
   }
 
   /// Long-press on a bubble starts a reply to it.
-  void _startReply(TherapistMessage message) {
-    setState(() => _replyTo = MessageReply.fromMessage(message));
+  void _startReply(
+    TherapistMessage message, {
+    SenderType? effectiveSenderType,
+  }) {
+    setState(
+      () => _replyTo = MessageReply.fromMessage(
+        message,
+        resolvedSenderType: effectiveSenderType,
+      ),
+    );
     _focusNode.requestFocus();
   }
 
@@ -1045,11 +1066,13 @@ class _UserTherapistChatScreenState
 
 class _MessageBubble extends StatelessWidget {
   final TherapistMessage message;
+  final SenderType effectiveSenderType;
   final bool isFromUser;
   final S strings;
 
   const _MessageBubble({
     required this.message,
+    required this.effectiveSenderType,
     required this.isFromUser,
     required this.strings,
   });
@@ -1058,9 +1081,16 @@ class _MessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    if (message.senderType == SenderType.system) {
+    if (effectiveSenderType == SenderType.system) {
       return _buildSystemMessage(isDark);
     }
+
+    final incomingBg = isDark ? AppColors.surfaceCurve : Colors.white;
+    final incomingBorder = isDark ? AppColors.borderDark : AppColors.border;
+    final incomingSenderColor =
+        isDark ? AppColors.primaryLight : AppColors.primaryDark;
+    final incomingTimeColor =
+        isDark ? AppColors.textMutedLight : AppColors.textSecondary;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -1070,36 +1100,33 @@ class _MessageBubble extends StatelessWidget {
             : MainAxisAlignment.start,
         children: [
           Container(
+            key: ValueKey(
+              'user_bubble_${message.id}_${isFromUser ? 'out' : 'in'}',
+            ),
             constraints: BoxConstraints(
               maxWidth: MediaQuery.of(context).size.width * 0.75,
             ),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
-              color: isFromUser
-                  ? AppColors.primary
-                  : (isDark ? AppColors.surfaceDark : Colors.white),
-              borderRadius: BorderRadius.only(
-                topLeft: const Radius.circular(20),
-                topRight: const Radius.circular(20),
-                bottomLeft: Radius.circular(isFromUser ? 20 : 4),
-                bottomRight: Radius.circular(isFromUser ? 4 : 20),
+              color: isFromUser ? AppColors.primary : incomingBg,
+              borderRadius: BorderRadiusDirectional.only(
+                topStart: const Radius.circular(20),
+                topEnd: const Radius.circular(20),
+                bottomStart: Radius.circular(isFromUser ? 20 : 4),
+                bottomEnd: Radius.circular(isFromUser ? 4 : 20),
               ),
               boxShadow: [
                 BoxShadow(
-                  color: isDark
-                      ? Colors.black.withValues(alpha: 0.2)
-                      : Colors.black.withValues(alpha: 0.04),
+                  color: isFromUser
+                      ? AppColors.primary.withValues(alpha: isDark ? 0.25 : 0.16)
+                      : Colors.black.withValues(alpha: isDark ? 0.28 : 0.06),
                   offset: const Offset(0, 2),
                   blurRadius: 8,
                 ),
               ],
               border: isFromUser
                   ? null
-                  : Border.all(
-                      color: isDark
-                          ? AppColors.borderDark
-                          : AppColors.borderLight.withValues(alpha: 0.5),
-                    ),
+                  : Border.all(color: incomingBorder, width: 1.2),
             ),
             child: Column(
               crossAxisAlignment: isFromUser
@@ -1116,7 +1143,7 @@ class _MessageBubble extends StatelessWidget {
                     child: Text(
                       message.senderName!,
                       style: AppTypography.caption.copyWith(
-                        color: AppColors.primary,
+                        color: incomingSenderColor,
                         fontWeight: FontWeight.w600,
                         fontSize: 11,
                       ),
@@ -1138,8 +1165,8 @@ class _MessageBubble extends StatelessWidget {
                       DateFormat('h:mm a').format(message.timestamp),
                       style: AppTypography.caption.copyWith(
                         color: isFromUser
-                            ? Colors.white70
-                            : (isDark ? Colors.white38 : Colors.grey),
+                            ? Colors.white.withValues(alpha: 0.90)
+                            : incomingTimeColor,
                         fontSize: 10,
                       ),
                     ),
@@ -1150,7 +1177,9 @@ class _MessageBubble extends StatelessWidget {
                             ? Icons.done_all_rounded
                             : Icons.done_rounded,
                         size: 14,
-                        color: message.isRead ? Colors.white : Colors.white70,
+                        color: message.isRead
+                            ? Colors.white
+                            : Colors.white.withValues(alpha: 0.85),
                       ),
                     ],
                   ],
@@ -1173,17 +1202,21 @@ class _MessageBubble extends StatelessWidget {
               ? reply.senderName!.trim()
               : '');
     final onColored = isFromUser;
+    final quoteAccent =
+        isDark ? AppColors.primaryLight : AppColors.primaryDark;
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: onColored
             ? Colors.white.withValues(alpha: 0.18)
-            : (isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.04)),
+            : (isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : Colors.black.withValues(alpha: 0.04)),
         borderRadius: BorderRadius.circular(10),
         border: BorderDirectional(
           start: BorderSide(
-            color: onColored ? Colors.white70 : AppColors.primary,
+            color: onColored ? Colors.white70 : quoteAccent,
             width: 3,
           ),
         ),
@@ -1197,7 +1230,7 @@ class _MessageBubble extends StatelessWidget {
               style: AppTypography.caption.copyWith(
                 fontWeight: FontWeight.w700,
                 fontSize: 10,
-                color: onColored ? Colors.white : AppColors.primary,
+                color: onColored ? Colors.white : quoteAccent,
               ),
             ),
           Text(
@@ -1207,8 +1240,10 @@ class _MessageBubble extends StatelessWidget {
             style: AppTypography.caption.copyWith(
               fontSize: 11,
               color: onColored
-                  ? Colors.white70
-                  : (isDark ? Colors.white60 : AppColors.textSecondary),
+                  ? Colors.white.withValues(alpha: 0.90)
+                  : (isDark
+                        ? AppColors.textMutedLight
+                        : AppColors.textSecondary),
             ),
           ),
         ],
@@ -1223,13 +1258,18 @@ class _MessageBubble extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           decoration: BoxDecoration(
-            color: isDark ? Colors.white10 : Colors.grey[200],
+            color: isDark ? AppColors.surfaceDark : AppColors.borderLight,
+            border: Border.all(
+              color: isDark ? AppColors.borderDark : AppColors.border,
+            ),
             borderRadius: BorderRadius.circular(AppTheme.radiusMd),
           ),
           child: Text(
             message.content,
             style: AppTypography.caption.copyWith(
-              color: isDark ? Colors.white54 : Colors.grey,
+              color: isDark
+                  ? AppColors.textMutedLight
+                  : AppColors.textSecondary,
               fontStyle: FontStyle.italic,
             ),
             textAlign: TextAlign.center,
