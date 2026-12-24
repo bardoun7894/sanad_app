@@ -136,13 +136,18 @@ class _TherapistChatDetailScreenState
       _replyTo = null;
     }
     final typingAsync = ref.watch(typingStatusProvider(widget.chatId));
+    final thread = widget.initialThread;
+    final currentUser = ref.watch(authProvider).user;
+    final participants = TherapistMessage.parseChatParticipants(
+      widget.chatId,
+      threadTherapistId: thread?.therapistId,
+      threadUserId: thread?.userId,
+    );
     final sessionParams = ChatSessionParams(
       chatId: widget.chatId,
       senderType: SenderType.therapist,
     );
     final sessionState = ref.watch(chatSessionProvider(sessionParams));
-    final thread = widget.initialThread;
-    final currentUser = ref.watch(authProvider).user;
     final s = ref.watch(stringsProvider);
 
     return Scaffold(
@@ -166,6 +171,10 @@ class _TherapistChatDetailScreenState
                   itemCount: messages.length,
                   itemBuilder: (context, index) {
                     final message = messages[index];
+                    final effectiveSenderType = message.resolvedSenderType(
+                      therapistId: participants?.therapistId,
+                      userId: participants?.userId,
+                    );
                     final showDate =
                         index == 0 ||
                         !_isSameDay(
@@ -177,12 +186,17 @@ class _TherapistChatDetailScreenState
                       children: [
                         if (showDate) _buildDateSeparator(message.timestamp),
                         GestureDetector(
-                          onLongPress: message.senderType != SenderType.system
-                              ? () => _startReply(message)
+                          onLongPress: effectiveSenderType != SenderType.system
+                              ? () => _startReply(
+                                    message,
+                                    effectiveSenderType: effectiveSenderType,
+                                  )
                               : null,
                           child: _MessageBubble(
                             message: message,
-                            isFromTherapist: message.isFromTherapist,
+                            effectiveSenderType: effectiveSenderType,
+                            isFromTherapist:
+                                effectiveSenderType == SenderType.therapist,
                             strings: s,
                           ),
                         ),
@@ -240,6 +254,7 @@ class _TherapistChatDetailScreenState
         isDark: isDark,
         s: s,
         typingAsync: typingAsync,
+        firestore: ref.read(therapistChatServiceProvider).firestore,
       ),
       actions: [
         // Audio call button — uses Zego built-in call invitation.
@@ -667,8 +682,16 @@ class _TherapistChatDetailScreenState
   }
 
   /// Long-press on a bubble starts a reply to it.
-  void _startReply(TherapistMessage message) {
-    setState(() => _replyTo = MessageReply.fromMessage(message));
+  void _startReply(
+    TherapistMessage message, {
+    SenderType? effectiveSenderType,
+  }) {
+    setState(
+      () => _replyTo = MessageReply.fromMessage(
+        message,
+        resolvedSenderType: effectiveSenderType,
+      ),
+    );
     _focusNode.requestFocus();
   }
 
@@ -810,11 +833,13 @@ class _TherapistChatDetailScreenState
 
 class _MessageBubble extends StatelessWidget {
   final TherapistMessage message;
+  final SenderType effectiveSenderType;
   final bool isFromTherapist;
   final S strings;
 
   const _MessageBubble({
     required this.message,
+    required this.effectiveSenderType,
     required this.isFromTherapist,
     required this.strings,
   });
@@ -823,9 +848,16 @@ class _MessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    if (message.senderType == SenderType.system) {
+    if (effectiveSenderType == SenderType.system) {
       return _buildSystemMessage(isDark);
     }
+
+    final incomingBg = isDark ? AppColors.surfaceCurve : Colors.white;
+    final incomingBorder = isDark ? AppColors.borderDark : AppColors.border;
+    final incomingSenderColor =
+        isDark ? AppColors.primaryLight : AppColors.primaryDark;
+    final incomingTimeColor =
+        isDark ? AppColors.textMutedLight : AppColors.textSecondary;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -835,20 +867,33 @@ class _MessageBubble extends StatelessWidget {
             : MainAxisAlignment.start,
         children: [
           Container(
+            key: ValueKey(
+              'therapist_bubble_${message.id}_${isFromTherapist ? 'out' : 'in'}',
+            ),
             constraints: BoxConstraints(
               maxWidth: MediaQuery.of(context).size.width * 0.75,
             ),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
-              color: isFromTherapist
-                  ? AppColors.primary
-                  : (isDark ? Colors.white10 : Colors.grey[200]),
-              borderRadius: BorderRadius.only(
-                topLeft: const Radius.circular(20),
-                topRight: const Radius.circular(20),
-                bottomLeft: Radius.circular(isFromTherapist ? 20 : 4),
-                bottomRight: Radius.circular(isFromTherapist ? 4 : 20),
+              color: isFromTherapist ? AppColors.primary : incomingBg,
+              borderRadius: BorderRadiusDirectional.only(
+                topStart: const Radius.circular(20),
+                topEnd: const Radius.circular(20),
+                bottomStart: Radius.circular(isFromTherapist ? 20 : 4),
+                bottomEnd: Radius.circular(isFromTherapist ? 4 : 20),
               ),
+              boxShadow: [
+                BoxShadow(
+                  color: isFromTherapist
+                      ? AppColors.primary.withValues(alpha: isDark ? 0.25 : 0.16)
+                      : Colors.black.withValues(alpha: isDark ? 0.28 : 0.06),
+                  offset: const Offset(0, 2),
+                  blurRadius: 8,
+                ),
+              ],
+              border: isFromTherapist
+                  ? null
+                  : Border.all(color: incomingBorder, width: 1.2),
             ),
             child: Column(
               crossAxisAlignment: isFromTherapist
@@ -866,7 +911,7 @@ class _MessageBubble extends StatelessWidget {
                     child: Text(
                       message.senderName!,
                       style: AppTypography.caption.copyWith(
-                        color: AppColors.primary,
+                        color: incomingSenderColor,
                         fontWeight: FontWeight.w600,
                         fontSize: 11,
                       ),
@@ -877,10 +922,7 @@ class _MessageBubble extends StatelessWidget {
                   style: AppTypography.bodyMedium.copyWith(
                     color: isFromTherapist
                         ? Colors.white
-                        : (isDark
-                              ? Colors.white
-                              : AppColors
-                                    .textPrimary), // Fixed: Dark text on light bg
+                        : (isDark ? Colors.white : AppColors.textPrimary),
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -891,8 +933,8 @@ class _MessageBubble extends StatelessWidget {
                       DateFormat('h:mm a').format(message.timestamp),
                       style: AppTypography.caption.copyWith(
                         color: isFromTherapist
-                            ? Colors.white70
-                            : (isDark ? Colors.white38 : Colors.grey),
+                            ? Colors.white.withValues(alpha: 0.90)
+                            : incomingTimeColor,
                         fontSize: 10,
                       ),
                     ),
@@ -903,7 +945,9 @@ class _MessageBubble extends StatelessWidget {
                             ? Icons.done_all_rounded
                             : Icons.done_rounded,
                         size: 14,
-                        color: message.isRead ? Colors.white : Colors.white70,
+                        color: message.isRead
+                            ? Colors.white
+                            : Colors.white.withValues(alpha: 0.85),
                       ),
                     ],
                   ],
@@ -926,17 +970,21 @@ class _MessageBubble extends StatelessWidget {
               ? reply.senderName!.trim()
               : '');
     final onColored = isFromTherapist;
+    final quoteAccent =
+        isDark ? AppColors.primaryLight : AppColors.primaryDark;
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: onColored
             ? Colors.white.withValues(alpha: 0.18)
-            : (isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.04)),
+            : (isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : Colors.black.withValues(alpha: 0.04)),
         borderRadius: BorderRadius.circular(10),
         border: BorderDirectional(
           start: BorderSide(
-            color: onColored ? Colors.white70 : AppColors.primary,
+            color: onColored ? Colors.white70 : quoteAccent,
             width: 3,
           ),
         ),
@@ -950,7 +998,7 @@ class _MessageBubble extends StatelessWidget {
               style: AppTypography.caption.copyWith(
                 fontWeight: FontWeight.w700,
                 fontSize: 10,
-                color: onColored ? Colors.white : AppColors.primary,
+                color: onColored ? Colors.white : quoteAccent,
               ),
             ),
           Text(
@@ -960,8 +1008,10 @@ class _MessageBubble extends StatelessWidget {
             style: AppTypography.caption.copyWith(
               fontSize: 11,
               color: onColored
-                  ? Colors.white70
-                  : (isDark ? Colors.white60 : AppColors.textSecondary),
+                  ? Colors.white.withValues(alpha: 0.90)
+                  : (isDark
+                        ? AppColors.textMutedLight
+                        : AppColors.textSecondary),
             ),
           ),
         ],
@@ -976,13 +1026,18 @@ class _MessageBubble extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           decoration: BoxDecoration(
-            color: isDark ? Colors.white10 : Colors.grey[200],
+            color: isDark ? AppColors.surfaceDark : AppColors.borderLight,
+            border: Border.all(
+              color: isDark ? AppColors.borderDark : AppColors.border,
+            ),
             borderRadius: BorderRadius.circular(AppTheme.radiusMd),
           ),
           child: Text(
             message.content,
             style: AppTypography.caption.copyWith(
-              color: isDark ? Colors.white54 : Colors.grey,
+              color: isDark
+                  ? AppColors.textMutedLight
+                  : AppColors.textSecondary,
               fontStyle: FontStyle.italic,
             ),
             textAlign: TextAlign.center,
@@ -1074,6 +1129,7 @@ class _ChatHeaderTitle extends StatelessWidget {
   final bool isDark;
   final S s;
   final AsyncValue<TypingStatus> typingAsync;
+  final FirebaseFirestore? firestore;
 
   const _ChatHeaderTitle({
     required this.chatId,
@@ -1082,6 +1138,7 @@ class _ChatHeaderTitle extends StatelessWidget {
     required this.isDark,
     required this.s,
     required this.typingAsync,
+    this.firestore,
   });
 
   /// Chat IDs are formatted "${therapistId}_${userId}".
@@ -1115,7 +1172,7 @@ class _ChatHeaderTitle extends StatelessWidget {
 
     final liveStream = counterpartyId.isEmpty
         ? null
-        : FirebaseFirestore.instance
+        : (firestore ?? FirebaseFirestore.instance)
             .collection(collection)
             .doc(counterpartyId)
             .snapshots();
