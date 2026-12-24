@@ -1289,9 +1289,10 @@ class _TherapistDetailScreenState extends ConsumerState<TherapistDetailScreen> {
               ),
             );
           case AssignmentValidationError(:final reason):
+            final locale = ref.read(languageProvider).language.code;
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('Assignment failed: $reason'),
+                content: Text(localizeAssignmentError(reason, locale: locale)),
                 backgroundColor: AppColors.error,
               ),
             );

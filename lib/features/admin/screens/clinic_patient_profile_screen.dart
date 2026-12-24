@@ -122,11 +122,10 @@ class _ClinicPatientProfileScreenState
             ),
           );
         case AssignmentValidationError(:final reason):
+          final locale = ref.read(languageProvider).language.code;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(
-                '${ref.read(stringsProvider).assignLabel} failed: $reason',
-              ),
+              content: Text(localizeAssignmentError(reason, locale: locale)),
               backgroundColor: AppColors.error,
             ),
           );

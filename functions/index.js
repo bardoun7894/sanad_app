@@ -879,7 +879,12 @@ exports.linkTherapistToAuth = functions.https.onCall(async (data, context) => {
 
   const authUid = authUser.uid;
   if (authUid === oldDocId) {
-    // Already aligned — just (re)set the custom claims and return.
+    // Already aligned — mark auth_linked and (re)set custom claims.
+    await therapistRef.set({
+      auth_linked: true,
+      auth_uid: authUid,
+      updated_at: admin.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true });
     await admin.auth().setCustomUserClaims(authUid, {
       therapist: true,
       role: 'therapist',
@@ -897,9 +902,15 @@ exports.linkTherapistToAuth = functions.https.onCall(async (data, context) => {
     );
   }
 
-  // 1. Copy therapists doc to the auth uid.
+  // 1. Copy therapists doc to the auth uid and stamp auth_linked: true.
   const batch = db.batch();
-  batch.set(newTherapistRef, therapistData);
+  batch.set(newTherapistRef, {
+    ...therapistData,
+    id: authUid,
+    auth_linked: true,
+    auth_uid: authUid,
+    updated_at: admin.firestore.FieldValue.serverTimestamp(),
+  });
   // 2. Copy users doc to the auth uid (merge so existing claims/profile stay).
   const oldUserRef = db.collection('users').doc(oldDocId);
   const newUserRef = db.collection('users').doc(authUid);

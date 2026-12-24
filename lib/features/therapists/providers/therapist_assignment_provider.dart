@@ -68,6 +68,14 @@ class TherapistAssignmentNotifier extends StateNotifier<void> {
       if (therapistData['approval_status'] != 'approved') {
         return const AssignmentValidationError(reason: 'therapist_not_approved');
       }
+      // Guard unlinked admin-created therapists: their doc ID is a random
+      // Firestore ID rather than the Firebase Auth UID, so assigning patients
+      // before running `linkTherapistToAuth` breaks chat & Zego call routing.
+      if (therapistData['auth_linked'] == false) {
+        return const AssignmentValidationError(
+          reason: 'therapist_not_auth_linked',
+        );
+      }
 
       // 2. Validate user — must exist.
       final userDoc =
@@ -368,6 +376,43 @@ bool assignmentResultToBool(AssignmentResult result) {
     AssignmentSuccess() => true,
     AssignmentPartialSuccess() => true,
     AssignmentValidationError() => false,
+  };
+}
+
+/// Returns a localized user-facing message for an [AssignmentValidationError]
+/// [reason] code in Arabic (`ar`, default), English (`en`), or French (`fr`).
+String localizeAssignmentError(String reason, {String locale = 'ar'}) {
+  final lang = locale.toLowerCase().trim();
+  if (lang.startsWith('en')) {
+    return switch (reason) {
+      'therapist_not_found' => 'Therapist profile was not found.',
+      'therapist_not_approved' =>
+        'Therapist must be approved before assigning patients.',
+      'therapist_not_auth_linked' =>
+        'This therapist is not linked to a sign-in account yet. Run "Link to Auth" on their profile before assigning patients.',
+      'user_not_found' => 'User account was not found.',
+      _ => 'Assignment failed: $reason',
+    };
+  }
+  if (lang.startsWith('fr')) {
+    return switch (reason) {
+      'therapist_not_found' => 'Profil du thérapeute introuvable.',
+      'therapist_not_approved' =>
+        'Le thérapeute doit être approuvé avant l\'attribution.',
+      'therapist_not_auth_linked' =>
+        'Ce thérapeute n\'est pas encore lié à un compte d\'authentification. Exécutez « Lier le compte » avant d\'attribuer un patient.',
+      'user_not_found' => 'Compte utilisateur introuvable.',
+      _ => 'Échec de l\'attribution : $reason',
+    };
+  }
+  return switch (reason) {
+    'therapist_not_found' => 'ملف الأخصائي غير موجود.',
+    'therapist_not_approved' =>
+      'يجب اعتماد الأخصائي أولاً قبل تعيين المرضى له.',
+    'therapist_not_auth_linked' =>
+      'هذا الأخصائي غير مرتبط بحساب تسجيل دخول بعد. يرجى تنفيذ «ربط الحساب» من صفحة الأخصائي قبل تعيين أي مستخدم.',
+    'user_not_found' => 'حساب المستخدم غير موجود.',
+    _ => 'تعذر تعيين الأخصائي: $reason',
   };
 }
 

@@ -747,6 +747,7 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
         callerName: therapistName,
         chatId: booking.id,
         timeoutSeconds: 60,
+        locale: strings.language.code,
       );
 
       if (!mounted) return;

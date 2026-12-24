@@ -434,6 +434,7 @@ class _TherapistBookingsScreenState
 
     final userId = ref.read(authProvider).user?.uid ?? 'therapist';
     final userName = ref.read(authProvider).user?.displayName ?? 'Therapist';
+    final locale = ref.read(languageProvider).language.code;
 
     try {
       final result = await ZegoCallService.instance.sendCallInvitation(
@@ -444,6 +445,7 @@ class _TherapistBookingsScreenState
         callerName: userName,
         chatId: booking.id,
         timeoutSeconds: 60,
+        locale: locale,
       );
 
       if (!mounted) return;

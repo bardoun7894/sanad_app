@@ -3,21 +3,127 @@ import 'package:flutter/foundation.dart';
 import 'package:zego_uikit_prebuilt_call/zego_uikit_prebuilt_call.dart';
 import 'package:zego_uikit_signaling_plugin/zego_uikit_signaling_plugin.dart';
 import 'app_config.dart';
+import 'zego_call_history_store.dart';
+import 'zego_call_messages.dart';
+
+export 'zego_call_messages.dart';
 
 /// Centralized service for Zego Call Invitation system.
 ///
 /// Handles:
 /// - Initialization on login / uninit on logout
-/// - Programmatic call sending
+/// - Automatic re-initialization on mobile before sending when not registered
+/// - One-shot stale-session recovery (`force` reinit + retry) on send failure
+/// - Programmatic call sending with localized Arabic/English/French errors
 /// - Event callbacks that write to Firestore `call_invites` for history tracking
 class ZegoCallService {
-  ZegoCallService._();
+  ZegoCallService._({
+    FirebaseFirestore? firestore,
+    bool? isWebOverride,
+    bool Function()? sdkIsInit,
+    Future<void> Function(
+      int appId,
+      String appSign,
+      String userId,
+      String userName,
+    )?
+    sdkInit,
+    Future<bool> Function({
+      required String targetUserId,
+      required String targetUserName,
+      required bool isVideoCall,
+      required int timeoutSeconds,
+      required String callID,
+    })?
+    sdkSend,
+    void Function()? sdkUninit,
+    int Function()? appIdProvider,
+    String Function()? appSignProvider,
+    Future<void> Function()? loadConfigProvider,
+    Duration? retryBaseDelay,
+  }) : _store = ZegoCallHistoryStore(firestore: firestore),
+       _isWebOverride = isWebOverride,
+       _sdkIsInitOverride = sdkIsInit,
+       _sdkInitOverride = sdkInit,
+       _sdkSendOverride = sdkSend,
+       _sdkUninitOverride = sdkUninit,
+       _appIdProvider = appIdProvider,
+       _appSignProvider = appSignProvider,
+       _loadConfigProvider = loadConfigProvider,
+       _retryBaseDelay = retryBaseDelay ?? const Duration(seconds: 2);
+
   static final ZegoCallService instance = ZegoCallService._();
 
-  /// Notification channel identity. Zego requires channelID, channelName and
-  /// sound to match the values configured in the ZEGOCLOUD console *exactly*,
-  /// so these are constants — never localized. A translated channel name makes
-  /// offline pushes silently fail for whichever language doesn't match.
+  @visibleForTesting
+  factory ZegoCallService.forTest({
+    FirebaseFirestore? firestore,
+    bool isWeb = false,
+    required bool Function() sdkIsInit,
+    required Future<void> Function(
+      int appId,
+      String appSign,
+      String userId,
+      String userName,
+    )
+    sdkInit,
+    required Future<bool> Function({
+      required String targetUserId,
+      required String targetUserName,
+      required bool isVideoCall,
+      required int timeoutSeconds,
+      required String callID,
+    })
+    sdkSend,
+    void Function()? sdkUninit,
+    int Function()? appIdProvider,
+    String Function()? appSignProvider,
+    Future<void> Function()? loadConfigProvider,
+    Duration retryBaseDelay = Duration.zero,
+  }) {
+    return ZegoCallService._(
+      firestore: firestore,
+      isWebOverride: isWeb,
+      sdkIsInit: sdkIsInit,
+      sdkInit: sdkInit,
+      sdkSend: sdkSend,
+      sdkUninit: sdkUninit,
+      appIdProvider: appIdProvider ?? () => 123456,
+      appSignProvider: appSignProvider ?? () => 'test-app-sign',
+      loadConfigProvider: loadConfigProvider ?? () async {},
+      retryBaseDelay: retryBaseDelay,
+    );
+  }
+
+  final ZegoCallHistoryStore _store;
+  final bool? _isWebOverride;
+  final bool Function()? _sdkIsInitOverride;
+  final Future<void> Function(
+    int appId,
+    String appSign,
+    String userId,
+    String userName,
+  )?
+  _sdkInitOverride;
+  final Future<bool> Function({
+    required String targetUserId,
+    required String targetUserName,
+    required bool isVideoCall,
+    required int timeoutSeconds,
+    required String callID,
+  })?
+  _sdkSendOverride;
+  final void Function()? _sdkUninitOverride;
+  final int Function()? _appIdProvider;
+  final String Function()? _appSignProvider;
+  final Future<void> Function()? _loadConfigProvider;
+  final Duration _retryBaseDelay;
+
+  bool get _isWeb => _isWebOverride ?? kIsWeb;
+  bool get _sdkIsInit =>
+      _sdkIsInitOverride?.call() ??
+      ZegoUIKitPrebuiltCallInvitationService().isInit;
+
+  /// Notification channel identity matching the ZEGOCLOUD console exactly.
   static const String _channelId = 'ZegoUIKit';
   static const String _channelName = 'Call Notifications';
   static const String _channelSound = 'call';
@@ -25,135 +131,107 @@ class ZegoCallService {
   bool _initialized = false;
   bool _inActiveCall = false;
   String? _currentUserId;
+  String? _lastUserId;
+  String? _lastUserName;
+  Future<bool>? _initInFlight;
+  String? _initInFlightUserId;
   void Function(String callID)? _onCallCompleted;
 
-  /// True while a Zego audio/video session is active. Used by Quiet Acoustics
-  /// and Sanad Reels to stay silent and never fight VoIP audio focus.
   bool get isInCall => _inActiveCall;
-
-  /// True only when the SDK reports a live invitation session. This is the
-  /// signal that decides whether this device can *receive* a call — a device
-  /// that never got here is invisible to callers even with the app open.
-  bool get isRegistered =>
-      _initialized && ZegoUIKitPrebuiltCallInvitationService().isInit;
+  bool get isRegistered => _initialized && _sdkIsInit;
 
   /// Initialize Zego call invitation service for the current user.
-  /// Call this after successful login. Returns whether the device ended up
-  /// registered and therefore reachable.
+  /// When [force] is true, tears down any existing session before re-init.
   Future<bool> init({
     required String userId,
     required String userName,
     void Function(String callID)? onCallCompleted,
+    bool force = false,
   }) async {
-    _onCallCompleted = onCallCompleted;
+    if (onCallCompleted != null) {
+      _onCallCompleted = onCallCompleted;
+    }
+    _lastUserId = userId;
+    _lastUserName = userName;
 
-    // The Zego call SDK reaches for dart:io Platform internally, which throws
-    // "Unsupported operation: Platform._operatingSystem" on Flutter web and
-    // burns all 3 retry attempts with a red stack trace each time. The admin
-    // dashboard is the only web build and it never places or receives calls,
-    // so skip registration outright instead of failing loudly.
-    if (kIsWeb) {
+    if (_isWeb) {
       debugPrint('ZegoCallService: skipped on web (calls are mobile-only)');
       return false;
     }
 
-    // Re-initializing for the same user tears down a working session and
-    // leaves a window where the device is unreachable. Auth state can emit
-    // more than once per launch, so only rebuild when the user changed.
-    if (_initialized && _currentUserId == userId && isRegistered) {
+    if (!force && _initInFlight != null && _initInFlightUserId == userId) {
+      return _initInFlight!;
+    }
+
+    final future = _runInit(userId: userId, userName: userName, force: force);
+    _initInFlight = future;
+    _initInFlightUserId = userId;
+    try {
+      return await future;
+    } finally {
+      if (identical(_initInFlight, future)) {
+        _initInFlight = null;
+        _initInFlightUserId = null;
+      }
+    }
+  }
+
+  Future<bool> _runInit({
+    required String userId,
+    required String userName,
+    bool force = false,
+  }) async {
+    if (!force && _initialized && _currentUserId == userId && isRegistered) {
       debugPrint('ZegoCallService: Already registered for $userId, keeping it');
       return true;
     }
-    if (_initialized) {
+    if (_initialized || force) {
       await uninit();
     }
 
-    // App Store screenshot runs: Zego would show the OS notification prompt and
-    // record a call registration for the demo user. Compile-time false normally.
     if (const bool.fromEnvironment('STORE_SCREENSHOTS')) return false;
 
-    final appId = AppConfig.zegoAppId;
-    final appSign = AppConfig.zegoAppSign;
+    var appId = _appIdProvider?.call() ?? AppConfig.zegoAppId;
+    var appSign = _appSignProvider?.call() ?? AppConfig.zegoAppSign;
+
+    if (appId == 0 || appSign.isEmpty) {
+      try {
+        await (_loadConfigProvider?.call() ?? AppConfig.loadFromFirestore());
+      } catch (e) {
+        debugPrint('ZegoCallService: Config reload failed: $e');
+      }
+      appId = _appIdProvider?.call() ?? AppConfig.zegoAppId;
+      appSign = _appSignProvider?.call() ?? AppConfig.zegoAppSign;
+    }
 
     if (appId == 0 || appSign.isEmpty) {
       debugPrint(
-        'ZegoCallService: MISCONFIGURED — appId=$appId appSign=${appSign.isEmpty ? "empty" : "set"}. '
-        'This device cannot send or receive calls.',
+        'ZegoCallService: MISCONFIGURED — appId=$appId '
+        'appSign=${appSign.isEmpty ? "empty" : "set"}.',
       );
-      await _recordRegistration(userId, false, reason: 'not_configured');
+      await _store.recordRegistration(userId, false, reason: 'not_configured');
       return false;
     }
 
-    // Transient network failures at login would otherwise leave the user
-    // unreachable for the whole session with nothing to retry.
     const maxAttempts = 3;
     for (var attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        await ZegoUIKitPrebuiltCallInvitationService().init(
-          appID: appId,
-          appSign: appSign,
-          userID: userId,
-          userName: userName,
-          plugins: [ZegoUIKitSignalingPlugin()],
-          config: ZegoCallInvitationConfig(
-            missedCall: ZegoCallInvitationMissedCallConfig(
-              enabled: true,
-              enableDialBack: true,
-            ),
-          ),
-          notificationConfig: ZegoCallInvitationNotificationConfig(
-            androidNotificationConfig: ZegoCallAndroidNotificationConfig(
-              // The whole point of a call notification: reach someone whose
-              // phone is locked and in their pocket.
-              showOnLockedScreen: true,
-              showOnFullScreen: true,
-              callChannel: ZegoCallAndroidNotificationChannelConfig(
-                channelID: _channelId,
-                channelName: _channelName,
-                sound: _channelSound,
-                icon: 'notification_icon',
-              ),
-              missedCallChannel: ZegoCallAndroidNotificationChannelConfig(
-                channelID: '${_channelId}_missed',
-                channelName: 'Missed Calls',
-                icon: 'notification_icon',
-              ),
-            ),
-            iOSNotificationConfig: ZegoCallIOSNotificationConfig(
-              isSandboxEnvironment: kDebugMode,
-              systemCallingIconName: 'AppIcon',
-            ),
-          ),
-          requireConfig: (ZegoCallInvitationData data) {
-            _inActiveCall = true;
-            final config = ZegoCallInvitationType.videoCall == data.type
-                ? ZegoUIKitPrebuiltCallConfig.oneOnOneVideoCall()
-                : ZegoUIKitPrebuiltCallConfig.oneOnOneVoiceCall();
-            config.duration.isVisible = true;
-            return config;
-          },
-          events: ZegoUIKitPrebuiltCallEvents(onCallEnd: _onCallEnd),
-          invitationEvents: ZegoUIKitPrebuiltCallInvitationEvents(
-            onError: (error) =>
-                debugPrint('ZegoCallService: SDK error: $error'),
-            onOutgoingCallSent: _onOutgoingCallSent,
-            onOutgoingCallAccepted: _onOutgoingCallAccepted,
-            onOutgoingCallDeclined: _onOutgoingCallDeclined,
-            onOutgoingCallRejectedCauseBusy: _onOutgoingCallRejectedCauseBusy,
-            onOutgoingCallTimeout: _onOutgoingCallTimeout,
-            onOutgoingCallCancelButtonPressed: _onOutgoingCallCancelled,
-            onIncomingCallReceived: _onIncomingCallReceived,
-            onIncomingCallTimeout: _onIncomingCallTimeout,
-          ),
-        );
+        if (_sdkInitOverride != null) {
+          await _sdkInitOverride(appId, appSign, userId, userName);
+        } else {
+          await _initSdk(
+            appId: appId,
+            appSign: appSign,
+            userId: userId,
+            userName: userName,
+          );
+        }
 
-        // init() returns void and swallows signaling-login failures, so ask
-        // the SDK directly rather than assuming success.
-        if (ZegoUIKitPrebuiltCallInvitationService().isInit) {
+        if (_sdkIsInit) {
           _initialized = true;
           _currentUserId = userId;
           debugPrint('ZegoCallService: Registered $userId (attempt $attempt)');
-          await _recordRegistration(userId, true);
+          await _store.recordRegistration(userId, true);
           return true;
         }
 
@@ -166,27 +244,91 @@ class ZegoCallService {
         debugPrintStack(stackTrace: st);
       }
 
-      if (attempt < maxAttempts) {
-        await Future.delayed(Duration(seconds: attempt * 2));
+      if (attempt < maxAttempts && _retryBaseDelay > Duration.zero) {
+        await Future.delayed(_retryBaseDelay * attempt);
       }
     }
 
     debugPrint(
-      'ZegoCallService: FAILED to register $userId after $maxAttempts attempts — '
-      'this device will not receive calls.',
+      'ZegoCallService: FAILED to register $userId after $maxAttempts attempts.',
     );
-    await _recordRegistration(userId, false, reason: 'init_failed');
+    await _store.recordRegistration(userId, false, reason: 'init_failed');
     return false;
   }
 
-  /// Uninitialize Zego call invitation service.
-  /// Call this on logout.
+  Future<void> _initSdk({
+    required int appId,
+    required String appSign,
+    required String userId,
+    required String userName,
+  }) {
+    return ZegoUIKitPrebuiltCallInvitationService().init(
+      appID: appId,
+      appSign: appSign,
+      userID: userId,
+      userName: userName,
+      plugins: [ZegoUIKitSignalingPlugin()],
+      config: ZegoCallInvitationConfig(
+        missedCall: ZegoCallInvitationMissedCallConfig(
+          enabled: true,
+          enableDialBack: true,
+        ),
+      ),
+      notificationConfig: ZegoCallInvitationNotificationConfig(
+        androidNotificationConfig: ZegoCallAndroidNotificationConfig(
+          showOnLockedScreen: true,
+          showOnFullScreen: true,
+          callChannel: ZegoCallAndroidNotificationChannelConfig(
+            channelID: _channelId,
+            channelName: _channelName,
+            sound: _channelSound,
+            icon: 'notification_icon',
+          ),
+          missedCallChannel: ZegoCallAndroidNotificationChannelConfig(
+            channelID: '${_channelId}_missed',
+            channelName: 'Missed Calls',
+            icon: 'notification_icon',
+          ),
+        ),
+        iOSNotificationConfig: ZegoCallIOSNotificationConfig(
+          isSandboxEnvironment: kDebugMode,
+          systemCallingIconName: 'AppIcon',
+        ),
+      ),
+      requireConfig: (ZegoCallInvitationData data) {
+        _inActiveCall = true;
+        final config = ZegoCallInvitationType.videoCall == data.type
+            ? ZegoUIKitPrebuiltCallConfig.oneOnOneVideoCall()
+            : ZegoUIKitPrebuiltCallConfig.oneOnOneVoiceCall();
+        config.duration.isVisible = true;
+        return config;
+      },
+      events: ZegoUIKitPrebuiltCallEvents(onCallEnd: _onCallEnd),
+      invitationEvents: ZegoUIKitPrebuiltCallInvitationEvents(
+        onError: (error) => debugPrint('ZegoCallService: SDK error: $error'),
+        onOutgoingCallSent: _onOutgoingCallSent,
+        onOutgoingCallAccepted: _onOutgoingCallAccepted,
+        onOutgoingCallDeclined: _onOutgoingCallDeclined,
+        onOutgoingCallRejectedCauseBusy: _onOutgoingCallRejectedCauseBusy,
+        onOutgoingCallTimeout: _onOutgoingCallTimeout,
+        onOutgoingCallCancelButtonPressed: _onOutgoingCallCancelled,
+        onIncomingCallReceived: _onIncomingCallReceived,
+        onIncomingCallTimeout: _onIncomingCallTimeout,
+      ),
+    );
+  }
+
+  /// Uninitialize Zego call invitation service (call on logout).
   Future<void> uninit() async {
     if (!_initialized) return;
 
     final userId = _currentUserId;
     try {
-      ZegoUIKitPrebuiltCallInvitationService().uninit();
+      if (_sdkUninitOverride != null) {
+        _sdkUninitOverride();
+      } else {
+        ZegoUIKitPrebuiltCallInvitationService().uninit();
+      }
       _initialized = false;
       _inActiveCall = false;
       _currentUserId = null;
@@ -196,36 +338,12 @@ class ZegoCallService {
       debugPrintStack(stackTrace: st);
     }
     if (userId != null) {
-      await _recordRegistration(userId, false, reason: 'signed_out');
+      await _store.recordRegistration(userId, false, reason: 'signed_out');
     }
   }
 
-  /// Publish whether this device is reachable for calls to `users/{uid}`.
-  ///
-  /// Callers read it before dialling so an unreachable callee produces a real
-  /// message instead of a "calling…" screen that rings forever, and it is the
-  /// only way to tell from the outside whether a device ever registered.
-  Future<void> _recordRegistration(
-    String userId,
-    bool registered, {
-    String? reason,
-  }) async {
-    try {
-      await FirebaseFirestore.instance.collection('users').doc(userId).set({
-        'zego_registered': registered,
-        'zego_registered_at': FieldValue.serverTimestamp(),
-        'zego_registration_error': reason ?? FieldValue.delete(),
-      }, SetOptions(merge: true));
-    } catch (e) {
-      debugPrint('ZegoCallService: Failed to record registration state: $e');
-    }
-  }
-
-  /// Send a call invitation to a target user.
-  /// Zego handles the full flow: ringing UI, accept/decline, call screen.
-  ///
-  /// Returns a record with [ok] and an optional [error] reason so callers
-  /// can surface a useful message instead of a generic "Failed".
+  /// Send a call invitation to a target user with mobile auto-reinit and
+  /// one-shot stale-session recovery.
   Future<({bool ok, String? error, String? warning})> sendCallInvitation({
     required String targetUserId,
     required String targetUserName,
@@ -235,33 +353,76 @@ class ZegoCallService {
     String? callerUserId,
     String? callerName,
     String? chatId,
+    String locale = 'ar',
   }) async {
-    if (!isRegistered) {
-      const msg =
-          'Call service not ready. Sign out and back in, then try again.';
-      debugPrint('ZegoCallService: Not registered, cannot send invitation');
-      return (ok: false, error: msg, warning: null);
-    }
-    if (targetUserId.isEmpty) {
-      return (ok: false, error: 'Target user is missing.', warning: null);
+    if (_isWeb) {
+      return (
+        ok: false,
+        error: localizeZegoCallMessage(
+          ZegoCallMessageKey.webUnsupported,
+          locale: locale,
+        ),
+        warning: null,
+      );
     }
 
-    // Zego accepts an invitation addressed to any string and reports success
-    // even when nobody is listening on the other end — which is exactly how a
-    // call ends up ringing forever with no device to ring. We can't tell the
-    // caller *for certain*, but we can warn them instead of leaving them to
-    // guess why nobody picks up.
-    final warning = await _calleeReachabilityWarning(targetUserId);
+    if (targetUserId.isEmpty) {
+      return (
+        ok: false,
+        error: localizeZegoCallMessage(
+          ZegoCallMessageKey.targetMissing,
+          locale: locale,
+        ),
+        warning: null,
+      );
+    }
+
+    final retryUserId = (callerUserId != null && callerUserId.isNotEmpty)
+        ? callerUserId
+        : (_currentUserId ?? _lastUserId);
+    final retryUserName = (callerName != null && callerName.isNotEmpty)
+        ? callerName
+        : (_lastUserName ?? retryUserId ?? '');
+    var reinitializedBeforeSend = false;
+
+    if (!isRegistered && retryUserId != null && retryUserId.isNotEmpty) {
+      debugPrint(
+        'ZegoCallService: Not registered before send — auto-reinit for $retryUserId',
+      );
+      reinitializedBeforeSend = true;
+      await init(
+        userId: retryUserId,
+        userName: retryUserName,
+        onCallCompleted: _onCallCompleted,
+      );
+    }
+
+    if (!isRegistered) {
+      return (
+        ok: false,
+        error: localizeZegoCallMessage(
+          ZegoCallMessageKey.notReady,
+          locale: locale,
+        ),
+        warning: null,
+      );
+    }
+
+    final warning = await _store.calleeReachabilityWarning(
+      targetUserId,
+      locale: locale,
+    );
     if (warning != null) {
       debugPrint('ZegoCallService: $targetUserId may be unreachable — $warning');
     }
 
+    final effectiveCallId =
+        callID ?? _generateCallId(callerUserId ?? '', targetUserId);
+    final shouldRecordInvite = callerUserId != null && callerName != null;
+
     try {
-      // Write to call_invites for history tracking BEFORE sending
-      final effectiveCallId =
-          callID ?? _generateCallId(callerUserId ?? '', targetUserId);
-      if (callerUserId != null && callerName != null) {
-        _writeCallInviteToFirestore(
+      if (shouldRecordInvite) {
+        await _store.writeCallInvite(
           callId: effectiveCallId,
           callerId: callerUserId,
           callerName: callerName,
@@ -271,70 +432,79 @@ class ZegoCallService {
         );
       }
 
-      final result = await ZegoUIKitPrebuiltCallInvitationService().send(
-        invitees: [ZegoCallUser(targetUserId, targetUserName)],
-        isVideoCall: isVideoCall,
-        resourceID: 'zegouikit_call',
-        timeoutSeconds: timeoutSeconds,
-        callID: effectiveCallId,
-      );
+      Future<bool> invokeSend() => _sdkSendOverride != null
+          ? _sdkSendOverride(
+              targetUserId: targetUserId,
+              targetUserName: targetUserName,
+              isVideoCall: isVideoCall,
+              timeoutSeconds: timeoutSeconds,
+              callID: effectiveCallId,
+            )
+          : ZegoUIKitPrebuiltCallInvitationService().send(
+              invitees: [ZegoCallUser(targetUserId, targetUserName)],
+              isVideoCall: isVideoCall,
+              resourceID: 'zegouikit_call',
+              timeoutSeconds: timeoutSeconds,
+              callID: effectiveCallId,
+            );
 
+      var result = await invokeSend();
       debugPrint('ZegoCallService: Send result: $result');
+
+      // One-shot stale-session recovery when ZIM session died silently.
+      if (!result &&
+          !reinitializedBeforeSend &&
+          retryUserId != null &&
+          retryUserId.isNotEmpty) {
+        debugPrint(
+          'ZegoCallService: send() returned false on active session — '
+          'forcing one-shot reinit for $retryUserId and retrying',
+        );
+        final recovered = await init(
+          userId: retryUserId,
+          userName: retryUserName,
+          onCallCompleted: _onCallCompleted,
+          force: true,
+        );
+        if (recovered && isRegistered) {
+          result = await invokeSend();
+          debugPrint('ZegoCallService: Retry send result: $result');
+        }
+      }
+
       if (result == true) return (ok: true, error: null, warning: warning);
+      if (shouldRecordInvite) {
+        await _store.updateCallStatus(effectiveCallId, 'failed');
+      }
       return (
         ok: false,
-        error:
-            'Invitation rejected by the call service. The other user may not be registered or reachable yet.',
+        error: localizeZegoCallMessage(
+          ZegoCallMessageKey.invitationRejected,
+          locale: locale,
+        ),
         warning: warning,
       );
     } catch (e, st) {
       debugPrint('ZegoCallService: Send failed: $e');
       debugPrintStack(stackTrace: st);
-      return (ok: false, error: e.toString(), warning: null);
+      if (shouldRecordInvite) {
+        await _store.updateCallStatus(effectiveCallId, 'failed');
+      }
+      return (
+        ok: false,
+        error: localizeZegoCallMessage(
+          ZegoCallMessageKey.sendFailed,
+          locale: locale,
+        ),
+        warning: null,
+      );
     }
   }
 
-  /// A warning to show the caller when [targetUserId] looks unreachable, or
-  /// null when nothing is known against them.
-  ///
-  /// Advisory only — it never stops the call. `zego_registered` is written by
-  /// the callee's device, so it is stale by construction: `uninit()` runs on
-  /// explicit sign-out but not when the app is killed or crashes, and every
-  /// device on an older build has never written it at all. Treating a `false`
-  /// as authoritative would permanently block calls to users who are in fact
-  /// reachable, which is strictly worse than a call that rings unanswered.
-  Future<String?> _calleeReachabilityWarning(String targetUserId) async {
-    try {
-      final doc = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(targetUserId)
-          .get()
-          .timeout(const Duration(seconds: 5));
-
-      if (!doc.exists) {
-        return 'This account no longer exists.';
-      }
-      // Absent means "unknown" (older build), not "unreachable".
-      if (doc.data()?['zego_registered'] == false) {
-        return 'This user may not be signed in, so their phone might not '
-            'ring. Calling anyway.';
-      }
-      return null;
-    } catch (e) {
-      debugPrint('ZegoCallService: Reachability check failed: $e');
-      return null;
-    }
-  }
-
-  /// Generate a consistent call ID from two user IDs.
   String _generateCallId(String userId1, String userId2) {
     final sortedIds = [userId1, userId2]..sort();
     return 'call_${sortedIds[0].hashCode.abs()}_${sortedIds[1].hashCode.abs()}_${DateTime.now().millisecondsSinceEpoch}';
   }
-
-  // ---------------------------------------------------------------------------
-  // Event callbacks — write to Firestore `call_invites` for history tracking
-  // ---------------------------------------------------------------------------
 
   void _onCallEnd(ZegoCallEndEvent event, VoidCallback defaultAction) {
     _inActiveCall = false;
@@ -343,54 +513,8 @@ class ZegoCallService {
 
     if (event.reason == ZegoCallEndReason.remoteHangUp ||
         event.reason == ZegoCallEndReason.localHangUp) {
-      _autoCompleteBooking(event.callID);
+      _store.autoCompleteBooking(event.callID);
       _onCallCompleted?.call(event.callID);
-    }
-  }
-
-  Future<void> _autoCompleteBooking(String callID) async {
-    try {
-      final bookingRef = FirebaseFirestore.instance
-          .collection('bookings')
-          .doc(callID);
-      final doc = await bookingRef.get();
-
-      if (doc.exists) {
-        final data = doc.data();
-        final status = data?['status'] as String?;
-        if (status == 'confirmed') {
-          // Calculate duration from call_invites
-          int? durationSeconds;
-          try {
-            final callDoc = await FirebaseFirestore.instance
-                .collection('call_invites')
-                .doc(callID)
-                .get();
-            if (callDoc.exists) {
-              final callData = callDoc.data();
-              final answeredAt = callData?['answered_at'] as Timestamp?;
-              if (answeredAt != null) {
-                durationSeconds = DateTime.now()
-                    .difference(answeredAt.toDate())
-                    .inSeconds;
-              }
-            }
-          } catch (e) {
-            debugPrint('ZegoCallService: Failed to get call duration: $e');
-          }
-
-          await bookingRef.update({
-            'status': 'completed',
-            'completed_at': FieldValue.serverTimestamp(),
-            'updated_at': FieldValue.serverTimestamp(),
-            if (durationSeconds != null)
-              'actual_duration_seconds': durationSeconds,
-          });
-          debugPrint('ZegoCallService: Auto-completed booking $callID');
-        }
-      }
-    } catch (e) {
-      debugPrint('ZegoCallService: Failed to auto-complete booking: $e');
     }
   }
 
@@ -401,14 +525,9 @@ class ZegoCallService {
     List<ZegoCallUser> callees,
     String customData,
   ) {
-    debugPrint('ZegoCallService: Invitation $callID sent to '
-        '${callees.map((c) => c.id).join(",")}');
-    _updateCallStatus(callID, 'ringing');
+    _store.updateCallStatus(callID, 'ringing');
   }
 
-  /// The callee's device actually rendered the incoming call. Recording it is
-  /// what separates "never delivered" from "delivered but not answered" —
-  /// without it every unanswered call looks identical in `call_invites`.
   void _onIncomingCallReceived(
     String callID,
     ZegoCallUser caller,
@@ -416,8 +535,7 @@ class ZegoCallService {
     List<ZegoCallUser> callees,
     String customData,
   ) {
-    debugPrint('ZegoCallService: Incoming call $callID from ${caller.id}');
-    _updateCallStatus(callID, 'delivered');
+    _store.updateCallStatus(callID, 'delivered');
   }
 
   void _onOutgoingCallCancelled() {
@@ -429,13 +547,11 @@ class ZegoCallService {
     ZegoCallUser callee,
     String customData,
   ) {
-    debugPrint('ZegoCallService: ${callee.id} is busy');
-    _updateCallStatus(callID, 'busy');
+    _store.updateCallStatus(callID, 'busy');
   }
 
   void _onOutgoingCallAccepted(String callID, ZegoCallUser callee) {
-    debugPrint('ZegoCallService: Outgoing call accepted by ${callee.id}');
-    _updateCallStatus(callID, 'accepted');
+    _store.updateCallStatus(callID, 'accepted');
   }
 
   void _onOutgoingCallDeclined(
@@ -443,8 +559,7 @@ class ZegoCallService {
     ZegoCallUser callee,
     String customData,
   ) {
-    debugPrint('ZegoCallService: Outgoing call declined by ${callee.id}');
-    _updateCallStatus(callID, 'declined');
+    _store.updateCallStatus(callID, 'declined');
   }
 
   void _onOutgoingCallTimeout(
@@ -452,92 +567,10 @@ class ZegoCallService {
     List<ZegoCallUser> callees,
     bool isVideoCall,
   ) {
-    debugPrint('ZegoCallService: Outgoing call timeout');
-    _updateCallStatus(callID, 'missed');
+    _store.updateCallStatus(callID, 'missed');
   }
 
   void _onIncomingCallTimeout(String callID, ZegoCallUser caller) {
-    debugPrint('ZegoCallService: Incoming call timeout from ${caller.id}');
-    _updateCallStatus(callID, 'missed');
-  }
-
-  /// Write initial call invite to Firestore for history tracking.
-  Future<void> _writeCallInviteToFirestore({
-    required String callId,
-    required String callerId,
-    required String callerName,
-    required String calleeId,
-    required String calleeName,
-    required String chatId,
-  }) async {
-    try {
-      await FirebaseFirestore.instance
-          .collection('call_invites')
-          .doc(callId)
-          .set({
-            'call_id': callId,
-            'chat_id': chatId,
-            'caller_id': callerId,
-            'caller_name': callerName,
-            'callee_id': calleeId,
-            'callee_name': calleeName,
-            'status': 'ringing',
-            'created_at': FieldValue.serverTimestamp(),
-            'updated_at': FieldValue.serverTimestamp(),
-            'expires_at': Timestamp.fromDate(
-              DateTime.now().add(const Duration(seconds: 60)),
-            ),
-          });
-    } catch (e) {
-      debugPrint('ZegoCallService: Failed to write call invite: $e');
-    }
-  }
-
-  /// How far along a call got. A status may only move forward, so a late
-  /// callback (e.g. the caller's timeout firing after the callee answered)
-  /// can't rewrite history.
-  static const _statusRank = <String, int>{
-    'ringing': 0,
-    'delivered': 1,
-    'missed': 2,
-    'busy': 2,
-    'declined': 2,
-    'accepted': 3,
-    'ended': 4,
-  };
-
-  /// Update call status in Firestore for history tracking.
-  Future<void> _updateCallStatus(String callID, String status) async {
-    try {
-      final docRef = FirebaseFirestore.instance
-          .collection('call_invites')
-          .doc(callID);
-      final doc = await docRef.get();
-      if (!doc.exists) return;
-
-      final current = doc.data()?['status'] as String? ?? 'ringing';
-      final currentRank = _statusRank[current] ?? 0;
-      final nextRank = _statusRank[status] ?? 0;
-      if (nextRank <= currentRank) {
-        debugPrint(
-          'ZegoCallService: Ignoring $current -> $status for $callID',
-        );
-        return;
-      }
-
-      await docRef.update({
-        'status': status,
-        if (status == 'delivered') 'delivered_at': FieldValue.serverTimestamp(),
-        if (status == 'accepted') 'answered_at': FieldValue.serverTimestamp(),
-        if (status == 'declined' ||
-            status == 'missed' ||
-            status == 'busy' ||
-            status == 'ended')
-          'ended_at': FieldValue.serverTimestamp(),
-        'updated_at': FieldValue.serverTimestamp(),
-      });
-    } catch (e) {
-      debugPrint('ZegoCallService: Failed to update call status: $e');
-    }
+    _store.updateCallStatus(callID, 'missed');
   }
 }

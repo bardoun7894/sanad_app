@@ -319,6 +319,7 @@ class _TherapistChatDetailScreenState
               callerUserId: currentUser.uid,
               callerName: callerName,
               chatId: widget.chatId,
+              locale: s.language.code,
             );
 
             if (!mounted) return;

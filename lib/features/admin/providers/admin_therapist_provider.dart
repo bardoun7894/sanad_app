@@ -187,8 +187,12 @@ class AdminTherapistNotifier extends StateNotifier<AdminTherapistState> {
       // Write therapist document.
       // Admin-created therapists are auto-approved so they appear to users
       // immediately — admin creation is itself the trust signal.
+      // Explicitly mark `auth_linked: false` because `newId` is a random
+      // Firestore doc ID (not a Firebase Auth UID); assignment is guarded
+      // until `linkTherapistToAuth` migrates it to the therapist's Auth UID.
       await newRef.set({
         ...data.toFirestore(),
+        'auth_linked': false,
         'created_at': FieldValue.serverTimestamp(),
         'approval_status': TherapistApprovalStatus.approved.name,
         'approved_at': FieldValue.serverTimestamp(),

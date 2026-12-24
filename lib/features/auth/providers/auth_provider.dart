@@ -404,10 +404,21 @@ class AuthNotifier extends StateNotifier<AuthState> {
       // but for now we rely on the synced field in the users collection.
     }
 
+    final previousRole = state.userRole;
     final authUser = AuthUser.fromFirebaseUser(
       firebaseUser,
       additionalData: data,
     ).copyWith(role: role);
+
+    // When a newly linked/approved therapist transitions into the therapist
+    // role mid-session and Zego isn't registered yet, re-register for calls so
+    // they can dial and receive immediately without signing out and back in.
+    if (!kIsWeb &&
+        role == UserRole.therapist &&
+        previousRole != UserRole.therapist &&
+        !ZegoCallService.instance.isRegistered) {
+      unawaited(_registerForCalls(firebaseUser.uid, authUser.displayName));
+    }
 
     // completeProfile() triggers updateProfile + last_login writes that make
     // this listener re-deliver snapshots still carrying
