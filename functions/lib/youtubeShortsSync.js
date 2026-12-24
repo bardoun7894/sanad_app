@@ -2,6 +2,8 @@
 
 const DEFAULT_CHANNEL_ID = 'UCWS5K6VFx3YrGBqhoVmMRSQ';
 const AUTO_SYNC_ORDER = 100;
+const MAX_DATA_API_PAGES = 20;
+const FIRESTORE_BATCH_LIMIT = 400;
 
 function shortsPlaylistIdForChannel(channelId = DEFAULT_CHANNEL_ID) {
   const trimmed = String(channelId || '').trim();
@@ -200,31 +202,86 @@ function parseChannelShortsHtml(html, referenceTime = new Date()) {
   }));
 }
 
-async function fetchChannelShorts({
+function isManagedYouTubeShortDoc(docId, data) {
+  const sourceType = String((data && data.source_type) || '').trim().toLowerCase();
+  if (sourceType && sourceType !== 'youtube_short') {
+    return false;
+  }
+  const isPrefixedId = typeof docId === 'string' && docId.startsWith('youtube_');
+  const hasSyncSource = Boolean(
+    data && typeof data.sync_source === 'string' && data.sync_source.trim().length > 0
+  );
+  return isPrefixedId || (sourceType === 'youtube_short' && hasSyncSource);
+}
+
+async function fetchChannelShortsWithMeta({
   channelId = DEFAULT_CHANNEL_ID,
   apiKey = '',
   fetchImpl = global.fetch,
   referenceTime = new Date(),
+  maxPages = MAX_DATA_API_PAGES,
 } = {}) {
   const playlistId = shortsPlaylistIdForChannel(channelId);
   const trimmedKey = String(apiKey || '').trim();
+  const pageLimit = Math.max(1, Number(maxPages) || MAX_DATA_API_PAGES);
 
   if (trimmedKey) {
+    const collected = [];
+    const seenIds = new Set();
+    const seenTokens = new Set();
+    let pageToken = '';
+    let pagesFetched = 0;
+    let completedAllPages = false;
+
     try {
-      const url = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
-      url.searchParams.set('part', 'snippet');
-      url.searchParams.set('playlistId', playlistId);
-      url.searchParams.set('maxResults', '50');
-      url.searchParams.set('key', trimmedKey);
-      const res = await fetchImpl(url.toString(), {
-        headers: { Accept: 'application/json' },
-      });
-      if (res.ok) {
-        const items = parseYouTubeDataApiJson(await res.json());
-        if (items.length > 0) return items;
+      while (pagesFetched < pageLimit) {
+        const url = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
+        url.searchParams.set('part', 'snippet');
+        url.searchParams.set('playlistId', playlistId);
+        url.searchParams.set('maxResults', '50');
+        url.searchParams.set('key', trimmedKey);
+        if (pageToken) {
+          url.searchParams.set('pageToken', pageToken);
+        }
+        const res = await fetchImpl(url.toString(), {
+          headers: { Accept: 'application/json' },
+        });
+        if (!res.ok) {
+          completedAllPages = false;
+          break;
+        }
+        const json = await res.json();
+        pagesFetched += 1;
+        for (const item of parseYouTubeDataApiJson(json)) {
+          if (!seenIds.has(item.videoId)) {
+            seenIds.add(item.videoId);
+            collected.push(item);
+          }
+        }
+        const nextToken =
+          typeof json.nextPageToken === 'string' ? json.nextPageToken.trim() : '';
+        if (!nextToken) {
+          completedAllPages = true;
+          break;
+        }
+        if (seenTokens.has(nextToken)) {
+          completedAllPages = false;
+          break;
+        }
+        seenTokens.add(nextToken);
+        pageToken = nextToken;
       }
     } catch {
-      // Fall through to Atom XML.
+      completedAllPages = false;
+    }
+
+    if (collected.length > 0) {
+      return {
+        shorts: collected,
+        isComplete: completedAllPages,
+        source: 'youtube_data_api_v3',
+        pagesFetched,
+      };
     }
   }
 
@@ -235,7 +292,14 @@ async function fetchChannelShorts({
     });
     if (res.ok) {
       const items = parseAtomXml(await res.text());
-      if (items.length > 0) return items;
+      if (items.length > 0) {
+        return {
+          shorts: items,
+          isComplete: false,
+          source: 'youtube_atom_xml',
+          pagesFetched: 1,
+        };
+      }
     }
   } catch {
     // Fall through to public channel Shorts HTML.
@@ -253,74 +317,143 @@ async function fetchChannelShorts({
     });
     if (res.ok) {
       const items = parseChannelShortsHtml(await res.text(), referenceTime);
-      if (items.length > 0) return items;
+      if (items.length > 0) {
+        return {
+          shorts: items,
+          isComplete: false,
+          source: 'youtube_shorts_html',
+          pagesFetched: 1,
+        };
+      }
     }
   } catch {
     // All tiers failed.
   }
 
-  return [];
+  return { shorts: [], isComplete: false, source: 'none', pagesFetched: 0 };
 }
 
-async function syncShortsToFirestore({ db, admin, shorts }) {
+async function fetchChannelShorts(options = {}) {
+  const { shorts } = await fetchChannelShortsWithMeta(options);
+  return shorts;
+}
+
+async function syncShortsToFirestore({
+  db,
+  admin,
+  shorts,
+  prune = false,
+  isCompleteFetch = false,
+}) {
   if (!Array.isArray(shorts) || shorts.length === 0) {
-    return { fetched: 0, created: 0, skipped: 0 };
+    return { fetched: 0, created: 0, skipped: 0, pruned: 0 };
   }
+
+  const liveVideoIds = new Set(shorts.map((s) => s && s.videoId).filter(Boolean));
+  const canPrune = Boolean(prune && isCompleteFetch && liveVideoIds.size > 0);
 
   const existingSnap = await db.collection('reels').get();
   const existingVideoIds = new Set();
+  const toPrune = [];
+
   for (const doc of existingSnap.docs) {
     const data = doc.data() || {};
     const vid = extractVideoId(data.video_url);
     if (vid) existingVideoIds.add(vid);
+
+    if (canPrune && isManagedYouTubeShortDoc(doc.id, data)) {
+      const managedVid =
+        vid || (doc.id.startsWith('youtube_') ? extractVideoId(doc.id.slice('youtube_'.length)) : null);
+      if (!managedVid || !liveVideoIds.has(managedVid)) {
+        toPrune.push(doc);
+      }
+    }
   }
 
   const toCreate = shorts.filter((s) => s.videoId && !existingVideoIds.has(s.videoId));
-  if (toCreate.length === 0) {
-    return { fetched: shorts.length, created: 0, skipped: shorts.length };
+  if (toCreate.length === 0 && toPrune.length === 0) {
+    return { fetched: shorts.length, created: 0, skipped: shorts.length, pruned: 0 };
   }
 
-  const batch = db.batch();
+  const ops = [];
   for (const s of toCreate) {
     const ref = db.collection('reels').doc(`youtube_${s.videoId}`);
-    batch.set(ref, {
-      title: s.title,
-      title_en: s.title,
-      caption: s.caption || '',
-      caption_en: s.caption || '',
-      video_url: `https://www.youtube.com/shorts/${s.videoId}`,
-      source_type: 'youtube_short',
-      thumbnail_url: s.thumbnailUrl || defaultThumbnail(s.videoId),
-      duration_seconds: 45,
-      category: 'سند ريلز',
-      category_en: 'Sanad Reels',
-      is_published: true,
-      order: AUTO_SYNC_ORDER,
-      views_count: 0,
-      likes_count: 0,
-      created_at: admin.firestore.Timestamp.fromDate(s.publishedAt),
-      updated_at: admin.firestore.FieldValue.serverTimestamp(),
-      sync_source: s.syncSource || 'youtube_sync',
+    ops.push({
+      type: 'set',
+      ref,
+      data: {
+        title: s.title,
+        title_en: s.title,
+        caption: s.caption || '',
+        caption_en: s.caption || '',
+        video_url: `https://www.youtube.com/shorts/${s.videoId}`,
+        source_type: 'youtube_short',
+        thumbnail_url: s.thumbnailUrl || defaultThumbnail(s.videoId),
+        duration_seconds: 45,
+        category: 'سند ريلز',
+        category_en: 'Sanad Reels',
+        is_published: true,
+        order: AUTO_SYNC_ORDER,
+        views_count: 0,
+        likes_count: 0,
+        created_at: admin.firestore.Timestamp.fromDate(s.publishedAt),
+        updated_at: admin.firestore.FieldValue.serverTimestamp(),
+        sync_source: s.syncSource || 'youtube_sync',
+      },
     });
   }
+  for (const doc of toPrune) {
+    const ref = doc.ref || db.collection('reels').doc(doc.id);
+    ops.push({ type: 'delete', ref });
+  }
 
-  await batch.commit();
+  for (let i = 0; i < ops.length; i += FIRESTORE_BATCH_LIMIT) {
+    const batch = db.batch();
+    const chunk = ops.slice(i, i + FIRESTORE_BATCH_LIMIT);
+    for (const op of chunk) {
+      if (op.type === 'set') {
+        batch.set(op.ref, op.data);
+      } else {
+        batch.delete(op.ref);
+      }
+    }
+    await batch.commit();
+  }
+
   return {
     fetched: shorts.length,
     created: toCreate.length,
     skipped: shorts.length - toCreate.length,
+    pruned: toPrune.length,
   };
 }
 
-function createYouTubeShortsSyncHandlers({ db, admin, functions }) {
+function createYouTubeShortsSyncHandlers({ db, admin, functions, fetchImpl } = {}) {
   const syncYouTubeShortsToReels = functions.pubsub
     .schedule('every 6 hours')
     .timeZone('UTC')
     .onRun(async () => {
       const apiKey = process.env.YOUTUBE_API_KEY || '';
-      const shorts = await fetchChannelShorts({ apiKey });
-      const result = await syncShortsToFirestore({ db, admin, shorts });
-      console.log('syncYouTubeShortsToReels completed:', result);
+      const { shorts, isComplete, source, pagesFetched } =
+        await fetchChannelShortsWithMeta({ apiKey, fetchImpl });
+      if (!isComplete) {
+        console.warn(
+          `syncYouTubeShortsToReels: partial fetch (source=${source}, pages=${pagesFetched}, count=${shorts.length}); auto-prune skipped.`
+        );
+      }
+      const result = await syncShortsToFirestore({
+        db,
+        admin,
+        shorts,
+        prune: true,
+        isCompleteFetch: isComplete,
+      });
+      console.log('syncYouTubeShortsToReels completed:', {
+        ...result,
+        source,
+        pagesFetched,
+        isComplete,
+      });
       return result;
     });
 
@@ -330,11 +463,14 @@ function createYouTubeShortsSyncHandlers({ db, admin, functions }) {
 module.exports = {
   DEFAULT_CHANNEL_ID,
   AUTO_SYNC_ORDER,
+  MAX_DATA_API_PAGES,
   shortsPlaylistIdForChannel,
   extractVideoId,
+  isManagedYouTubeShortDoc,
   parseYouTubeDataApiJson,
   parseAtomXml,
   parseChannelShortsHtml,
+  fetchChannelShortsWithMeta,
   fetchChannelShorts,
   syncShortsToFirestore,
   createYouTubeShortsSyncHandlers,
